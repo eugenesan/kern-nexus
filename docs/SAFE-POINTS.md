@@ -23,7 +23,7 @@ Stage 1 has to be abandoned.
 | parent | `origin/lineage-23.2` `59eb6b5` |
 | outer commit pinning it | this commit; the old `airgap/cam-xz-wipe` branch is kept for reference |
 
-The branch contains the camera, kexec, RAM-wipe, USB and board changes
+The branch contains the camera, RAM-wipe, USB and board changes
 squashed by topic on top of upstream.  XZ kernel/initramfs compression and
 KernelSU are deliberately absent: the hammerhead bootloader cannot take XZ
 and the kernel does not need root.  The build uses GZIP, KEXEC and the
