@@ -9,6 +9,7 @@
  * reference is krux-nexus/krux/src/nfc.py and docs/nfc-transport.md.
  */
 #include "nfc.h"
+#include "nfc_backend.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -26,34 +27,34 @@
 #define BCMNFC_READ_MULTI_PACKETS 0xFA06
 #define BCMNFC_SET_CLIENT_ADDR 0xFA07
 
-int kern_nfc_open(kern_nfc_t *nfc) {
+int bcm2079x_open(kern_nfc_t *nfc) {
   if (!nfc)
     return -1;
   nfc->fd = open(KERN_NFC_DEV, O_RDWR | O_NOCTTY);
   return nfc->fd < 0 ? -1 : 0;
 }
 
-void kern_nfc_close(kern_nfc_t *nfc) {
+void bcm2079x_close(kern_nfc_t *nfc) {
   if (nfc && nfc->fd >= 0) {
     close(nfc->fd);
     nfc->fd = -1;
   }
 }
 
-int kern_nfc_power(kern_nfc_t *nfc, int on) {
+int bcm2079x_power(kern_nfc_t *nfc, int on) {
   return ioctl(nfc->fd, BCMNFC_POWER_CTL, on);
 }
 
-int kern_nfc_wake(kern_nfc_t *nfc, int state) {
+int bcm2079x_wake(kern_nfc_t *nfc, int state) {
   return ioctl(nfc->fd, BCMNFC_WAKE_CTL, state);
 }
 
-int kern_nfc_write(kern_nfc_t *nfc, const uint8_t *data, size_t len) {
+int bcm2079x_write(kern_nfc_t *nfc, const uint8_t *data, size_t len) {
   ssize_t n = write(nfc->fd, data, len);
   return n < 0 ? -1 : (int)n;
 }
 
-int kern_nfc_read(kern_nfc_t *nfc, uint8_t *buf, size_t cap, int timeout_ms) {
+int bcm2079x_read(kern_nfc_t *nfc, uint8_t *buf, size_t cap, int timeout_ms) {
   struct pollfd pfd = {.fd = nfc->fd, .events = POLLIN};
   int ready = poll(&pfd, 1, timeout_ms);
   if (ready < 0)
@@ -65,3 +66,11 @@ int kern_nfc_read(kern_nfc_t *nfc, uint8_t *buf, size_t cap, int timeout_ms) {
     return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
   return (int)n;
 }
+
+const kern_nfc_reader_ops_t kern_nfc_bcm2079x_ops = {
+    .open = bcm2079x_open,
+    .bring_up = bcm2079x_bring_up,
+    .transmit = bcm2079x_transceive,
+    .cancel = bcm2079x_cancel,
+    .close = bcm2079x_close,
+};

@@ -7,26 +7,32 @@
 #define KERN_NFC_DEV "/dev/bcm2079x"
 #define KERN_NFC_MAX_PACKET 259
 
-typedef struct {
-  int fd;
-} kern_nfc_t;
+typedef struct kern_nfc_reader kern_nfc_t;
 
-/* Low-level BCM2079x transport.  One read() returns one whole NCI packet
- * (HCIT type + 3-byte NCI header + payload). */
-int kern_nfc_open(kern_nfc_t *nfc);
-void kern_nfc_close(kern_nfc_t *nfc);
-int kern_nfc_power(kern_nfc_t *nfc, int on);
-int kern_nfc_wake(kern_nfc_t *nfc, int state);
-int kern_nfc_write(kern_nfc_t *nfc, const uint8_t *data, size_t len);
-/* Returns bytes read, 0 on timeout, -1 on error. */
-int kern_nfc_read(kern_nfc_t *nfc, uint8_t *buf, size_t cap, int timeout_ms);
-
-/* The APDU transport the card layer uses.  Implemented in nfc_nci.c. */
-typedef struct {
-  int (*transmit)(void *ctx, const uint8_t *apdu, size_t apdu_len,
+/*
+ * Reader lifecycle.  The implementation is selected at build time: the
+ * BCM2079x/NCI backend for the Nexus 5, PN532/RC522 backends for an I2C
+ * frontend.  SeedKeeper only needs the APDU exchange, so the public
+ * kern_nfc_* functions below are thin dispatchers.
+ */
+typedef struct kern_nfc_reader_ops {
+  int (*open)(kern_nfc_t *r);
+  int (*bring_up)(kern_nfc_t *r); /* discover and activate ISO-DEP */
+  int (*transmit)(kern_nfc_t *r, const uint8_t *apdu, size_t apdu_len,
                   uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                   uint8_t *sw2);
-} kern_nfc_transport_t;
+  void (*cancel)(void);
+  void (*close)(kern_nfc_t *r);
+} kern_nfc_reader_ops_t;
+
+struct kern_nfc_reader {
+  const kern_nfc_reader_ops_t *ops;
+  void *impl;
+  int fd; /* >= 0 once open; kept for the existing page checks */
+};
+
+int kern_nfc_open(kern_nfc_t *nfc);
+void kern_nfc_close(kern_nfc_t *nfc);
 
 /* Ask a bring-up/discovery loop to stop at its next read. */
 void kern_nfc_cancel(void);
@@ -35,4 +41,4 @@ int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                         uint8_t *sw2);
 
-#endif
+#endif // KERN_NFC_H

@@ -18,6 +18,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "nfc.h"
+#include "nfc_backend.h"
 #include "nfc_nci_internal.h"
 
 #include <errno.h>
@@ -376,7 +377,7 @@ int kern_nfc_nci_is_terminal_error(const uint8_t *pkt, size_t len) {
  */
 static int nci_read_packet(kern_nfc_t *nfc, uint8_t *pkt, size_t cap,
                            int timeout_ms, size_t *len) {
-  int n = kern_nfc_read(nfc, pkt, cap, timeout_ms);
+  int n = bcm2079x_read(nfc, pkt, cap, timeout_ms);
 
   if (n < 0)
     return -1;
@@ -439,7 +440,7 @@ static int nci_send(kern_nfc_t *nfc, nci_state_t *st, uint8_t gid, uint8_t oid,
   if (len == 0)
     return -1;
   NFC_TRACE("nfc: -> gid=%x oid=%x len=%u\n", gid, oid, (unsigned)len);
-  written = kern_nfc_write(nfc, pkt, len);
+  written = bcm2079x_write(nfc, pkt, len);
   if (written != (int)len) {
     NFC_TRACE("nfc: write failed (%d)\n", written);
     return -1;
@@ -487,16 +488,16 @@ static int nci_chip_setup(kern_nfc_t *nfc, nci_state_t *st) {
 
   /* WAKE 0 -> POWER 0 -> POWER 1 -> WAKE 0, then assert wake. */
   NFC_TRACE("nfc: power cycle\n");
-  if (kern_nfc_wake(nfc, 0) != 0)
+  if (bcm2079x_wake(nfc, 0) != 0)
     return -1;
-  if (kern_nfc_power(nfc, 0) != 0)
+  if (bcm2079x_power(nfc, 0) != 0)
     return -1;
   nci_sleep_ms(POWER_CYCLE_MS);
-  if (kern_nfc_power(nfc, 1) != 0)
+  if (bcm2079x_power(nfc, 1) != 0)
     return -1;
-  if (kern_nfc_wake(nfc, 0) != 0)
+  if (bcm2079x_wake(nfc, 0) != 0)
     return -1;
-  if (kern_nfc_wake(nfc, WAKE_WHEN_POLLING) != 0)
+  if (bcm2079x_wake(nfc, WAKE_WHEN_POLLING) != 0)
     return -1;
 
   st->connected = 0;
@@ -711,18 +712,18 @@ static int nci_activate(kern_nfc_t *nfc, nci_state_t *st, const uint8_t *ntf,
  * Power the chip, replay the vendor bring-up, then poll until a tag is
  * activated.  Opens KERN_NFC_DEV if nfc->fd is not already open.  Blocks for
  * at most TAG_TIMEOUT_MS (30 s).  Returns 0 when a tag is ready for
- * kern_nfc_transceive(), -1 on a protocol error or timeout.
+ * bcm2079x_transceive(), -1 on a protocol error or timeout.
  */
-void kern_nfc_cancel(void) { g_cancel = 1; }
+void bcm2079x_cancel(void) { g_cancel = 1; }
 
-int kern_nfc_bring_up(kern_nfc_t *nfc) {
+int bcm2079x_bring_up(kern_nfc_t *nfc) {
   int64_t deadline;
   nci_state_t *st;
 
   if (!nfc)
     return -1;
   if (nfc->fd < 0) {
-    if (kern_nfc_open(nfc) != 0)
+    if (bcm2079x_open(nfc) != 0)
       return -1;
   }
 
@@ -756,7 +757,7 @@ int kern_nfc_bring_up(kern_nfc_t *nfc) {
       return -1;
     if (r > 0) {
       /* No card in this poll window: power down and start a clean cycle. */
-      (void)kern_nfc_power(nfc, 0);
+      (void)bcm2079x_power(nfc, 0);
       st->connected = 0;
       continue;
     }
@@ -779,7 +780,7 @@ int kern_nfc_bring_up(kern_nfc_t *nfc) {
  * success, -1 on transport error, timeout, removal, or a response that does
  * not fit in resp.
  */
-int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
+int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                         uint8_t *sw2) {
   uint8_t pkt[KERN_NFC_MAX_PACKET];
@@ -795,12 +796,12 @@ int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
 
   st = &g_nci;
   if (nfc->fd < 0) {
-    if (kern_nfc_bring_up(nfc) != 0)
+    if (bcm2079x_bring_up(nfc) != 0)
       return -1;
   } else {
     nci_bind(st, nfc->fd);
     if (!st->connected) {
-      if (kern_nfc_bring_up(nfc) != 0)
+      if (bcm2079x_bring_up(nfc) != 0)
         return -1;
     }
   }
@@ -810,7 +811,7 @@ int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                                   sizeof(pkt));
   if (len == 0)
     return -1;
-  written = kern_nfc_write(nfc, pkt, len);
+  written = bcm2079x_write(nfc, pkt, len);
   if (written != (int)len)
     return -1;
 

@@ -11,16 +11,15 @@ What is here now:
 * one whole framed packet per `read()`;
 * the `kern_nfc_transport_t` contract for the card layer.
 
-What must be added (next task):
+Reader backends:
 
-1. NCI framing and the bring-up sequence from `nfc.py`:
-   `CORE_RESET`, `CORE_INIT`, the exact `SET_CONFIG` payloads
-   (`LPTD`, start-up/antenna, poll), `DISCOVER`, tag notification,
-   `RF_DISCOVER_SELECT`.
-2. ISO-DEP APDU data exchange and response reassembly.
-3. Timeouts: poll window 8 s, activation settle 200 ms, APDU 5 s.
-4. `kern_nfc_bring_up()` and `kern_nfc_transceive()`.
-5. SeedKeeper/Satochip APDU logic in `components/seedkeeper`.
+* `nfc_bcm2079x.c` + `nfc_nci.c` — BCM2079x over `/dev/bcm2079x`, the
+  Nexus 5 path (NCI framing, ISO-DEP, APDUs).
+* `nfc_pn532.c` — PN532 over I2C, a documented reference stub.  Fill in
+  `InListPassiveTarget`/`InDataExchange` to use it.
+* `nfc.c` — the dispatcher behind `kern_nfc_open/bring_up/transceive`.
+  `KERN_NFC_BACKEND_BCM2079X` or `KERN_NFC_BACKEND_PN532` selects one at
+  build time; `Kconfig` and `CMakeLists.txt` wire it for ESP-IDF.
 
 The NFC chip firmware is already in the chip; no download is needed.  The
 `.ncd` blobs in `krux-nexus/nfc/blobs` are for recovery/reference only.
@@ -33,12 +32,12 @@ measured framing and bring-up trace.
 
 ## Implemented C layer
 
-`nfc_nci.c` now contains the NCI/ISO-DEP implementation ported from
-`krux/src/nfc.py`:
+`nfc_nci.c` contains the NCI/ISO-DEP implementation ported from
+`krux/src/nfc.py`, behind the BCM2079x backend:
 
-- `kern_nfc_bring_up()` — the vendor bring-up sequence, exact SET_CONFIG
+- `bcm2079x_bring_up()` — the vendor bring-up sequence, exact SET_CONFIG
   payloads, discover/select;
-- `kern_nfc_transceive()` — one APDU, data + SW1/SW2;
+- `bcm2079x_transceive()` — one APDU, data + SW1/SW2;
 - 8 s poll window, 1 s rediscover, 200 ms activation settle, 5 s APDU
   timeout;
 - `nfc_nci_internal.h` exposes the framing helpers for the host test.

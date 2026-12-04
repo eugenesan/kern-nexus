@@ -1,0 +1,21 @@
+menu "Kern NFC"
+
+    choice KERN_NFC_BACKEND
+        prompt "NFC reader backend"
+        default KERN_NFC_BACKEND_PN532
+
+        config KERN_NFC_BACKEND_PN532
+            bool "PN532 over I2C (reference stub)"
+            help
+                PN532 is a full ISO14443-4 reader.  The backend in this tree
+                is a documented stub; fill in the I2C command layer and
+                InListPassiveTarget/InDataExchange to use it.
+
+        config KERN_NFC_BACKEND_BCM2079X
+            bool "BCM2079x over NCI (Linux port only)"
+            help
+                The Nexus 5 path.  It needs /dev/bcm2079x and the vendor
+                kernel driver, so it is not usable on ESP-IDF.
+    endchoice
+
+endmenu
