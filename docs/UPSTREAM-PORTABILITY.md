@@ -4,6 +4,26 @@ This records what the two features depend on, what an upstream (ESP-IDF,
 ESP32-P4) adoption needs, and how to make SeedKeeper work with a different
 NFC frontend.
 
+## Implementation status (2026-12-04)
+
+Items 2-5 below are implemented in this tree:
+
+* `seedkeeper_transport.h` owns the APDU vtable and an optional
+  `reactivate` hook; `seedkeeper.h` no longer includes `nfc.h`.
+* The secure channel is controlled by `SEEDKEEPER_SECURE_CHANNEL`
+  (default on), uses `ESP_LOG`/`esp_fill_random` on ESP-IDF and the
+  `/dev/kmsg`/`/dev/urandom` fallbacks on POSIX, and gets its raw ECDH x
+  coordinate from `kern_ecdh_raw_x()` in the libwally component.
+* `components/nfc/nfc.c` dispatches `kern_nfc_open/bring_up/transceive`
+  to a backend; the BCM2079x/NCI code is the first backend and
+  `nfc_pn532.c` is a documented reference stub.
+* Both components have IDF `CMakeLists.txt`; `nfc` also has a `Kconfig`
+  backend choice.
+* The Nexus pages use the dispatcher and platform-neutral logging.
+
+What still belongs to the upstream patch: add `seedkeeper` and `nfc` to
+`main/CMakeLists.txt`'s `PRIV_REQUIRES` when the pages are upstreamed.
+
 ## 1. Unified sighash (XBT `UNIFIED|ALL`)
 
 Portable as-is.  It is four new core files plus small hooks into the PSBT
@@ -51,7 +71,7 @@ files in the outer repository; libwally, cUR, k_quirc and bip138 are the
 existing upstream submodules, and mbedTLS arrives with IDF.  Upstream
 adoption therefore copies files, it does not add a submodule.
 
-What must change before upstream can build it:
+What had to change before upstream can build it (now done here):
 
 1. **Component metadata.**  Neither component has `CMakeLists.txt` or
    `Kconfig`; the Linux port links them by file path.  Upstream needs
@@ -100,9 +120,9 @@ response plus SW1/SW2.
 
 The missing piece is the reader lifecycle, which the UI currently takes from
 the BCM driver (`kern_nfc_open`, `kern_nfc_bring_up`,
-`kern_nfc_transceive`, `kern_nfc_cancel`, `kern_nfc_close`).  Wrap that in
-one backend ops table, keep the existing function names as dispatchers, and
-select the backend at build time:
+`kern_nfc_transceive`, `kern_nfc_cancel`, `kern_nfc_close`).  This tree wraps that in one backend ops table
+(`components/nfc/nfc.h`), keeps the existing function names as dispatchers
+(`nfc.c`), and selects the backend at build time:
 
 ```c
 typedef struct kern_nfc_reader kern_nfc_reader_t;
@@ -124,10 +144,10 @@ struct kern_nfc_reader {
 };
 ```
 
-`KERN_NFC_BACKEND_BCM2079X`, `KERN_NFC_BACKEND_PN532` and
-`KERN_NFC_BACKEND_RC522` then choose the implementation.  The SeedKeeper
-pages do not change except for replacing the `fd < 0` checks with
-`opened`.
+`KERN_NFC_BACKEND_BCM2079X` and `KERN_NFC_BACKEND_PN532` choose the
+implementation (`Kconfig` for IDF, a compile definition for the port).  The
+SeedKeeper pages only needed the transport type and an optional
+`reactivate` callback; the `fd` check still works.
 
 ### PN532 (recommended first)
 
