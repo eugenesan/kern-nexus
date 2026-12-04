@@ -222,6 +222,8 @@ target_include_directories(kern-nexus PRIVATE
 target_compile_definitions(kern-nexus PRIVATE
     LV_CONF_INCLUDE_SIMPLE
     KERN_NEXUS=1
+    KERN_NFC_BACKEND_BCM2079X=1
+    SEEDKEEPER_SECURE_CHANNEL=1
     SIM_LCD_H_RES=1080
     SIM_LCD_V_RES=1920
     K_QUIRC_ADAPTIVE_THRESHOLD
