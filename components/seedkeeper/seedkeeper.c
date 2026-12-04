@@ -28,21 +28,25 @@
 
 #include <mbedtls/sha256.h>
 
-#ifdef KERN_NEXUS
-#include <fcntl.h>
-#include <unistd.h>
+#if SEEDKEEPER_SECURE_CHANNEL
+#include "kern_wally.h"
 #include <mbedtls/aes.h>
 #include <mbedtls/md.h>
 #include <wally_crypto.h>
-#include <secp256k1.h>
-#include <secp256k1_ecdh.h>
+#if defined(ESP_PLATFORM)
+#include <esp_log.h>
+#include <esp_random.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #endif
 
 static const uint8_t seedkeeper_aid[10] = {0x53, 0x65, 0x65, 0x64,
                                            0x4B, 0x65, 0x65, 0x70,
                                            0x65, 0x72};
 
-void seedkeeper_init(kern_seedkeeper_t *sk, kern_nfc_transport_t transport,
+void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transport,
                      void *ctx) {
   if (!sk)
     return;
@@ -57,7 +61,7 @@ void seedkeeper_init(kern_seedkeeper_t *sk, kern_nfc_transport_t transport,
 static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
                                size_t apdu_len, uint8_t *resp,
                                size_t *resp_len, uint16_t *sw) {
-  uint8_t scratch[KERN_NFC_MAX_PACKET];
+  uint8_t scratch[KERN_SEEDKEEPER_MAX_APDU];
   uint8_t sw1 = 0;
   uint8_t sw2 = 0;
   size_t len;
@@ -71,7 +75,7 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
     resp = scratch;
     len = sizeof(scratch);
   } else {
-    len = resp_len ? *resp_len : KERN_NFC_MAX_PACKET;
+    len = resp_len ? *resp_len : KERN_SEEDKEEPER_MAX_APDU;
   }
 
   rc = sk->transport.transmit(sk->ctx, apdu, apdu_len, resp, &len, &sw1,
@@ -88,21 +92,29 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
   return SEEDKEEPER_OK;
 }
 
-#ifdef KERN_NEXUS
+#if SEEDKEEPER_SECURE_CHANNEL
 /* --- applet v0.1 secure channel --------------------------------------- */
 
 #define SK_INS_INIT_SC 0x81
 #define SK_INS_PROCESS_SC 0x82
 
 static void sk_trace(const char *what, int value) {
+#if defined(ESP_PLATFORM)
+  ESP_LOGD("SEEDKEEPER", "%s %d", what, value);
+#else
   int fd = open("/dev/kmsg", O_WRONLY);
   if (fd >= 0) {
     dprintf(fd, "kern-nexus sc: %s %d\n", what, value);
     close(fd);
   }
+#endif
 }
 
 static int sk_random(uint8_t *out, size_t len) {
+#if defined(ESP_PLATFORM)
+  esp_fill_random(out, len);
+  return 0;
+#else
   int fd = open("/dev/urandom", O_RDONLY);
   ssize_t got;
   if (fd < 0)
@@ -110,6 +122,7 @@ static int sk_random(uint8_t *out, size_t len) {
   got = read(fd, out, len);
   close(fd);
   return got == (ssize_t)len ? 0 : -1;
+#endif
 }
 
 static int sk_hmac_sha1(const uint8_t *key, size_t key_len, const uint8_t *data,
@@ -137,29 +150,11 @@ static int sk_aes_cbc(const uint8_t key[16], uint8_t iv[16],
 }
 
 
-/* Raw ECDH x coordinate, as the applet uses.  wally_ecdh() hashes the
- * compressed point with SHA256, which is not what the secure channel's
- * HMAC-SHA1 key derivation expects. */
-static int sk_ecdh_hash_x(unsigned char *output, const unsigned char *x32,
-                         const unsigned char *y32, void *data) {
-  (void)y32;
-  (void)data;
-  memcpy(output, x32, 32);
-  return 1;
-}
-
+/* Raw ECDH x coordinate, as the applet uses.  The helper lives in the
+ * libwally component so secp256k1 stays private there. */
 static int sk_ecdh_x(const uint8_t peer33[33], const uint8_t priv[32],
                      uint8_t out[32]) {
-  static secp256k1_context *ctx;
-  secp256k1_pubkey pub;
-  if (!ctx)
-    ctx = secp256k1_context_create(SECP256K1_CONTEXT_SIGN |
-                                   SECP256K1_CONTEXT_VERIFY);
-  if (!ctx)
-    return -1;
-  if (!secp256k1_ec_pubkey_parse(ctx, &pub, peer33, 33))
-    return -1;
-  return secp256k1_ecdh(ctx, out, &pub, priv, sk_ecdh_hash_x, NULL) ? 0 : -1;
+  return kern_ecdh_raw_x(peer33, 33, priv, 32, out);
 }
 
 /* Keepalive: the BCM2079x drops an idle ISO-DEP link after ~0.3 s. */
@@ -265,7 +260,8 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
   int init_rc = -1;
   for (int attempt = 0; attempt < 5; attempt++) {
     if (attempt) {
-      (void)kern_nfc_bring_up((kern_nfc_t *)sk->ctx);
+      if (sk->transport.reactivate)
+        (void)sk->transport.reactivate(sk->ctx);
       (void)seedkeeper_select(sk);
       usleep(400000);
     }
@@ -430,7 +426,7 @@ static int sk_sc_unwrap(kern_seedkeeper_t *sk, const uint8_t *data,
   memset(plain, 0, sizeof(plain));
   return 0;
 }
-#endif /* KERN_NEXUS */
+#endif /* SEEDKEEPER_SECURE_CHANNEL */
 
 static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
                               uint8_t p2, const uint8_t *data,
@@ -448,7 +444,7 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
   if (data_len)
     memcpy(apdu + 5, data, data_len);
 
-#ifdef KERN_NEXUS
+#if SEEDKEEPER_SECURE_CHANNEL
   /* Applet v0.1 refuses everything except SELECT, GET_STATUS, 0x81 and 0x82
    * once needs_secure_channel is set.  Wrap the command and keep the outer
    * status word as the command's status. */

@@ -4,7 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../nfc/nfc.h"
+#include "seedkeeper_transport.h"
+
+/* Applet v0.1 secure channel (INS 0x81/0x82).  On unless a plaintext-only
+ * build (such as the host applet test) turns it off. */
+#ifndef SEEDKEEPER_SECURE_CHANNEL
+#define SEEDKEEPER_SECURE_CHANNEL 1
+#endif
 
 /*
  * SeedKeeper / Satochip applet layer.
@@ -105,7 +111,7 @@ typedef struct {
 } kern_seedkeeper_memory_status_t;
 
 typedef struct {
-  kern_nfc_transport_t transport;
+  kern_seedkeeper_transport_t transport;
   void *ctx;
   int selected;
   int pin_verified;
@@ -120,7 +126,7 @@ typedef struct {
   uint32_t sc_counter;
 } kern_seedkeeper_t;
 
-void seedkeeper_init(kern_seedkeeper_t *sk, kern_nfc_transport_t transport,
+void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transport,
                      void *ctx);
 
 /* Select the applet.  refresh() retries a lost first command on the

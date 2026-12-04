@@ -125,7 +125,7 @@ static void test_select_and_pin(void) {
                                      0x31, 0x32, 0x33, 0x34};
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
 
   uint8_t fci[14] = {0x6F, 0x0B, 0x84, 0x0A, 'S', 'e', 'e', 'd',
                      'K', 'e', 'e', 'p', 'e', 'r'};
@@ -159,7 +159,7 @@ static void test_select_and_pin(void) {
     uint8_t data[12] = {0x01, 0x02, 0x03, 0x04, 0x05, 0,
                         0,    0,    0,    0,    0x01, 0x00};
     mock_reset(&m);
-    seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+    seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
     mock_data(&m, data, sizeof(data), 0x9000);
     CHECK(seedkeeper_card_status(&sk, &st) == 0);
     CHECK(st.protocol_major == 1 && st.protocol_minor == 2);
@@ -173,7 +173,7 @@ static void test_select_and_pin(void) {
     data[11] = 0x01;
     data[4] = 0x00;
     mock_reset(&m);
-    seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+    seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
     mock_data(&m, data, sizeof(data), 0x9000);
     CHECK(seedkeeper_card_status(&sk, &st) == 0);
     CHECK(st.setup_done == 0);
@@ -186,7 +186,7 @@ static void test_select_and_pin(void) {
     uint8_t data[4] = {0x00, 0x0B, 0x00, 0x07};
     kern_seedkeeper_card_status_t old;
     mock_reset(&m);
-    seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+    seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
     mock_data(&m, data, sizeof(data), 0x9000);
     CHECK(seedkeeper_card_status(&sk, &old) == 0);
     CHECK(old.pin_tries_left == -1);
@@ -202,7 +202,7 @@ static void test_memory_status(void) {
   uint8_t data[] = {0x00, 0x03, 0x01, 0x00, 0x00, 0x40, 0x00, 0x05, 0x00, 0x02};
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, data, sizeof(data), 0x9000);
   CHECK(seedkeeper_memory_status(&sk, &mem) == 0);
   CHECK(mem.nb_secrets == 3);
@@ -212,7 +212,7 @@ static void test_memory_status(void) {
   CHECK(mem.nb_logs_avail == 2);
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, data, 6, 0x9000);
   CHECK(seedkeeper_memory_status(&sk, &mem) == 0);
   CHECK(mem.nb_logs_total == -1 && mem.nb_logs_avail == -1);
@@ -237,7 +237,7 @@ static void test_list_headers(void) {
   bad[17] = 0x41;
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, h1, 15 + 6, 0x9000);
   mock_data(&m, bad, 15 + 3, 0x9000);
   mock_sw(&m, SEEDKEEPER_SW_NO_MORE_SECRETS);
@@ -262,7 +262,7 @@ static void test_list_headers(void) {
 
   /* A one-entry array must report the required size, not truncate. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, h1, 15 + 6, 0x9000);
   mock_data(&m, bad, 15 + 3, 0x9000);
   mock_sw(&m, SEEDKEEPER_SW_NO_MORE_SECRETS);
@@ -287,7 +287,7 @@ static void test_import(void) {
   mbedtls_sha256(secret, sizeof(secret), digest, 0);
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_ok(&m);
   mock_ok(&m);
   resp[0] = 0x12;
@@ -328,7 +328,7 @@ static void test_import(void) {
 
   /* A card that files it under another fingerprint is an error. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_ok(&m);
   resp[2] ^= 0xFF;
   mock_data(&m, resp, sizeof(resp), 0x9000);
@@ -353,7 +353,7 @@ static void test_export(void) {
               SEEDKEEPER_SUBTYPE_BIP39, "seed");
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, h, 15 + 4, 0x9000);
   data[0] = 0;
   data[1] = 128;
@@ -377,7 +377,7 @@ static void test_export(void) {
 
   /* Too small an output buffer must not overflow or lose the length. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, h, 15 + 4, 0x9000);
   data[0] = 0;
   data[1] = 72;
@@ -393,7 +393,7 @@ static void test_reset(void) {
   kern_seedkeeper_t sk;
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_ok(&m);
   CHECK(seedkeeper_reset_secret(&sk, 0x0102) == 0);
   CHECK(m.apdu_count == 1);
@@ -402,12 +402,12 @@ static void test_reset(void) {
   CHECK(m.apdu[0][5] == 0x01 && m.apdu[0][6] == 0x02);
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_sw(&m, SEEDKEEPER_SW_SECRET_NOT_FOUND);
   CHECK(seedkeeper_reset_secret(&sk, 7) == 1);
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_sw(&m, 0x9C03);
   CHECK(seedkeeper_reset_secret(&sk, 7) == SEEDKEEPER_ERR_STATUS);
   CHECK(sk.last_sw == 0x9C03);
@@ -469,7 +469,7 @@ static void test_generate(void) {
   /* INS A0: P1 is the seed size, P2 the export rights, the data is the
    * label. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, resp, sizeof(resp), 0x9000);
   CHECK(seedkeeper_generate_masterseed(&sk, 32, "kern",
                                        SEEDKEEPER_EXPORT_PLAINTEXT_ALLOWED,
@@ -487,7 +487,7 @@ static void test_generate(void) {
 
   /* The applet only accepts 16 to 64 bytes. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   CHECK(seedkeeper_generate_masterseed(&sk, 8, "kern", 0x01, &id, fp) ==
         SEEDKEEPER_ERR_ARGUMENT);
   CHECK(seedkeeper_generate_masterseed(&sk, 65, "kern", 0x01, &id, fp) ==
@@ -496,7 +496,7 @@ static void test_generate(void) {
   /* INS A3: the data carries the type, the subtype, the save-entropy
    * flag, the label and the external entropy. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_data(&m, resp, sizeof(resp), 0x9000);
   CHECK(seedkeeper_generate_random_secret(
             &sk, 32, "kern", SEEDKEEPER_EXPORT_PLAINTEXT_ALLOWED,
@@ -518,7 +518,7 @@ static void test_generate(void) {
 
   /* More external entropy than the secret holds is refused. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   CHECK(seedkeeper_generate_random_secret(
             &sk, 16, "kern", 0x01, SEEDKEEPER_TYPE_MASTERSEED, 0,
             (const uint8_t *)"abcdefghijklmnopqrst", 20, 0, &id, fp) ==
@@ -557,7 +557,7 @@ static void test_errors(void) {
 
   /* No applet on the card. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_sw(&m, SEEDKEEPER_SW_APPLET_NOT_FOUND);
   CHECK(seedkeeper_select(&sk) == SEEDKEEPER_ERR_STATUS);
   CHECK(sk.last_sw == SEEDKEEPER_SW_APPLET_NOT_FOUND);
@@ -565,14 +565,14 @@ static void test_errors(void) {
 
   /* One lost command is retried by refresh(), a status word is not. */
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   m.fail_at = 0;
   mock_ok(&m);
   mock_ok(&m);
   CHECK(seedkeeper_refresh(&sk) == 0);
 
   mock_reset(&m);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){mock_transmit}, &m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
   mock_sw(&m, 0x6A82);
   mock_ok(&m);
   CHECK(seedkeeper_refresh(&sk) == SEEDKEEPER_ERR_STATUS);
