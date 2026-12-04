@@ -100,6 +100,9 @@ list(FILTER APP_SOURCES EXCLUDE REGEX "/main/core/storage\\.c$")
 list(FILTER APP_SOURCES EXCLUDE REGEX "/main/core/pbkdf2\\.c$")
 list(FILTER APP_SOURCES EXCLUDE REGEX "/main/core/pbkdf2_selftest\\.c$")
 list(FILTER APP_SOURCES EXCLUDE REGEX "/main/core/fw_update\\.c$")
+# Secure Boot burns eFuses and reads the flash image; the port links the
+# simulator stand-in instead (secure_boot_sim.c below).
+list(FILTER APP_SOURCES EXCLUDE REGEX "/main/core/secure_boot\\.c$")
 
 # Components that are portable C.  ESP video/sd_card/BSP components are not
 # linked; the port layer replaces them.
@@ -143,6 +146,7 @@ set(SIM_STUB_SOURCES
     "${SIM_PLATFORM}/esp_idf_stubs/sim_storage_hooks.c"
     "${SIM_PLATFORM}/esp_idf_stubs/efuse_hmac_sim.c"
     "${SIM_PLATFORM}/esp_idf_stubs/fw_update_sim.c"
+    "${SIM_PLATFORM}/esp_idf_stubs/secure_boot_sim.c"
     "${SIM_PLATFORM}/esp_idf_stubs/pbkdf2_sim.c"
     "${SIM_PLATFORM}/esp_idf_stubs/storage_sim.c"
     "${SIM_PLATFORM}/sd_card_sim/sd_card_sim.c")
@@ -154,6 +158,11 @@ target_include_directories(lvgl PUBLIC "${LVGL_DIR}" "${LVGL_DIR}/src")
 target_compile_definitions(lvgl PRIVATE LV_CONF_INCLUDE_SIMPLE)
 target_include_directories(lvgl PRIVATE "${PORT_DIR}")
 target_link_libraries(lvgl PUBLIC m)
+
+# The Secure Boot simulator stub reports the published key digests.  Use the
+# firmware's generator so both builds agree on kern_secure_boot/.
+include("${KERN_DIR}/main/core/sb_digests.cmake")
+kern_generate_sb_digests("${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 add_executable(kern-nexus
     ${APP_SOURCES}
@@ -181,6 +190,7 @@ target_include_directories(kern-nexus PRIVATE
     "${SIM_PLATFORM}/sd_card_sim/include"
     "${SIM_PLATFORM}"
     "${KERN_DIR}/main"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"   # kern_sb_digests.h
     "${KERN_DIR}/components"
     "${KERN_DIR}/components/libwally-core"
     "${KERN_DIR}/components/libwally-core/upstream"
