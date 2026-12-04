@@ -5,7 +5,7 @@
 `kern-nexus` uses the same hammerhead 3.4 CAF kernel as `krux-nexus`:
 
 * fork: `eugenesan/android_kernel_lge_hammerhead`
-* working branch: `airgap/cam-xz-wipe`
+* working branch: `airgap-cam-wipe`
 * head in the reference tree: `cc17c59739b`
 * base for the patch series: `lineage-23.2`
 * source: `linux/` submodule, `tools/kernel/patches/kern-nexus-kernel.patch`,

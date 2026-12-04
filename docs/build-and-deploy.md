@@ -102,7 +102,7 @@ bash scripts/build-kernel.sh --no-wipe
 The wrapper:
 
 1. uses `linux/` if it is a kernel tree; otherwise clones
-   `eugenesan/android_kernel_lge_hammerhead` branch `airgap/cam-xz-wipe`
+   `eugenesan/android_kernel_lge_hammerhead` branch `airgap-cam-wipe`
    (or applies the patch to a `lineage-23.2` tree);
 2. runs `lineageos_hammerhead_defconfig`;
 3. applies `tools/kernel/profiles/hammerhead.list` and the keep-list;

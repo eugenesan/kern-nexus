@@ -2,7 +2,7 @@
 
 The kernel itself is the `linux/` submodule: the hammerhead 3.4 CAF tree
 from `eugenesan/android_kernel_lge_hammerhead`, branch
-`airgap/cam-xz-wipe`.  This directory keeps the patch series, the
+`airgap-cam-wipe`.  This directory keeps the patch series, the
 modified defconfig and the build/keeper tooling.
 
 ## Layout
@@ -25,7 +25,7 @@ cp tools/kernel/config/lineageos_hammerhead_defconfig \
    linux/arch/arm/configs/kern_nexus_hammerhead_defconfig
 ```
 
-The submodule is already on `airgap/cam-xz-wipe`; the patch is kept as a
+The submodule is already on `airgap-cam-wipe`; the patch is kept as a
 record and for rebuilding from a clean `lineage-23.2` tree.
 
 `scripts/build-kernel.sh` does this automatically when `linux/` is not a
@@ -42,7 +42,7 @@ kernel tree, or uses an existing tree.  It builds with the host
 
 ```sh
 cd ../krux-nexus
-git -C linux diff --binary lineage-23.2..airgap/cam-xz-wipe -- \
+git -C linux diff --binary lineage-23.2..airgap-cam-wipe -- \
     . ':(exclude)drivers/kernelsu' \
       ':(exclude)drivers/Kconfig' \
       ':(exclude)drivers/Makefile' \

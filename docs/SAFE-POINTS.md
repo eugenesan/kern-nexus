@@ -18,26 +18,27 @@ Stage 1 has to be abandoned.
 
 | item | value |
 |---|---|
-| `linux/` submodule branch | `airgap/cam-xz-wipe` (shared with krux-nexus) |
-| submodule commit | `d10a28ee249` ("camera: make quiesce teardown paths idempotent"), preceded by `1d2a76cd835` (CPP timeout NULL guard) |
-| parent | `airgap/cam-xz-wipe` (`cc17c59739b`, the camera/wipe branch) |
-| outer commit pinning it | `b59c19d` (the old `airgap/cam-xz-wipe-kern` branch is retired) |
+| `linux/` submodule branch | `airgap-cam-wipe` (forked from `origin/lineage-23.2` at `59eb6b5`) |
+| submodule commit | `e0c1153e9a2` (five topic commits: camera, airgap, usb, board, config) |
+| parent | `origin/lineage-23.2` `59eb6b5` |
+| outer commit pinning it | this commit; the old `airgap/cam-xz-wipe` branch is kept for reference |
 
-The branch already contains the full `tools/kernel/patches/kern-nexus-kernel.patch`
-series (inherited from `airgap/cam-xz-wipe`) **and** the CPP timeout NULL
-guard from `tools/kernel/patches/cpp-timeout-null-guard.patch`, committed
-in-tree.  The patch files are retained for reference/bootstrapping only;
-`scripts/build-kernel.sh` applies any patch that is not yet present and
-skips the rest, so building from this branch is idempotent.
+The branch contains the camera, kexec, RAM-wipe, USB and board changes
+squashed by topic on top of upstream.  XZ kernel/initramfs compression and
+KernelSU are deliberately absent: the hammerhead bootloader cannot take XZ
+and the kernel does not need root.  The build uses GZIP, KEXEC and the
+kernel-only wipe.  The patch files in `tools/kernel/patches/` are retained
+for bootstrapping a fresh clone; `scripts/build-kernel.sh` applies only the
+ones that are not already present.
 
 To return to this kernel state:
 
 ```sh
 cd /home/user/Develop/src/kern-nexus/linux
-git checkout airgap/cam-xz-wipe
-git reset --hard d10a28ee249
+git checkout airgap-cam-wipe
+git reset --hard e0c1153e9a2
 cd ..
-# the outer tree at b59c19d already pins this exact commit
+# the outer tree already pins this exact commit
 ```
 
 ## 2. Outer tree snapshot before integration
