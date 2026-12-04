@@ -4,11 +4,15 @@ This records the known-good state **before** the in-process camd
 integration and the current Stage 1 state.  Nothing in this document is
 flashed; all device images are `fastboot boot`ed from `/tmp`.
 
-Current `master` is Stage 1 (`70d5b03`); see
-[STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) for commit IDs,
-build flags and verification evidence.  The pre-integration snapshot
-(`stable-pre-camd-integration` / `pre-camd-integration-2026-11-17`,
-`1292199`) is still the fallback if Stage 1 has to be abandoned.
+After the 2026-12-04 rebase, `master` is the fork's work squashed onto
+the old fork point `c3ee20eb` (six topic commits), and the integration
+with upstream lives on `master-20261112-rework`; see section 5.  The
+original `master` is kept as `master-20261112`; see
+[STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) for the Stage 1
+commit IDs, build flags and verification evidence.  The pre-integration
+snapshot (`stable-pre-camd-integration` /
+`pre-camd-integration-2026-11-17`, `1292199`) is still the fallback if
+Stage 1 has to be abandoned.
 
 ## 1. Kernel — in-tree branch (no build-time patches)
 
@@ -75,7 +79,50 @@ bash scripts/build-all.sh
 * `camera-re-instr` (in the `linux/` submodule) — kernel with `[REI]` printks
   used for the RE; do not build firmware from it.
 
-## 5. Rules that still apply
+## 5. 2026-12-04 upstream rebase
+
+The `kern/` fork was squashed onto its old fork point and then rebased
+onto `odudex/Kern` master:
+
+| item | value |
+|---|---|
+| upstream base | `odudex/master` `89b2051` (2026-12-04) |
+| squashed fork point | `c3ee20eb` ("bump libwally to 1.6.1") |
+| squashed branch | `master` — six topic commits: build, psbt, camera, entropy, seedkeeper, settings |
+| integration branch | `master-20261112-rework` — upstream master + the six topics + the port commits |
+| pre-rebase backup | `master-20261112` (old tip `71cb395`, outer `fb9015b`) |
+| outer integration tip | `714a3e4` (pins the rework kernel and the two port fixes) |
+| libwally pin | `9ef3f1b` (odudex `tapscript-pr-v20`, has the MuSig/miniscript flags) |
+| cUR pin | `94665e6` |
+
+The rework branch also carries:
+
+* `psbt: port unified signing to the split core` — unified sighash moved
+  into `psbt_audit.c`/`psbt_sign.c`, tests included.
+* `camera: port the Y8 scanner path to the split engine` — gray decode,
+  crop maps, tap-focus/exposure controls in `scanner_engine.c` and
+  `qr_scanner.c`.
+* `camera: port the Y8 entropy page to the pipeline rewrite` — L8
+  preview, 256-bin entropy, flip and controls.
+* `nexus5: run Secure Boot through the simulator stub` — the only new
+  ESP-only source upstream added.
+* `nexus5: reset the panel page before LVGL maps the framebuffer` —
+  prevents a stale recovery page when the panel opens on page 1.
+
+Device verification on the rework image: boot, QR scan and parse, Y8
+entropy capture to a digest, SeedKeeper menu, clean dmesg.  Host suites
+pass with the pinned mbedTLS.
+
+To return to the pre-rebase state:
+
+```sh
+cd /home/user/Develop/src/kern-nexus
+git checkout master-20261112
+git submodule update --init kern
+git -C kern checkout master-20261112
+```
+
+## 6. Rules that still apply
 
 * Never flash `boot`; development is `fastboot boot` only.
 * Delivered image goes to `recovery` (`mmcblk0p20`).

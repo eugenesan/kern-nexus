@@ -8,7 +8,7 @@ build flag.
 
 | item | value |
 |---|---|
-| outer repo branch | `master` |
+| outer repo branch | `master`; since 2026-12-04 the upstream rebase is on `master-20261112-rework`, see [SAFE-POINTS.md](SAFE-POINTS.md) §5 |
 | Stage 1 commit | `70d5b03` ("camera: Stage 1 - link camd into kern behind KERN_CAMERA_IN_PROCESS") |
 | idle quiesce commits | `230a0e8`, `40d021c`, `56bcd85`, `133397e` (linear history, no merge commit) |
 | post-audit hardening | `5e3e4f6` |
