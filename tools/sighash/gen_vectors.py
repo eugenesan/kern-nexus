@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate tools/sighash/vectors.c from the embit unified-sighash vectors."""
+"""Generate kern/main/core/test/vectors.c from the embit unified-sighash vectors."""
 import json
 import sys
 from pathlib import Path
 
 src = Path(sys.argv[1] if len(sys.argv) > 1 else
            "/home/user/Develop/src/krux-nexus/krux/vendor/embit/tests/tests/data/unified_sighash.json")
-out = Path(__file__).with_name("vectors.c")
+out = Path(__file__).resolve().parents[2] / "kern/main/core/test/vectors.c"
 data = json.loads(src.read_text())
 header, rows = data[0], data[1:]
 assert header == ["scriptCode", "rawTx", "inIdx", "hashType", "scriptType",

@@ -38,7 +38,7 @@ core:
 | `main/core/psbt_gate.c` | unified inputs count as amount-committing |
 | `main/core/test/test_psbt_classify.c` | P2WPKH and taproot sign/verify tests |
 | `main/core/test/Makefile` | builds the two new sources into the test |
-| `tools/sighash/` (outer tree) | 166 digest vectors and `test_unified` |
+| `kern/main/core/test/test_unified.c` + `vectors.c` | 166 digest vectors |
 
 Dependencies: libwally for key/signature handling (`wally_ec_sig_from_bytes`,
 `wally_psbt_input_add_signature`, taproot signature setter) and the existing

@@ -1,23 +1,27 @@
 # tools/sighash
 
-The unified opt-in sighash reference and vector test (Bitcoin Knots /
-tagged SHA256).  166 embit vectors pass.
+The unified opt-in sighash generator (Bitcoin Knots / tagged SHA256).
 
-The firmware source is no longer here: it lives in
-`kern/main/core/unified_sighash.{c,h}` and
-`kern/main/core/unified_sha256.{c,h}`.  This test compiles those files, so
-it validates exactly the code that is linked into kern.
+The vector test now lives with the firmware tests:
+
+```
+kern/main/core/test/test_unified.c   runner
+kern/main/core/test/vectors.c        generated vector table (166 vectors)
+```
+
+`kern/scripts/test.sh` runs it with the rest of the core suite:
 
 ```sh
-make -C tools/sighash
+make -C kern/main/core/test run
 # 166 vectors, 0 failed
 ```
 
 | file | purpose |
 |---|---|
-| `vectors.c` | generated vector table |
-| `test_unified.c` | runner |
-| `gen_vectors.py` | regenerates `vectors.c` |
+| `gen_vectors.py` | regenerates `kern/main/core/test/vectors.c` |
+
+`gen_vectors.py` takes the embit JSON path as an argument; it writes the
+table straight into the kern test directory.
 
 ## Where it is wired
 
