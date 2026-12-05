@@ -4,4 +4,4 @@
 [submodule "linux"]
 	path = linux
 	url = https://github.com/eugenesan/android_kernel_lge_hammerhead.git
-	branch = airgap/cam-xz-wipe
+	branch = airgap-cam-wipe
