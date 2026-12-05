@@ -6,7 +6,7 @@ flashed; all device images are `fastboot boot`ed from `/tmp`.
 
 After the 2026-12-04 rebase, `master` is the fork's work squashed onto
 the old fork point `c3ee20eb` (six topic commits), and the integration
-with upstream lives on `master-20261112-rework`; see section 5.  The
+with upstream lives on `master`; see section 5.  The
 original `master` is kept as `master-20261112`; see
 [STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) for the Stage 1
 commit IDs, build flags and verification evidence.  The pre-integration
@@ -89,14 +89,14 @@ onto `odudex/Kern` master:
 |---|---|
 | upstream base | `odudex/master` `89b2051` (2026-12-04) |
 | squashed fork point | `c3ee20eb` ("bump libwally to 1.6.1") |
-| squashed branch | `master` — six topic commits: build, psbt, camera, entropy, seedkeeper, settings |
-| integration branch | `master-20261112-rework` — upstream master + the six topics + the port commits |
-| pre-rebase backup | `master-20261112` (old tip `71cb395`, outer `fb9015b`) |
-| outer integration tip | `714a3e4` (pins the rework kernel and the two port fixes) |
+| squashed baseline | `master-squash-20261204` (`83e41df`) — six topic commits: build, psbt, camera, entropy, seedkeeper, settings |
+| integration branch | `master` (`ceb93b1`) — upstream master + the six topics + the port commits |
+| pre-rebase backup | `master-20261112` (old tip `71cb395`; outer snapshot `master-20261112` at `30e0485`) |
+| outer integration tip | `master` (current; pins the `master` kernel and `airgap-cam-wipe` linux tips) |
 | libwally pin | `9ef3f1b` (odudex `tapscript-pr-v20`, has the MuSig/miniscript flags) |
 | cUR pin | `94665e6` |
 
-The rework branch also carries:
+The integration branch also carries:
 
 * `psbt: port unified signing to the split core` — unified sighash moved
   into `psbt_audit.c`/`psbt_sign.c`, tests included.
