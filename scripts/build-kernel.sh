@@ -4,8 +4,8 @@
 #   bash scripts/build-kernel.sh [--no-wipe|--wipe] [builder options]
 #   KERNEL_OUT=/path/to/ko bash scripts/build-kernel.sh --no-wipe
 #
-# Single entry point: the kern-nexus preamble (tree selection/clone,
-# standalone patches, defconfig install, wipe selection) followed by
+# Single entry point: the kern-nexus preamble (tree check,
+# defconfig install, wipe selection) followed by
 # the air-gap builder body (toolchain detection, defconfig+profile
 # application via components/linux/apply-defconfig.py, compile;
 # formerly components/linux/build-kernel.sh).  Builder options:
@@ -40,26 +40,11 @@ DEFCONFIG_NAME="${DEFCONFIG_NAME:-kern_nexus_hammerhead_defconfig}"
 JOBS="${JOBS:-$(nproc)}"
 
 if [ ! -f "$TREE/Makefile" ]; then
-    echo "kernel: no tree at $TREE; cloning lineage-23.2 and applying the patch"
-    mkdir -p "$(dirname "$TREE")"
-    git clone -b lineage-23.2 --depth 1 \
-        https://github.com/eugenesan/android_kernel_lge_hammerhead "$TREE"
-    git -C "$TREE" apply "$ROOT/components/linux/patches/kern-nexus-kernel.patch"
+    echo "kernel: no tree at $TREE" >&2
+    echo "kernel: the linux submodule (branch airgap-cam-wipe) is required:" >&2
+    echo "kernel:   git submodule update --init linux" >&2
+    exit 1
 fi
-
-# Additional small fixes that live as standalone patches.  Apply only if
-# they are not already present, so repeated builds stay idempotent.
-for patch in "$ROOT"/components/linux/patches/*.patch; do
-    case "$(basename "$patch")" in
-        kern-nexus-kernel.patch) continue ;;
-    esac
-    if git -C "$TREE" apply --check "$patch" >/dev/null 2>&1; then
-        git -C "$TREE" apply "$patch"
-        echo "kernel: applied $(basename "$patch")"
-    else
-        echo "kernel: $(basename "$patch") already present or not applicable"
-    fi
-done
 
 # The modified defconfig is kept outside the tree (KernelSU removed).
 # Install it only for the build, then remove it so the kernel submodule

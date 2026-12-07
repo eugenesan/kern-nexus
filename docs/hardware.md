@@ -113,7 +113,8 @@ only the rear sensor.  The actuator is a **DW9714** VCM
 (`/dev/v4l-subdev*`, I2C).
 
 The vendor camera HAL is not used.  Camd talks V4L2/Media Controller and
-the MSM private ioctls directly; the kernel changes in `components/linux/patches`
+the MSM private ioctls directly; the kernel changes are in the
+`linux/` submodule branch `airgap-cam-wipe` (see `docs/camera.md`)
 make the ISP/CPP path work.
 
 ### 5.2 Path and format

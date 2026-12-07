@@ -92,9 +92,10 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 
 ## 2. Kernel
 
-The kernel is the hammerhead 3.4 CAF tree with the changes in
-`components/linux/patches/kern-nexus-kernel.patch` (camera/CPP, USB gadget, wipe).
-The patch is against `lineage-23.2`.
+The kernel is the hammerhead 3.4 CAF tree (`linux/` submodule, branch
+`airgap-cam-wipe` on `origin/lineage-23.2`: camera/CPP, wipe, USB and
+board commits), configured by `components/linux/config/` +
+`components/linux/profiles/` (see `components/linux/README.md`).
 
 ```sh
 KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh
