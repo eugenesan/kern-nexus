@@ -12,6 +12,7 @@ new-session entry point (session rules, layout, device loop, next tasks).
 | [bitcoin.md](bitcoin.md) | unified opt-in sighash (tagged SHA256; XBT BLAKE2b block/PoW), libwally port, SeedKeeper, parity, upstream adoption (§5) |
 | [kernel-and-wipe.md](kernel-and-wipe.md) | kernel branch/config, power-off RAM wipe |
 | [kernel-camera.md](kernel-camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
+| [bare-init.md](bare-init.md) | experimental: kern as PID 1 on a bare kernel (no TWRP/userspace), serial shell |
 | [archive/bringup-plan.md](archive/bringup-plan.md) | archived bring-up phases, exit criteria and test matrix |
 | [archive/SAFE-POINTS.md](archive/SAFE-POINTS.md) | historical safe points and the 2026-12-04 rebase map (live map: status.md §8) |
 | [archive/STAGE1-CAMERA-IN-PROCESS.md](archive/STAGE1-CAMERA-IN-PROCESS.md) | Stage 1 in-process camd experiment record (live summary: status.md §5) |

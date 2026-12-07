@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Build the bare-init experiment boot image: kern (with in-process camd)
+# as /init in a minimal initramfs on an experiment kernel.  No TWRP, no
+# userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself and
+# serves a native shell on ttyHSL0 (see ports/nexus5/platform/bare_init.c
+# and docs/bare-init.md).
+#
+#   KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-bare-image.sh
+#   SKIP_KERNEL=1  reuse $KERN_NEXUS_BUILD/ko-bare
+#   SKIP_KERN=1    reuse $KERN_NEXUS_BUILD/kern-nexus-bare
+#
+# Output: $KERN_NEXUS_BUILD/boot-kern-bare.img — boot it with
+# `fastboot boot` ONLY.  Never flash boot/recovery with the experiment
+# image.  This build is deliberately not part of the
+# artifacts/kern-nexus-{dev,release}.img publish rotation.
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+source "$ROOT/scripts/env.sh"
+
+KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
+BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
+KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
+FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
+OUT="$KERN_NEXUS_BUILD/boot-kern-bare.img"
+
+[ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
+
+if [ "${SKIP_KERNEL:-0}" != "1" ]; then
+    # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
+    # no ueventd) and the power-off wipe disabled (--no-wipe: reboot-heavy
+    # test loops must not take the wipe power-off path).
+    #
+    # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
+    # ueventd provides nodes in the shipped image), and the profile
+    # stripper rejects a symbol that is both forced off and forced on.
+    # Follow the documented diagnostic pattern: pass a temporary copy of
+    # the keep-list with the DEVTMPFS line removed (the air-gap *removal*
+    # profile itself does not mention DEVTMPFS, so it stays untouched),
+    # plus hammerhead-exp-bare.list forcing it on.
+    PROFDIR="$KERN_NEXUS_BUILD/bare-profile"
+    mkdir -p "$PROFDIR"
+    grep -v '^CONFIG_DEVTMPFS' "$ROOT/tools/kernel/profiles/hammerhead-keep.list" \
+        > "$PROFDIR/keep.list" || true
+    export KERNEL_OUT="$KERNEL_OUT_BARE"
+    export KEEPLISTS="$PROFDIR/keep.list $ROOT/tools/kernel/profiles/hammerhead-camera.list $ROOT/tools/kernel/profiles/hammerhead-exp-bare.list"
+    bash scripts/build-kernel.sh --no-wipe
+fi
+KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
+[ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
+grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
+    echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
+if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
+    echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y" >&2; exit 1
+fi
+
+if [ "${SKIP_KERN:-0}" != "1" ]; then
+    export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
+    export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
+    cmake -S ports/nexus5 -B "$BUILD_DIR" \
+        -DCMAKE_TOOLCHAIN_FILE="$ROOT/ports/nexus5/toolchain-armhf.cmake" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DMBEDTLS_ROOT="$MBEDTLS_ROOT" \
+        -DZLIB_ROOT="$ZLIB_ROOT" \
+        -DKERN_CAMERA_IN_PROCESS=ON \
+        -DKERN_BARE_INIT=ON
+    cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
+    cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
+fi
+[ -x "$KERN_BIN_BARE" ] || { echo "no bare kern binary at $KERN_BIN_BARE (unset SKIP_KERN)" >&2; exit 1; }
+
+# Minimal initramfs: kern as /init, the CPP firmware where the kernel's
+# firmware loader looks (/lib/firmware in the rootfs), empty mountpoints,
+# and the few static nodes the kernel/console needs before PID 1 mounts
+# devtmpfs.  cpio is written with the kernel's own gen_init_cpio so the
+# device-node entries need no root privileges on the host.
+WORK="$KERN_NEXUS_BUILD/bare-rd"
+mkdir -p "$WORK"
+if [ ! -x "$WORK/gen_init_cpio" ]; then
+    gcc -O2 -o "$WORK/gen_init_cpio" "$ROOT/linux/usr/gen_init_cpio.c"
+fi
+LIST="$WORK/initramfs.list"
+cat > "$LIST" <<EOF
+dir /proc 755 0 0
+dir /sys 755 0 0
+dir /dev 755 0 0
+nod /dev/console 600 0 0 c 5 1
+nod /dev/null 666 0 0 c 1 3
+nod /dev/zero 666 0 0 c 1 5
+nod /dev/urandom 666 0 0 c 1 9
+nod /dev/kmsg 666 0 0 c 1 11
+dir /data 755 0 0
+dir /data/kern 700 0 0
+dir /lib 755 0 0
+dir /lib/firmware 755 0 0
+file /init $KERN_BIN_BARE 755 0 0
+file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0
+EOF
+"$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
+
+# Pack with the template's header verbatim (load addresses, page size,
+# and its cmdline — which already carries console=ttyHSL0,115200,n8).
+RAMDISK="$WORK/ramdisk.cpio.gz" \
+    bash rootfs/make-boot-image.sh \
+    "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
+    "$KERNEL_IMG" "$OUT"
+
+sha256sum "$OUT"
+echo "bare image: $OUT"
+echo "boot with:  fastboot boot $OUT   (never flash)"
