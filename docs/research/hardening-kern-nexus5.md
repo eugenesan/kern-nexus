@@ -692,3 +692,31 @@ https://newandroidbook.com/Articles/aboot.html (aboot unlock semantics);
 XDA Nexus lock/relock guides (treated as folklore-grade evidence,
 flagged as such in §A3); Aleph Security Qualcomm EDL research
 (devinfo/RPMB context, later devices).
+
+---
+
+## Appendix: on-device verification (2026-12-07)
+
+Bare-dev boot (autostart, shell build) after a clean Android shutdown,
+probed from the kern serial shell (busybox):
+
+* `/sys/bus/platform/drivers` contains `pil-q6v5-lpass` and
+  `pil_venus` only — **no `pil-q6v5-mss` driver** (compiled out via
+  `CONFIG_MSM_PIL_MSS_QDSP6V5` off in both shipped configs).
+* `dmesg | grep -i pil|modem|mss|subsys` shows only the lpass/venus
+  "using secure boot" probe lines — no firmware request, no subsystem
+  bring-up for the modem.
+* `fc880000.qcom,mss` exists as a platform *device* (DT) with no bound
+  driver; `qcom,msm-dai-q6-*` entries are the LPASS audio DSP's DAI
+  endpoints, a different core that kern never starts (no audio use).
+* Regulator summary has no modem rails active. (Clock debugfs is not
+  present in this kernel config — `/sys/kernel/debug/clock` missing —
+  so enabled-clock listing was unavailable; the driver-absence +
+  dmesg + regulator evidence above is the basis for "MPSS stays in
+  reset, clocks gated, no DDR mastering".)
+
+Conclusion unchanged: in kern contexts the modem Hexagon is never
+released from reset (only `pil_boot()` does that, and its driver is
+not compiled in), so there is no second CPU with DDR access to leak
+to. The remaining modem exposure is the untouched stock `boot`
+partition booting Android — addressed by Option 2 treatment in §B.

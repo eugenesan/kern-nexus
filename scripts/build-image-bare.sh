@@ -5,14 +5,14 @@
 # (see components/nexus5/platform/bare_init.c and docs/design.md).
 #
 #   bash scripts/build-image-bare.sh [--dev|--release] [--autostart]
-#                                    [--no-busybox] [--no-publish]
+#                                    [--no-busybox] [--no-autostart] [--no-publish]
 #
 #   --dev      shell + busybox, no-wipe kernel (default)
 #              -> artifacts/kern-nexus-bare-dev.img
 #   --release  no shell, no busybox, wipe-enabled kernel
 #              -> artifacts/kern-nexus-bare-release.img
-#   --autostart  skip the Vol+ gate (dev cycles only)
-#   --no-publish build only into $KERN_NEXUS_BUILD/boot-kern-bare.img
+#   --autostart  skip the Vol+ gate (dev default; --no-autostart re-enables)
+#   --no-publish build only into $KERN_NEXUS_BUILD/boot-kern-bare-{dev,release}.img
 #   -h|--help  this usage
 #
 # Env still honored: KERN_BARE_PERSIST, KERN_BARE_GATE_MS,
@@ -31,6 +31,7 @@ for arg in "$@"; do
         --dev) VARIANT=dev ;;
         --release) VARIANT=release ;;
         --autostart) KERN_BARE_AUTOSTART=1 ;;
+        --no-autostart) KERN_BARE_AUTOSTART=0 ;;
         --no-busybox) KERN_BARE_BUSYBOX=0 ;;
         --no-publish) PUBLISH=0 ;;
         -h|--help) usage; exit 0 ;;
@@ -46,6 +47,9 @@ if [ "$VARIANT" = "release" ]; then
 else
     export KERN_BARE_WIPE="${KERN_BARE_WIPE:-0}"
     export KERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}"
+    # Dev builds autostart by default (no button press needed to boot);
+    # --no-autostart or KERN_BARE_AUTOSTART=0 re-enables the gate.
+    export KERN_BARE_AUTOSTART="${KERN_BARE_AUTOSTART:-1}"
 fi
 
 KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
@@ -158,9 +162,12 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ] && [ "${KERN_BARE_SHELL:-ON}" != "OFF" ];
             echo "dir /root 700 0 0"
             echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
             echo "slink /bin/sh busybox 777 0 0"
-            for app in ls cat echo mount umount mkdir rm cp mv touch chmod \
-                       dmesg ps free sync kill id uname sleep hexdump \
-                       md5sum base64 hostname reboot poweroff halt; do
+            for app in ls cat echo mount umount mkdir rm cp mv ln touch chmod \
+                       dmesg ps free sync kill killall pidof id uname sleep \
+                       hexdump md5sum sha256sum base64 hostname reboot poweroff halt \
+                       grep dd head tail od sed awk xargs find stat du df wc \
+                       timeout truncate uptime sysctl top vi tar gunzip unzip \
+                       cpio hexedit i2cget i2cset devmem setsid seq yes; do
                 echo "slink /bin/$app busybox 777 0 0"
             done
         } >> "$LIST"
