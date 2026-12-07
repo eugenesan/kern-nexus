@@ -94,7 +94,7 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 
 The kernel is the hammerhead 3.4 CAF tree (`linux/` submodule, branch
 `airgap-cam-wipe` on `origin/lineage-23.2`: camera/CPP, wipe, USB and
-board commits), configured by `components/linux/config/` +
+board commits), configured by the tree defconfig plus
 `components/linux/profiles/` (see `components/linux/README.md`).
 
 ```sh
@@ -136,7 +136,7 @@ The kernel features the port depends on:
 * `CONFIG_KEXEC` off — the wipe is entered from the bootloader path;
 * `CONFIG_MEMORY_WIPE=y`, `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`;
 * `CONFIG_NFC_BCM2079X=y`;
-* camera/CPP/ISP options from `hammerhead-camera.list`;
+* camera/CPP/ISP options from `hammerhead-keep.list` (camera section);
 * `CONFIG_DEVTMPFS=n` (TWRP's ueventd creates `/dev`; the VFE
   instrumentation build may override it through `KEEPLISTS`, never by
   editing the tracked profile).
