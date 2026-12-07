@@ -24,4 +24,12 @@ int bare_init_setup(void);
 /* Serial command loop.  Runs in the forked child; never returns. */
 int bare_shell_main(void);
 
+/* Firmware servant: answers the kernel's sysfs firmware requests
+ * (/sys/class/firmware/<name>/{loading,data}) from /lib/firmware, the
+ * job ueventd does under TWRP/Android.  Without it, request_firmware()
+ * waits out the full 60 s uevent timeout in a bare boot — long enough
+ * to blow camd's stream-on ACK deadline and kill the camera child.
+ * Runs in its own forked child; never returns. */
+int bare_fw_main(void);
+
 #endif /* KERN_BARE_INIT */

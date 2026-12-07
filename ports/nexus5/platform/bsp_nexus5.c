@@ -186,6 +186,14 @@ lv_display_t *bsp_display_start(void) {
    * at open time, so reset it before creating the display or the app draws
    * off-screen while the panel keeps showing the stale page. */
   panel_commit();
+  /* Clear every page before the first LVGL commit: the previous run's
+   * last frame (continuous splash / TWRP exit) would otherwise stay on
+   * the panel until then — a stale-frame leak in bare boots especially. */
+  if (s_fb_map) {
+    memset(s_fb_map, 0, s_fb_size);
+    msync(s_fb_map, s_fb_size, MS_SYNC);
+    panel_commit();
+  }
   s_display = lv_linux_fbdev_create();
   if (s_display) {
     lv_linux_fbdev_set_file(s_display, FB_NODE);
@@ -245,6 +253,11 @@ i2c_master_bus_handle_t bsp_i2c_get_handle(void) {
 esp_err_t bsp_pmic_init(void) { return ESP_OK; }
 
 esp_err_t bsp_pmic_power_off(void) {
+  /* Scrub the real framebuffer smem first: ui_display_scrub() only
+   * wipes LVGL's draw buffers on this port (the BSP scrub call there is
+   * ESP_PLATFORM-only), so without this the last frame stays in fbdev
+   * memory across the power-off/reboot. */
+  bsp_display_scrub_buffers();
   sync();
   reboot(RB_POWER_OFF);
   return ESP_FAIL;

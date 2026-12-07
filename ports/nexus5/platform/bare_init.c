@@ -12,22 +12,30 @@
  * never calls any of this (getpid() != 1 there, and the macro is off).
  */
 #ifdef KERN_BARE_INIT
+#define _DEFAULT_SOURCE 1
 
 #include "bare_init.h"
 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/netlink.h>
 #include <linux/reboot.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <linux/fb.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 static void bare_log(const char *fmt, ...) {
@@ -54,6 +62,27 @@ static void bare_mount(const char *src, const char *target, const char *type) {
   } else {
     bare_log("MOUNT FAILED %s on %s: %s", type, target, strerror(errno));
   }
+}
+
+/* Zero the whole framebuffer (all pages).  The bootloader's continuous
+ * splash keeps the previous run's last frame on the panel until the
+ * first LVGL commit, so without this the stale frame — potentially
+ * sensitive — is displayed on every bare boot and across reboots. */
+static void bare_fb_clear(void) {
+  int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+  if (fd < 0)
+    return;
+  struct fb_fix_screeninfo fix;
+  if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 && fix.smem_len > 0) {
+    void *p = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (p != MAP_FAILED) {
+      memset(p, 0, fix.smem_len);
+      msync(p, fix.smem_len, MS_SYNC);
+      munmap(p, fix.smem_len);
+      bare_log("framebuffer cleared (%u bytes)", (unsigned)fix.smem_len);
+    }
+  }
+  close(fd);
 }
 
 static int bare_restart(const char *reason) {
@@ -96,6 +125,10 @@ static void shell_help(int fd) {
                   "  version              kern version / build mode\r\n"
                   "  status               uptime, load, key device nodes\r\n"
                   "  ls [path]            list a directory (default /dev)\r\n"
+                  "  cat <path>           print a file (last 16 KiB if larger)\r\n"
+                  "  shm                  dump camd frame header (/tmp/kern/frame)\r\n"
+                  "  ps                   list processes (pid, state, cmdline)\r\n"
+                  "  stack                kernel stacks of all threads\r\n"
                   "  reboot [bootloader|recovery|android]\r\n"
                   "                       restart (default: bootloader)\r\n"
                   "  poweroff             power off (no-wipe kernels only;\r\n"
@@ -142,6 +175,154 @@ static void shell_ls(int fd, const char *path) {
   closedir(d);
 }
 
+static void shell_cat(int fd, const char *path) {
+  int f = open(path, O_RDONLY | O_CLOEXEC);
+  if (f < 0) {
+    shell_print(fd, "cat: %s: %s\r\n", path, strerror(errno));
+    return;
+  }
+  off_t size = lseek(f, 0, SEEK_END);
+  if (size > 16384)
+    lseek(f, size - 16384, SEEK_SET);
+  else
+    lseek(f, 0, SEEK_SET);
+  char buf[512];
+  ssize_t n;
+  size_t total = 0;
+  while ((n = read(f, buf, sizeof(buf))) > 0 && total <= 16384) {
+    /* Serial logging is \n-terminated; emit CRLF for the terminal. */
+    for (ssize_t i = 0; i < n; i++) {
+      char out[2];
+      size_t olen = 0;
+      if (buf[i] == '\n')
+        out[olen++] = '\r';
+      out[olen++] = buf[i];
+      if (write(fd, out, olen) < 0)
+        break;
+    }
+    total += (size_t)n;
+  }
+  close(f);
+  shell_write_all(fd, "\r\n");
+}
+
+/* Mirror of struct shm_frame_hdr in camd.c / app_video_camera.c. */
+struct bare_shm_hdr {
+  volatile unsigned int seq;
+  unsigned int magic;
+  unsigned int w, h;
+  unsigned int y_size;
+  unsigned int frame_seq;
+  unsigned int sweeping;
+  unsigned int src_w, src_h;
+  unsigned long long pub_ns;
+};
+
+static void shell_shm(int fd) {
+  int f = open("/tmp/kern/frame", O_RDONLY | O_CLOEXEC);
+  if (f < 0) {
+    shell_print(fd, "shm: open: %s\r\n", strerror(errno));
+    return;
+  }
+  struct bare_shm_hdr hdr;
+  ssize_t n = read(f, &hdr, sizeof(hdr));
+  close(f);
+  if (n != (ssize_t)sizeof(hdr)) {
+    shell_print(fd, "shm: short read (%d)\r\n", (int)n);
+    return;
+  }
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  unsigned long long now_ns =
+      (unsigned long long)ts.tv_sec * 1000000000ULL + (unsigned long long)ts.tv_nsec;
+  long long age_ms = hdr.pub_ns ? (long long)((now_ns - hdr.pub_ns) / 1000000ULL) : -1;
+  shell_print(fd,
+              "shm: seq=%u magic=0x%08x %ux%u y=%u frame_seq=%u sweeping=%u "
+              "src=%ux%u pub_age_ms=%lld\r\n",
+              hdr.seq, hdr.magic, hdr.w, hdr.h, hdr.y_size, hdr.frame_seq,
+              hdr.sweeping, hdr.src_w, hdr.src_h, age_ms);
+}
+
+static void shell_ps(int fd, int with_stacks) {
+  DIR *d = opendir("/proc");
+  if (!d) {
+    shell_print(fd, "ps: %s\r\n", strerror(errno));
+    return;
+  }
+  struct dirent *e;
+  int budget = with_stacks ? 400 : 0;
+  while ((e = readdir(d)) != NULL) {
+    if (e->d_name[0] < '0' || e->d_name[0] > '9')
+      continue;
+    char path[64];
+    char cmd[160];
+    cmd[0] = '\0';
+    snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+    if (f >= 0) {
+      ssize_t n = read(f, cmd, sizeof(cmd) - 1);
+      close(f);
+      if (n > 0) {
+        cmd[n] = '\0';
+        for (ssize_t i = 0; i < n; i++)
+          if (cmd[i] == '\0')
+            cmd[i] = ' ';
+      } else {
+        cmd[0] = '\0';
+      }
+    }
+    char statbuf[256];
+    char state = '?';
+    statbuf[0] = '\0';
+    snprintf(path, sizeof(path), "/proc/%s/stat", e->d_name);
+    f = open(path, O_RDONLY | O_CLOEXEC);
+    if (f >= 0) {
+      ssize_t n = read(f, statbuf, sizeof(statbuf) - 1);
+      close(f);
+      if (n > 0) {
+        statbuf[n] = '\0';
+        const char *rp = strrchr(statbuf, ')');
+        if (rp && rp[1] == ' ' && rp[2])
+          state = rp[2];
+      }
+    }
+    shell_print(fd, "  %-6s %c %s\r\n", e->d_name, state, cmd[0] ? cmd : "(kernel?)");
+
+    if (with_stacks && budget > 0) {
+      char tpath[80];
+      snprintf(tpath, sizeof(tpath), "/proc/%s/task", e->d_name);
+      DIR *td = opendir(tpath);
+      if (!td)
+        continue;
+      struct dirent *te;
+      while ((te = readdir(td)) != NULL && budget > 0) {
+        if (te->d_name[0] < '0' || te->d_name[0] > '9')
+          continue;
+        char spath[96];
+        snprintf(spath, sizeof(spath), "/proc/%s/task/%s/stack", e->d_name, te->d_name);
+        int sf = open(spath, O_RDONLY | O_CLOEXEC);
+        if (sf < 0)
+          continue;
+        char sbuf[1024];
+        ssize_t sn = read(sf, sbuf, sizeof(sbuf) - 1);
+        close(sf);
+        if (sn <= 0)
+          continue;
+        sbuf[sn] = '\0';
+        shell_print(fd, "  [%s/%s]\r\n", e->d_name, te->d_name);
+        char *save = NULL;
+        for (char *ln = strtok_r(sbuf, "\n", &save); ln && budget > 0;
+             ln = strtok_r(NULL, "\n", &save)) {
+          shell_print(fd, "    %s\r\n", ln);
+          budget--;
+        }
+      }
+      closedir(td);
+    }
+  }
+  closedir(d);
+}
+
 static void shell_dispatch(int fd, char *line) {
   /* Tokenise a copy: first word is the command, rest is its argument. */
   char *save = NULL;
@@ -165,6 +346,17 @@ static void shell_dispatch(int fd, char *line) {
     shell_status(fd);
   } else if (strcmp(cmd, "ls") == 0) {
     shell_ls(fd, (arg && *arg) ? arg : "/dev");
+  } else if (strcmp(cmd, "ps") == 0) {
+    shell_ps(fd, 0);
+  } else if (strcmp(cmd, "stack") == 0) {
+    shell_ps(fd, 1);
+  } else if (strcmp(cmd, "shm") == 0) {
+    shell_shm(fd);
+  } else if (strcmp(cmd, "cat") == 0) {
+    if (arg && *arg)
+      shell_cat(fd, arg);
+    else
+      shell_write_all(fd, "cat: path required\r\n");
   } else if (strcmp(cmd, "reboot") == 0) {
     const char *reason = "bootloader";
     if (arg && *arg) {
@@ -179,11 +371,13 @@ static void shell_dispatch(int fd, char *line) {
         return;
       }
     }
+    bare_fb_clear();
     shell_print(fd, "rebooting (%s)...\r\n", reason ? reason : "android (boot partition)");
     sync();
     if (bare_restart(reason) != 0)
       shell_print(fd, "reboot failed: %s (kern continues)\r\n", strerror(errno));
   } else if (strcmp(cmd, "poweroff") == 0) {
+    bare_fb_clear();
     shell_write_all(fd, "powering off...\r\n");
     sync();
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
@@ -272,6 +466,248 @@ int bare_shell_main(void) {
   return 0;
 }
 
+/* Serve one firmware request: entry is the sysfs directory name (the
+ * device, e.g. fda04000.qcom,cpp), fwname is the firmware file name from
+ * the uevent (FIRMWARE=).  Returns 0 when the request was completed
+ * (served or aborted), -1 to retry later (files not ready yet). */
+static int fw_serve(const char *entry, const char *fwname) {
+  char dirpath[128], path[176], srcpath[128];
+  snprintf(dirpath, sizeof(dirpath), "/sys/class/firmware/%s", entry);
+  snprintf(srcpath, sizeof(srcpath), "/lib/firmware/%s", fwname);
+
+  int src = open(srcpath, O_RDONLY | O_CLOEXEC);
+  snprintf(path, sizeof(path), "%s/loading", dirpath);
+  if (src < 0) {
+    /* No such blob: abort fast instead of letting the kernel wait out
+     * its 60 s uevent timeout (callers with a direct-filesystem
+     * fallback, like the CPP loader, then proceed immediately). */
+    int lf = open(path, O_WRONLY | O_CLOEXEC);
+    if (lf < 0)
+      return -1;
+    if (write(lf, "-1", 2) < 0) {
+      close(lf);
+      return -1;
+    }
+    close(lf);
+    bare_log("fw: %s not in /lib/firmware, aborted %s request", fwname, entry);
+    return 0;
+  }
+
+  int lf = open(path, O_WRONLY | O_CLOEXEC);
+  if (lf < 0) {
+    close(src);
+    return -1;
+  }
+  if (write(lf, "1", 1) != 1) {
+    bare_log("fw: loading=1 %s: %s", entry, strerror(errno));
+    close(lf);
+    close(src);
+    return -1;
+  }
+  close(lf);
+
+  snprintf(path, sizeof(path), "%s/data", dirpath);
+  int dst = open(path, O_WRONLY | O_CLOEXEC);
+  if (dst < 0) {
+    bare_log("fw: open data %s: %s", entry, strerror(errno));
+    close(src);
+    return -1;
+  }
+  char buf[4096];
+  ssize_t n;
+  size_t total = 0;
+  int bad = 0;
+  while ((n = read(src, buf, sizeof(buf))) > 0) {
+    ssize_t off = 0;
+    while (off < n) {
+      ssize_t w = write(dst, buf + off, (size_t)(n - off));
+      if (w <= 0) {
+        bad = 1;
+        break;
+      }
+      off += w;
+    }
+    total += (size_t)n;
+    if (bad)
+      break;
+  }
+  close(src);
+  close(dst);
+
+  snprintf(path, sizeof(path), "%s/loading", dirpath);
+  lf = open(path, O_WRONLY | O_CLOEXEC);
+  if (lf >= 0) {
+    const char *end = bad ? "-1" : "0";
+    if (write(lf, end, strlen(end)) < 0)
+      bare_log("fw: loading=%s %s: %s", end, entry, strerror(errno));
+    close(lf);
+  }
+  bare_log("fw: served %s -> %s (%zu bytes)%s", fwname, entry, total,
+           bad ? " (WRITE FAILED)" : "");
+  return bad ? -1 : 0;
+}
+
+struct fw_seen {
+  char entry[80];
+  ino_t ino;
+  time_t ctime;
+  time_t first_seen;
+  int served; /* uevent-served (or aborted by us): never touch again */
+};
+
+int bare_fw_main(void) {
+  /* Listen for kernel uevents: a firmware request arrives as
+   * "add@.../firmware/<device>" with FIRMWARE=<file> in the env, which
+   * is the only place the file name is exposed in 3.4 (the sysfs entry
+   * is named after the device).  A sysfs poll runs alongside as a
+   * safety net: any entry unserved after 2 s is aborted, so a missed
+   * uevent degrades to the fast-fail path instead of a 60 s stall. */
+  int nl = socket(AF_NETLINK, SOCK_RAW, 15 /* NETLINK_KOBJECT_UEVENT */);
+  if (nl >= 0) {
+    struct sockaddr_nl sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.nl_family = AF_NETLINK;
+    sa.nl_groups = 1;
+    if (bind(nl, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
+      bare_log("fw: netlink bind: %s", strerror(errno));
+      close(nl);
+      nl = -1;
+    }
+  } else {
+    bare_log("fw: netlink socket: %s (poll-only mode)", strerror(errno));
+  }
+
+  struct fw_seen seen[16];
+  int nseen = 0;
+  bare_log("firmware servant starting (netlink uevents + sysfs scan)");
+
+  for (;;) {
+    struct pollfd pfd = {.fd = nl, .events = POLLIN};
+    int pr = (nl >= 0) ? poll(&pfd, 1, 100) : 0;
+    if (pr > 0 && (pfd.revents & POLLIN)) {
+      char buf[2048];
+      ssize_t n = recv(nl, buf, sizeof(buf), 0);
+      if (n > 0) {
+        /* Datagram: "add@<path>\0KEY=VAL\0..." — find FIRMWARE= and
+         * the entry name (last component of the devpath). */
+        char fwname[96] = "";
+        char entry[80] = "";
+        const char *devpath = strchr(buf, '@');
+        if (devpath && devpath < buf + n) {
+          devpath++;
+          const char *slash = strrchr(devpath, '/');
+          /* devpath is NUL-terminated within the datagram. */
+          const char *end = memchr(devpath, '\0', (size_t)(buf + n - devpath));
+          if (slash && end && slash < end) {
+            size_t ln = (size_t)(end - slash - 1);
+            if (ln < sizeof(entry)) {
+              memcpy(entry, slash + 1, ln);
+              entry[ln] = '\0';
+            }
+          }
+          for (ssize_t off = (ssize_t)(end - buf) + 1; off < n;) {
+            const char *kv = buf + off;
+            const char *ke = memchr(kv, '\0', (size_t)(n - off));
+            if (!ke)
+              break;
+            if (strncmp(kv, "FIRMWARE=", 9) == 0) {
+              size_t ln = (size_t)(ke - (kv + 9));
+              if (ln < sizeof(fwname)) {
+                memcpy(fwname, kv + 9, ln);
+                fwname[ln] = '\0';
+              }
+            }
+            off = (ssize_t)(ke - buf) + 1;
+          }
+        }
+        if (fwname[0] && entry[0]) {
+          struct stat st;
+          char dp[128];
+          snprintf(dp, sizeof(dp), "/sys/class/firmware/%s", entry);
+          if (stat(dp, &st) == 0) {
+            for (int i = 0; i < nseen; i++) {
+              if (strcmp(seen[i].entry, entry) == 0 && seen[i].ino == st.st_ino &&
+                  seen[i].ctime == st.st_ctime)
+                goto already;
+            }
+            if (fw_serve(entry, fwname) == 0 && nseen < 16) {
+              snprintf(seen[nseen].entry, sizeof(seen[nseen].entry), "%s", entry);
+              seen[nseen].ino = st.st_ino;
+              seen[nseen].ctime = st.st_ctime;
+              seen[nseen].first_seen = time(NULL);
+              seen[nseen].served = 1;
+              nseen++;
+            }
+          }
+        }
+      }
+    already:
+      ;
+    }
+
+    /* Safety-net scan: abort entries nobody served within 2 s. */
+    DIR *d = opendir("/sys/class/firmware");
+    if (d) {
+      struct dirent *e;
+      while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.')
+          continue;
+        char dirpath[128];
+        snprintf(dirpath, sizeof(dirpath), "/sys/class/firmware/%s", e->d_name);
+        struct stat st;
+        if (stat(dirpath, &st) != 0)
+          continue;
+        int seenit = -1;
+        for (int i = 0; i < nseen; i++) {
+          if (strcmp(seen[i].entry, e->d_name) == 0 && seen[i].ino == st.st_ino &&
+              seen[i].ctime == st.st_ctime)
+            seenit = i;
+        }
+        if (seenit >= 0) {
+          /* Known entry: abort only if still unserved after 2 s. */
+          if (!seen[seenit].served && time(NULL) - seen[seenit].first_seen > 2) {
+            char path[160];
+            snprintf(path, sizeof(path), "%s/loading", dirpath);
+            int lf = open(path, O_WRONLY | O_CLOEXEC);
+            if (lf >= 0) {
+              if (write(lf, "-1", 2) >= 0)
+                bare_log("fw: aborting unserved request %s (no uevent seen)", e->d_name);
+              close(lf);
+              seen[seenit].served = 1;
+              seen[seenit].first_seen = time(NULL);
+            }
+          }
+          continue;
+        }
+        /* First sighting: remember it; the abort above handles ageing. */
+        if (nseen < 16) {
+          snprintf(seen[nseen].entry, sizeof(seen[nseen].entry), "%s", e->d_name);
+          seen[nseen].ino = st.st_ino;
+          seen[nseen].ctime = st.st_ctime;
+          seen[nseen].first_seen = time(NULL);
+          seen[nseen].served = 0;
+          nseen++;
+        }
+      }
+      closedir(d);
+      int w = 0;
+      for (int i = 0; i < nseen; i++) {
+        char dirpath[128];
+        snprintf(dirpath, sizeof(dirpath), "/sys/class/firmware/%s", seen[i].entry);
+        struct stat st;
+        if (stat(dirpath, &st) == 0 && st.st_ino == seen[i].ino &&
+            st.st_ctime == seen[i].ctime) {
+          seen[w++] = seen[i];
+        }
+      }
+      nseen = w;
+    }
+    if (nl < 0)
+      usleep(50000);
+  }
+  return 0;
+}
+
 int bare_init_setup(void) {
   if (getpid() != 1)
     return 0;
@@ -303,7 +739,30 @@ int bare_init_setup(void) {
     bare_log("fb0 node MISSING after devtmpfs mount");
   }
 
+  /* Clear the stale splash frame before anything draws: the panel
+   * shows the previous run's last frame until LVGL's first commit. */
+  bare_fb_clear();
+
   mkdir("/data", 0755);
+  /* camd (in-process child) publishes frames through /tmp/kern/frame and
+   * keeps state files in /tmp/kern; it only ever mkdir()s that one level,
+   * so /tmp itself must exist.  /data/local/tmp carries its log ring. */
+  mkdir("/tmp", 0755);
+  mkdir("/tmp/kern", 0700);
+  mkdir("/data/local", 0755);
+  mkdir("/data/local/tmp", 0755);
+
+  /* Fork the firmware servant NOW too (must be running before camd
+   * requests the CPP blob, ~1 s after the camera child execs). */
+  pid_t fw = fork();
+  if (fw == 0) {
+    bare_fw_main();
+    _exit(127);
+  } else if (fw < 0) {
+    bare_log("fw servant fork failed: %s", strerror(errno));
+  } else {
+    bare_log("firmware servant forked (pid %d)", (int)fw);
+  }
 
   /* Fork the serial shell NOW, while kern is still single-threaded.
    * Forking the multi-threaded LVGL process later would be unsafe. */
