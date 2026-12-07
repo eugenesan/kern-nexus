@@ -53,7 +53,10 @@ MAKE_ARGS="CROSS_COMPILE=arm-linux-gnueabihf- HOSTCC=gcc"
 # the shipped android_defconfig with the applets we need forced on.
 # Static binary, ash /bin/sh (choice symbol CONFIG_SH_IS_ASH in 1.36).
 cp configs/android_defconfig configs/defconfig
-for sym in STATIC SH_IS_ASH ASH_JOB_CONTROL MOUNT UMOUNT KILL HOSTNAME ID REBOOT POWEROFF; do
+for sym in STATIC SH_IS_ASH ASH_JOB_CONTROL MOUNT UMOUNT KILL HOSTNAME ID REBOOT POWEROFF \
+           SED AWK XARGS FIND STAT DU DF WC SHA256SUM LN TIMEOUT TRUNCATE \
+           UPTIME BB_SYSCTL TOP KILLALL PIDOF VI TAR GUNZIP UNZIP CPIO \
+           HEXEDIT I2CGET I2CSET DEVMEM SETSID SEQ YES; do
     if grep -q "^# CONFIG_${sym} is not set" configs/defconfig; then
         sed -i "s/^# CONFIG_${sym} is not set/CONFIG_${sym}=y/" configs/defconfig
     elif ! grep -q "^CONFIG_${sym}=" configs/defconfig; then
@@ -71,6 +74,18 @@ sed -i \
     -e 's/^CONFIG_TC=y$/# CONFIG_TC is not set/' \
     -e 's/^CONFIG_SELINUX=y$/# CONFIG_SELINUX is not set/' \
     .config
+# Same stale-line quirk can drop other seeded enables; force the debug
+# applet set on the resolved config too (complete config → the build's
+# silentoldconfig needs no tty).
+for sym in SED AWK XARGS FIND STAT DU DF WC SHA256SUM LN TIMEOUT TRUNCATE \
+           UPTIME BB_SYSCTL TOP KILLALL PIDOF VI TAR GUNZIP UNZIP CPIO \
+           HEXEDIT I2CGET I2CSET DEVMEM SETSID SEQ YES; do
+    if grep -q "^# CONFIG_${sym} is not set" .config; then
+        sed -i "s/^# CONFIG_${sym} is not set/CONFIG_${sym}=y/" .config
+    elif ! grep -q "^CONFIG_${sym}=" .config; then
+        echo "CONFIG_${sym}=y" >> .config
+    fi
+done
 grep -q '^CONFIG_STATIC=y' .config || { echo "!! CONFIG_STATIC not enabled" >&2; exit 1; }
 grep -q '^CONFIG_ASH=y' .config || { echo "!! CONFIG_ASH (sh) not enabled" >&2; exit 1; }
 
