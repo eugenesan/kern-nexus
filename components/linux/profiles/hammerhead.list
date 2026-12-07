@@ -259,3 +259,16 @@ CONFIG_KSU_FEATURE_ADBROOT
 CONFIG_KSU_DEBUG
 CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED
 CONFIG_KSU_LSM_SECURITY_HOOKS
+
+# ===========================================================================
+# Loadable modules and the Android RAM console
+# ===========================================================================
+# CONFIG_MODULES: everything the signer needs is built in (=y); a root
+# shell must not be able to load a module that reads physical RAM and
+# walks around the power-off wipe.
+CONFIG_MODULES
+# CONFIG_ANDROID_RAM_CONSOLE: kmsg history readable from Android as
+# last_kmsg after any restart.  The wipe marker page lives in the same
+# persistent-RAM region and is reserved explicitly in the kernel
+# (wipe_reserve_marker), so it does not depend on this.
+CONFIG_ANDROID_RAM_CONSOLE

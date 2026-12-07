@@ -56,6 +56,11 @@ void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transpor
   sk->pin[0] = '\0';
 }
 
+void seedkeeper_require_secure_channel(kern_seedkeeper_t *sk, int required) {
+  if (sk)
+    sk->sc_required = required != 0;
+}
+
 /* One APDU, no status interpretation.  Returns 0 even for a non-9000 card
  * answer; the caller decides whether that is an error. */
 static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
@@ -97,6 +102,14 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
 
 #define SK_INS_INIT_SC 0x81
 #define SK_INS_PROCESS_SC 0x82
+
+/* Compiler-proof scrub for secret-bearing stack buffers: a plain
+ * memset on a dead buffer can be optimized away. */
+static void sk_scrub(void *p, size_t n) {
+  volatile uint8_t *v = (volatile uint8_t *)p;
+  while (n--)
+    *v++ = 0;
+}
 
 static void sk_trace(const char *what, int value) {
 #if defined(ESP_PLATFORM)
@@ -313,6 +326,7 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
                    sk->sc_mac_key) != 0)
     return -1;
   sk->sc_counter = 1;
+  sk->sc_resp_counter = 0;
   sk->secure_ready = 1;
   memset(shared, 0, sizeof(shared));
   memset(key_material, 0, sizeof(key_material));
@@ -384,6 +398,9 @@ static int sk_sc_wrap(kern_seedkeeper_t *sk, const uint8_t *apdu,
     p += mac_len;
     *out_len = p;
   }
+  sk_scrub(padded, sizeof(padded));
+  sk_scrub(cipher, sizeof(cipher));
+  sk_scrub(mac, sizeof(mac));
   return 0;
 }
 
@@ -409,6 +426,36 @@ static int sk_sc_unwrap(kern_seedkeeper_t *sk, const uint8_t *data,
   sk_trace("cipher size", (int)size);
   if (!size || size > sizeof(plain) || data_len < 18 + size || size % 16)
     return -1;
+  /* Authenticate before decrypting: the applet's wrap format carries
+   * HMAC-SHA1(mac_key, iv || len16 || ciphertext) after the ciphertext
+   * (see seedkeeper_sc.py upstream).  The IV's last word is the
+   * sender's counter; require it to increase (replay/reorder check). */
+  {
+    size_t mac_off = 18 + size;
+    size_t mac_len;
+    uint8_t expect[20];
+    uint8_t mac_data[18 + 256];
+    uint32_t counter;
+
+    if (data_len < mac_off + 2)
+      return -1;
+    mac_len = ((size_t)data[mac_off] << 8) | data[mac_off + 1];
+    if (mac_len != sizeof(expect) || data_len < mac_off + 2 + mac_len)
+      return -1;
+    memcpy(mac_data, data, 18);
+    memcpy(mac_data + 18, data + 18, size);
+    if (sk_hmac_sha1(sk->sc_mac_key, sizeof(sk->sc_mac_key), mac_data,
+                     18 + size, expect) != 0)
+      return -1;
+    if (memcmp(expect, data + mac_off + 2, mac_len) != 0)
+      return -1;
+    memset(expect, 0, sizeof(expect));
+    counter = ((uint32_t)iv[12] << 24) | ((uint32_t)iv[13] << 16) |
+              ((uint32_t)iv[14] << 8) | iv[15];
+    if (counter <= sk->sc_resp_counter)
+      return -1;
+    sk->sc_resp_counter = counter;
+  }
   if (sk_aes_cbc(sk->sc_session_key, iv, data + 18, size, plain, 1) != 0)
     return -1;
   pad = plain[size - 1];
@@ -434,6 +481,19 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
                               size_t *resp_len, uint16_t *sw) {
   uint8_t apdu[5 + 255];
 
+  /* Downgrade refusal: once a secure-channel card has been paired
+   * (sc_required latched by the caller or by a needs_secure_channel
+   * status), sensitive commands never run against a card in plaintext
+   * mode -- a fake card claiming needs_secure_channel=0 must not
+   * receive the PIN or secrets in clear. */
+  if (sk->sc_required && !sk->needs_secure_channel &&
+      (ins == SEEDKEEPER_INS_VERIFY_PIN ||
+       ins == SEEDKEEPER_INS_IMPORT_SECRET ||
+       ins == SEEDKEEPER_INS_EXPORT_SECRET ||
+       ins == SEEDKEEPER_INS_GENERATE_MASTERSEED ||
+       ins == SEEDKEEPER_INS_GENERATE_RANDOM_SECRET ||
+       ins == SEEDKEEPER_INS_RESET_SECRET))
+    return SEEDKEEPER_ERR_DOWNGRADE;
   if (data_len > 255)
     return SEEDKEEPER_ERR_LENGTH;
   apdu[0] = SEEDKEEPER_CLA;
@@ -479,11 +539,16 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
       return SEEDKEEPER_ERR_IO;
     }
     if (resp && resp_len) {
-      if (*resp_len < plain_len)
+      if (*resp_len < plain_len) {
+        sk_scrub(plain, sizeof(plain));
         return SEEDKEEPER_ERR_LENGTH;
+      }
       memcpy(resp, plain, plain_len);
       *resp_len = plain_len;
     }
+    sk_scrub(plain, sizeof(plain));
+    sk_scrub(wrapped, sizeof(wrapped));
+    sk_scrub(reply, sizeof(reply));
     if (sw)
       *sw = SEEDKEEPER_SW_OK;
     sk->last_sw = SEEDKEEPER_SW_OK;
@@ -726,6 +791,8 @@ int seedkeeper_card_status(kern_seedkeeper_t *sk,
   out->setup_done = len > 10 ? data[10] != 0 : 1;
   out->needs_secure_channel = len > 11 ? data[11] != 0 : 0;
   sk->needs_secure_channel = out->needs_secure_channel;
+  if (out->needs_secure_channel)
+    sk->sc_required = 1; /* latch: never fall back to plaintext */
   return SEEDKEEPER_OK;
 }
 

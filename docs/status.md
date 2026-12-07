@@ -10,7 +10,7 @@ design, this document is what is true today.
 | kern subtree | `kern/master` on `odudex/master` (see `git -C kern log --oneline -1`) |
 | linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
 | dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
-| release image | `artifacts/kern-nexus-recovery-release.img` (published sealed build) |
+| release image | `artifacts/kern-nexus-bare-release.img` (published sealed build; recovery is dev-only) |
 | previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by the builders' integrated publish step; see `artifacts/README.md`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |

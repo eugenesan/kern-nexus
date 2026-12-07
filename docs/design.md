@@ -365,6 +365,27 @@ current state: [status.md](status.md).
   as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
   touched by kern.  Full assessment:
   [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
+* **Signer unit vs dev platform**: most devices will run kern as a dev
+  platform with Android intact (the recovery variant is dev-only;
+  the bare variant boots alongside Android).  A *signer* unit --
+  one trusted with real funds -- should be a dedicated device:
+  bare release flashed to `recovery`, Android neutralized (empty
+  `boot` partition; see the hardening research), no seed backups in
+  `/data` (SeedKeeper card only).  Deviation from this is a
+  documented, accepted risk on dev units, not a supported signer
+  configuration.  (Automated neutralization may come later.)
+* **Trust limits**: hammerhead's bootloader cannot verify the
+  recovery image, and there is no hardware secret.  Consequences,
+  stated plainly: anti-phishing words (per-device HMAC secret) prove
+  only that the firmware knows this unit's secret -- useful against
+  casual impersonation in a restricted environment (e.g. another
+  household device), worthless against a swapped firmware on an
+  untrusted unit, which can read the same secret and show the
+  expected words.  Likewise the PIN failure counter cannot survive
+  an attacker who copies the whole `/data/kern` state.  External
+  checks (host-verified image hash at flash time, SeedKeeper pairing
+  latch) are the compensating controls; see
+  [research/kern-nexus-security-audit.md](research/kern-nexus-security-audit.md).
 * **Boot hygiene — start kern only from complete power-off**: power off
   fully and disconnect the USB cable, wait ~10 s, then power on (the
   cable matters: attaching USB while off boots Android's charge

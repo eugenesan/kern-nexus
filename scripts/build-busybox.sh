@@ -35,6 +35,13 @@ if [ ! -d "$SRC_DIR" ]; then
         echo "busybox: fetching $URL"
         curl -fL "$URL" -o "$TARBALL"
     fi
+    # Pin the download (only the shipped version; an overridden
+    # BUSYBOX_VERSION is the caller's responsibility).
+    if [ "$VER" = "1.36.1" ]; then
+        echo "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314  $TARBALL" \
+            | sha256sum -c - >/dev/null || {
+            echo "busybox: tarball checksum mismatch" >&2; exit 1; }
+    fi
     tar -xjf "$TARBALL" -C "$SRCROOT"
 fi
 cd "$SRC_DIR"

@@ -44,9 +44,11 @@ if [ "$VARIANT" = "release" ]; then
         usage >&2; exit 2
     fi
     export KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_CAM_VERBOSE=OFF
+    export KERN_DEV_FILES=OFF
 else
     export KERN_BARE_WIPE="${KERN_BARE_WIPE:-0}"
     export KERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}"
+    export KERN_DEV_FILES="${KERN_DEV_FILES:-ON}"
     # Dev builds autostart by default (no button press needed to boot);
     # --no-autostart or KERN_BARE_AUTOSTART=0 re-enables the gate.
     export KERN_BARE_AUTOSTART="${KERN_BARE_AUTOSTART:-1}"
@@ -117,6 +119,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DKERN_CAMERA_IN_PROCESS=ON \
         -DKERN_BARE_INIT=ON \
         -DKERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}" \
+        -DKERN_DEV_FILES="${KERN_DEV_FILES:-ON}" \
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"

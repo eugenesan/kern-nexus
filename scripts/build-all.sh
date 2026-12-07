@@ -18,11 +18,10 @@ bash scripts/build-camd.sh
 # are skipped on a machine without host mbedTLS, with a message.
 bash scripts/test.sh
 
-bash scripts/build-image-recovery.sh --release
+# Recovery is a dev-only platform now; release signer images are bare.
 bash scripts/build-image-recovery.sh --dev
 
 echo "done:"
-echo "  artifacts/kern-nexus-recovery-release.img (published)"
 echo "  artifacts/kern-nexus-recovery-dev.img (published)"
-echo "  $KERN_NEXUS_BUILD/boot-kern-recovery-release.img"
 echo "  $KERN_NEXUS_BUILD/boot-kern-recovery-dev.img"
+echo "  (bare dev/release: scripts/build-image-bare.sh --dev|--release)"

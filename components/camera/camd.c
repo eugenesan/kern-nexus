@@ -1541,6 +1541,13 @@ static void cpp_msg_load(void)
 	cpp_msg = cam_cpp_msg;
 	cpp_msg_words = CAM_CPP_MSG_WORDS;
 
+#ifndef KERN_DEV_FILES
+	/* Release: never load a hardware frame message from /data (which
+	 * Android shares); the built-in vendor stripes are used. */
+	printf("[cpp] frame message: built-in (%d words)\n", cpp_msg_words);
+	(void)path;
+	return;
+#endif
 	f = fopen(path, "rb");
 	if (!f) {
 		printf("[cpp] frame message: one stripe (%d words)\n",
@@ -4302,6 +4309,7 @@ int main(int argc, char **argv)
 		       af_level, focus_step, luma_gain, unsharp_amount);
 	}
 	{
+#ifdef KERN_DEV_FILES
 		FILE *f = fopen("/data/kern/ispcfg", "r");
 		if (f) {
 			int n;
@@ -4310,6 +4318,7 @@ int main(int argc, char **argv)
 				isp_cfg_count = n;
 			fclose(f);
 		}
+#endif
 		printf("[isp] initial configuration: %d of %d uploads\n",
 		       isp_cfg_count < 0 ? CAM_INITIAL_COUNT : isp_cfg_count,
 		       CAM_INITIAL_COUNT);

@@ -31,7 +31,10 @@
 #endif
 
 #define CAMD_SOCK "/data/kern/camd.sock"
-#define CAMD_LOCAL "/data/kern/camd"
+/* Only the bundled daemon is ever executed.  A /data/kern/camd
+ * override (the old dev convenience) would run Android-planted code
+ * as root next to the loaded seed; it is gone, in dev builds too --
+ * rebuild the image instead. */
 #define CAMD_BUNDLED "/opt/kern/camd"
 #define CAMD_PID_FILE "/tmp/kern-camd.pid"
 
@@ -53,12 +56,17 @@ static int ae_settle_ms = 800;
 
 static int read_int_file(const char *path, int def, int lo, int hi) {
   int v = def;
+#ifndef KERN_DEV_FILES
+  (void)path; (void)lo; (void)hi;
+  return def; /* release: no behavior-changing files from /data */
+#else
   FILE *f = fopen(path, "r");
   if (f) {
     if (fscanf(f, "%d", &v) != 1 || v < lo || v > hi) v = def;
     fclose(f);
   }
   return v;
+#endif
 }
 
 /* --- exposure and focus -------------------------------------------------
@@ -652,6 +660,13 @@ static void *camera_thread(void *arg) {
     }
     t2 = mono_ns();
     memcpy(s_frame_buf, s_shm_base + sizeof(struct shm_frame_hdr), ysz);
+    /* Re-check the seqlock after the copy: if the writer published a
+     * new frame mid-copy the buffer is torn -- drop it. */
+    __sync_synchronize();
+    if ((h->seq & 1) || h->seq != seq) {
+      usleep((useconds_t)app_frame_delay_ms * 1000);
+      continue;
+    }
     t3 = mono_ns();
 
     ae_step(s_frame_buf, ysz, sweeping ? 1 : 0);
@@ -714,7 +729,7 @@ esp_err_t app_video_init_once(i2c_master_bus_handle_t ignored) {
     return ESP_FAIL;
   klog("kern-nexus camera: launched in-process camd\n");
 #else
-  const char *bin = access(CAMD_LOCAL, X_OK) == 0 ? CAMD_LOCAL : CAMD_BUNDLED;
+  const char *bin = CAMD_BUNDLED; /* never execute from /data */
   if (access(bin, X_OK) != 0)
     return ESP_ERR_NOT_FOUND;
   const char *fw = "/lib/firmware/cpp_firmware_v1_2_0.fw";

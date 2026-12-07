@@ -236,9 +236,9 @@ Stage 1 verification record: [archive/STAGE1-CAMERA-IN-PROCESS.md](archive/STAGE
 ## 4. Ramdisk and boot image
 
 ```sh
-bash scripts/build-image-recovery.sh --release   # sealed standard, gzip, published
 bash scripts/build-image-recovery.sh --dev       # dev (adb on), published
 bash scripts/build-image-recovery.sh --devmode   # kern-by-default dev image (not published)
+# (no --release: recovery is a dev-only platform; release = bare)
 ```
 
 The variants use different kernels: `--release` uses the wipe-enabled
@@ -254,8 +254,7 @@ firmware, and then makes the boot image:
 
 ```
 $KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
-/tmp/kern-nexus/boot-kern-recovery-release.img
-/tmp/kern-nexus/boot-kern-recovery-dev.img  # --dev
+/tmp/kern-nexus/boot-kern-recovery-dev.img  # --dev (recovery is dev-only)
 ```
 
 **Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the
@@ -266,9 +265,9 @@ time; re-publishing an identical image is a no-op):
 | published name | source build output |
 |---|---|
 | `artifacts/kern-nexus-recovery-dev.img` | `boot-kern-recovery-dev.img` (`--dev`) |
-| `artifacts/kern-nexus-recovery-release.img` | `boot-kern-recovery-release.img` (`--release`) |
 
-`build-all.sh` builds and publishes both.  `--no-publish` skips the
+`build-all.sh` builds and publishes the dev image (recovery has no
+release variant; bare release is the signer image).  `--no-publish` skips the
 copy.  The bare variants follow the same scheme via
 `scripts/build-image-bare.sh` (`kern-nexus-bare-{dev,release}.img`).
 `artifacts/` is gitignored (except its README and the TWRP template),
@@ -307,8 +306,7 @@ is not used (the hammerhead bootloader cannot unpack it).
 
 | mode | image | what starts | adb | use |
 |---|---|---|---|---|
-| **standard sealed** (default) | `boot-kern-recovery-release.img` | TWRP; Vol+/`start-kern` starts kern | off | delivered |
-| **standard dev** | `boot-kern-recovery-dev.img` (same with `--dev`) | TWRP; kern on request | on | on-device testing |
+| **standard dev** | `boot-kern-recovery-dev.img` (same with `--dev`) | TWRP; kern on request | on | on-device testing (dev only -- no sealed recovery variant) |
 | **development** | `boot-kern-recovery-devmode.img` | kern by default; Vol+ TWRP | on | bench |
 
 The sealed stub renames `/sbin/adbd` to `/sbin/adbd.off` in every path.
@@ -323,11 +321,11 @@ adb reboot bootloader
 fastboot boot /tmp/kern-nexus/boot-kern-recovery-devmode.img
 ```
 
-Delivered firmware: write **recovery only**:
+Delivered signer firmware: write **recovery only** (bare release):
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery /tmp/kern-nexus/boot-kern-recovery-release.img
+fastboot flash recovery /tmp/kern-nexus/boot-kern-bare-release.img
 ```
 
 Then choose **Recovery mode** in the bootloader.  **Never flash `boot`.**

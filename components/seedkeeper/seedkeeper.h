@@ -72,6 +72,7 @@
 #define SEEDKEEPER_ERR_PARSE (-5)
 #define SEEDKEEPER_ERR_FINGERPRINT (-6)
 #define SEEDKEEPER_ERR_SPACE (-7)
+#define SEEDKEEPER_ERR_DOWNGRADE (-8)
 
 typedef struct {
   uint16_t id;
@@ -124,10 +125,22 @@ typedef struct {
   uint8_t sc_session_key[16];
   uint8_t sc_mac_key[20];
   uint32_t sc_counter;
+  uint32_t sc_resp_counter;
+  /* Downgrade latch: once set (by the caller after pairing with a
+   * secure-channel card, or when a card reports
+   * needs_secure_channel), sensitive commands are refused against a
+   * card that reports plaintext mode. */
+  int sc_required;
 } kern_seedkeeper_t;
 
 void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transport,
                      void *ctx);
+
+/* Require the secure channel for sensitive commands (PIN verify,
+ * import/export, generation): with the latch set, they are refused
+ * against a card that reports plaintext mode.  Callers set this once
+ * the user has paired with a secure-channel card. */
+void seedkeeper_require_secure_channel(kern_seedkeeper_t *sk, int required);
 
 /* Select the applet.  refresh() retries a lost first command on the
  * ISO-DEP link, as nfc.py does. */
