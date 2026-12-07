@@ -1,3 +1,8 @@
+> **Archived 2026-12-06.** The live branch map and rollback commands are
+> in [../status.md](../status.md) (§8); the kernel branch summary is in
+> [../kernel-and-wipe.md](../kernel-and-wipe.md). This file is the
+> 2026-11/12-04 historical record.
+
 # Safe points and rollback (2026-11-17)
 
 This records the known-good state **before** the in-process camd

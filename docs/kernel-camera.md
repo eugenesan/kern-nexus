@@ -139,6 +139,10 @@ are now quiet no-ops instead of errors:
 - Device: QR scan/decode, entropy capture and SeedKeeper menu work on
   this kernel (2026-12-04/06 smoke tests); no watchdog, write-master or
   stall events in dmesg.
+- Front camera (MT9M114B): the one live attempt (2026-12-06, camd `front`
+  argv) watchdog-rebooted the device; the kernel `mt9m114b` driver was not
+  isolated as the cause.  See `hardware.md` §5.5 before retrying — the
+  y-only/CPP work above is exercised only by the rear path.
 - `MSM_ISP_HOLD_FRAMES` is tuned to camd's userspace copy latency.  If
   camd's pacing changes materially (in-process camd, different frame
   delay), re-check for the half-written-frame blink before changing it.

@@ -23,7 +23,7 @@ In this order:
 
 1. `docs/agent-bootstrap.md` — rules, layout, device loop.
 2. `docs/status.md` — what works and what is still open; especially §2, §3, §5, §7.
-3. `docs/kern-nexus-blueprint.md` and `docs/hardware.md` §5 (camera).
+3. `docs/design.md` and `docs/hardware.md` §5 (camera).
 4. `components/camera/re/README.md` — the **git-ignored local camera RE archive**.
    Then `STREAM-RESTART.md`, `FINDINGS.md`, `HISTORY.md`, `MEASUREMENTS.md`
    and `exports/MANIFEST.md` in that directory.

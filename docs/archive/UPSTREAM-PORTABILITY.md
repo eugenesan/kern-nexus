@@ -1,3 +1,8 @@
+> **Archived 2026-12-06.** The implemented state and the remaining
+> upstream patch series are summarised in
+> [../bitcoin.md](../bitcoin.md) (§5); this file is the full
+> 2026-12-04 assessment.
+
 # Upstream portability: unified sighash and SeedKeeper
 
 This records what the two features depend on, what an upstream (ESP-IDF,

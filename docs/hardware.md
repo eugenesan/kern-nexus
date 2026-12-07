@@ -107,8 +107,10 @@ poweroff helper.
 | `/dev/media*` | media controller (optional) |
 
 Rear sensor: **IMX179** (Sony, 8 MP), binned 1640×1232 and full 3280×2464.
-Front sensor: **MT9M114B** (720p), not needed for kern.  The actuator is a
-**DW9714** VCM (`/dev/v4l-subdev*`, I2C).
+Front sensor: **MT9M114B** (720p) on its own CSID core — camd has a
+`front` argv path for it, but it is **untested/unsafe** (§5.5); kern needs
+only the rear sensor.  The actuator is a **DW9714** VCM
+(`/dev/v4l-subdev*`, I2C).
 
 The vendor camera HAL is not used.  Camd talks V4L2/Media Controller and
 the MSM private ioctls directly; the kernel changes in `tools/kernel/patches`
@@ -210,6 +212,33 @@ holds the exposure for a user-requested sweep.
 * Do not read sensor registers from the control thread while streaming:
   the CCI bus is shared and the writes start failing (`ER`).  camd reads
   them once at startup, before the stream, and caches exposure/gain.
+
+### 5.5 Front camera (MT9M114B) — tested once, do not use yet
+
+camd selects the front sensor with the `front` argv word
+(`cam_front`: `/dev/video2`, sensor subdev12, CSIPHY2/CSID5 core 2,
+1280×720).  Unlike the rear IMX179 — whose mode registers camd writes
+itself — the kernel's `mt9m114b` driver has the tables
+(`mt9m114_recommend_settings`, `mt9m114_720p_settings`,
+`mt9m114_config_change_settings`) and programs the sensor itself
+(`kernel_programs_sensor=1`): camd sends only `CFG_SET_INIT_SETTING`,
+`CFG_SET_RESOLUTION` and `CFG_SET_START_STREAM`, with a NULL/empty
+register array when `front_cmd_count=0`.  The shipped bridge launch is
+always `rear`.
+
+**2026-12-06 live attempt (failed).**  With stream/mode state set to the
+raw path, camd was launched as
+`camd 1280 720 0x40000000 front 0 /lib/firmware/cpp_firmware_v1_2_0.fw 2 full …`.
+The device dropped off USB and watchdog-rebooted (to Android, then
+fastboot) instead of streaming; no front-camera log survived the crash.
+The rear path was verified healthy again on the audit image afterwards,
+so the failure is specific to the front launch — but the cause (sensor
+config ioctls, CSID core 2/ISPIF routing, power/PMIC, or the state-file
+stream/mode combination) is **not yet diagnosed**.  Before any retry:
+use an instrumented kernel, get logs to serial/`/dev/kmsg` so they
+survive a watchdog reboot, keep the audit image ready for immediate
+`fastboot boot` recovery, and change one variable at a time.  Do not
+point the shipped UI at the front camera until a front preview survives.
 
 ## 6. NFC (BCM2079x)
 

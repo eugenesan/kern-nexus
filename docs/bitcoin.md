@@ -170,8 +170,12 @@ that behaviour.
 The digest is implemented in kern, not in libwally:
 
 * `kern/main/core/unified_sighash.c` — transaction parser and digest;
-* `kern/main/core/unified_sha256.c` — SHA256/tagged-SHA256;
-* `kern/main/core/psbt.c` — per-input signing glue.
+* `kern/main/core/unified_sha256.c` — self-contained SHA256/tagged-SHA256
+  (no mbedTLS/PSA);
+* `kern/main/core/psbt_audit.c` — `psbt_sighash_is_unified()`, supported
+  set and the `UNIFIED|ALL` name;
+* `kern/main/core/psbt_sign.c` — digest builder and per-input signing;
+* `kern/main/core/psbt_gate.c` — unified inputs count as amount-committing.
 
 libwally stays unmodified.  Its `wally_psbt_sign_bip32()` dispatch, key
 matching and taproot branches assume BIP143/BIP341; adding a fourth type
@@ -195,10 +199,11 @@ to all of them.
 ### 1.5 Tests
 
 * `make -C kern/main/core/test` compiles the firmware files and passes all 166
-  vectors.
+  vectors (`test_unified.c`/`vectors.c`, moved here from `tools/sighash`,
+  which keeps only the generator).
 * `kern/main/core/test/test_psbt_classify.c` signs a P2WPKH and a BIP86
   PSBT with `0x21` and verifies each signature under the expected unified
-  digest; the suite is at **146 passed**.
+  digest.  Run the whole set with `bash scripts/test.sh`.
 
 ### 1.6 XBT / BLAKE2b block rules
 
@@ -401,3 +406,55 @@ Feature decisions to keep explicit:
 * The only external I/O is NFC, camera, display/touch/keys and optional
   adb/UART.  No network stack, no USB network, no SD menu in the delivered
   image.
+* Nothing writes seeds/mnemonics unprompted (2026-12-06 audit): the only
+  device writers are the explicit encrypted backups (`storage_save_mnemonic`
+  KEF envelope, BIP138-encrypted descriptor registration), SeedKeeper writes
+  to the **card**, user-chosen firmware updates, and PIN/settings state
+  (hash, attempt counter, preferences) under `/data/kern`.  The diagnostic
+  writers found by that audit were removed or defused: the kernel actuator
+  dump files and camd register dump are gone, `cpp_dump_frames` defaults to
+  0, camd's bench/profile/debug frame-dump paths were deleted, in-process
+  camd builds with `KRUX_RELEASE=1`, and its runtime log is capped at
+  256 KiB.  SPIFFS no longer formats on mount failure.  Full record:
+  [archive/REVIEW-2026-12-06.md](archive/REVIEW-2026-12-06.md).
+
+## 5. Upstream adoption and other NFC readers
+
+(Condensed from the archived portability assessment,
+[archive/UPSTREAM-PORTABILITY.md](archive/UPSTREAM-PORTABILITY.md).)
+
+**Implemented in this tree:** the unified sighash is portable as-is (four
+core files plus the PSBT hooks above; `WALLY_SIGHASH_UNIFIED` is a local
+`#define 0x20`, no libwally change needed).  The SeedKeeper applet layer
+owns an APDU vtable (`seedkeeper_transport.h`, optional `reactivate`
+hook) and no longer includes `nfc.h`; the secure channel
+(`SEEDKEEPER_SECURE_CHANNEL`, default on) is platform-neutral
+(`ESP_LOG`/`esp_fill_random` on ESP-IDF, `/dev/kmsg`/`/dev/urandom`
+fallbacks on POSIX) and gets its raw ECDH x from `kern_ecdh_raw_x()`.
+`components/nfc/nfc.c` dispatches `kern_nfc_open/bring_up/transceive` to a
+backend (BCM2079x/NCI first; PN532 a documented stub), and both components
+carry IDF `CMakeLists.txt` (`nfc` also a `Kconfig` backend choice).
+
+**Remaining upstream patch series:**
+
+1. `core: add the XBT unified sighash` — four core files, PSBT hooks,
+   tests, vectors.
+2. `seedkeeper: add the applet/APDU layer` — component, transport header,
+   host mock tests, secure channel unconditional and platform-neutral.
+3. `nfc: add the reader backend interface` — BCM2079x as first backend.
+4. `ui: add the SeedKeeper pages` — card menu, load/new/backup flows;
+   also add `seedkeeper`/`nfc` to upstream `main/CMakeLists.txt`
+   `PRIV_REQUIRES` when the pages are upstreamed.
+5. `nfc: add the PN532 backend` (~300–400 lines: I2C `0x24`, IRQ/reset
+   GPIOs, `SAMConfiguration`, `InListPassiveTarget` 106 kbps type A in
+   `bring_up`, `InDataExchange` in `transmit`; 128-byte SeedKeeper chunks
+   fit one frame; report RF loss as a distinct "link lost" so the pages'
+   re-`bring_up()` + PIN re-verify path runs).
+6. Optional: RC522 backend — an ISO14443A frontend, so the host must
+   implement RATS and ISO-DEP block framing over a 64-byte FIFO
+   (~500–800 lines, more timing-sensitive); PN532 first.
+
+Link supervision belongs in the backend: the secure channel's `GET_STATUS`
+keepalive exists because the BCM2079x drops an idle ISO-DEP link after
+~0.3 s; other readers behave differently, and the applet/pages already
+treat a failed transmit as a lost session.

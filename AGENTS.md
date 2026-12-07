@@ -1,9 +1,9 @@
 # Agent notes
 
-Read `docs/status.md` first (what works, what is next), then
-`docs/agent-bootstrap.md` (the session prompt), then
-`docs/kern-nexus-blueprint.md` and the detail document for the area you
-touch.
+Read `docs/status.md` first (session start, what works, what is next),
+then `docs/design.md` and the detail document for the area you touch.
+Dated records live in `docs/archive/`; `status.md` §8 is the live branch
+map and rollback point.
 
 Hard rules:
 
@@ -36,4 +36,4 @@ bash scripts/build-cur-tests.sh      # cUR alone (built from a copy in /tmp)
 ```
 
 Device loop, camera/NFC control sockets, and known UI-verification
-pitfalls are in `docs/agent-bootstrap.md` and `docs/status.md`.
+pitfalls are in `docs/status.md` (§0, §4) and `docs/build-and-deploy.md`.

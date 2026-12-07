@@ -1,3 +1,7 @@
+> **Archived 2026-12-06.** Superseded by the session-start section in
+> [../status.md](../status.md) (§0) and the hard rules in `AGENTS.md`.
+> Kept for history; do not edit except to fix links.
+
 # Bootstrap prompt for a new session
 
 Copy the block below into the first message of a new session, then read
@@ -13,9 +17,9 @@ kernel, ramdisk, images and docs live outside it.
 **Read first**
 
 1. `docs/status.md` — what works today, known gaps, decisions, next tasks.
-2. `docs/kern-nexus-blueprint.md` — architecture and boot/delivery model.
+2. `docs/design.md` — architecture and boot/delivery model.
 3. The detail document for the area: `build-and-deploy.md`,
-   `hardware.md`, `bitcoin.md`, `kernel-and-wipe.md`, `bringup-plan.md`.
+   `hardware.md`, `bitcoin.md`, `kernel-and-wipe.md`, `docs/archive/bringup-plan.md`.
 
 **Hard rules** (mirrored in the repo-root `AGENTS.md`, which is canonical
 when the two differ)

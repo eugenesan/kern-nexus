@@ -17,10 +17,10 @@ sighash in kern's PSBT path.  The camera is still an external `camd`
 process; remaining gaps and the next tasks are in
 [docs/status.md](docs/status.md).
 
-**Start here:** [docs/status.md](docs/status.md) for the current state,
-then [docs/kern-nexus-blueprint.md](docs/kern-nexus-blueprint.md) for the
-design.  A new coding session should begin with
-[docs/agent-bootstrap.md](docs/agent-bootstrap.md).
+**Start here:** [docs/status.md](docs/status.md) for the current state and
+the session-start rules, then [docs/design.md](docs/design.md) for the
+design.  Dated records (reviews, safe points, experiments) are archived
+under [docs/archive/](docs/archive/).
 
 > **Warning:** the upstream kern README says it is unaudited and intended
 > for research/testnet.  That applies here too.  This port is new and has
@@ -31,7 +31,7 @@ design.  A new coding session should begin with
 | | |
 |---|---|
 | device | LG Nexus 5 (`hammerhead`), MSM8974, ARMv7-A + NEON, hard-float |
-| kernel | hammerhead Linux 3.4 CAF fork, `airgap/cam-xz-wipe` |
+| kernel | hammerhead Linux 3.4 CAF fork, `airgap-cam-wipe` (gzip; no XZ/KernelSU/kexec) |
 | userspace | one static binary, `/opt/kern/kern-nexus` (or `/data/kern` in dev) |
 | payload | kern (C, LVGL 9.5, libwally-core, cUR, k_quirc, BBQr) |
 | external I/O | NFC (BCM2079x), camera, display/touch/keys; adb/UART only in dev |
@@ -59,10 +59,10 @@ bash scripts/build-image.sh
 
 # development: boot without writing a partition
 adb reboot bootloader
-fastboot boot /tmp/kern-nexus/artifacts/build/boot-kern-dev.img
+fastboot boot /tmp/kern-nexus/boot-kern-dev.img
 
 # delivered: recovery only; never flash boot
-fastboot flash recovery /tmp/kern-nexus/artifacts/build/boot-kern-standard-release.img
+fastboot flash recovery /tmp/kern-nexus/boot-kern-standard-release.img
 ```
 
 ## Layout
@@ -70,13 +70,13 @@ fastboot flash recovery /tmp/kern-nexus/artifacts/build/boot-kern-standard-relea
 ```
 kern/        upstream kern checkout (C, LVGL, libwally-core, ...)
 ports/       nexus5 CMake project and Linux/ARM platform layer
-components/  ported camera, NFC, SeedKeeper components (+ unused xbt)
+components/  ported camera, NFC, SeedKeeper components
 rootfs/      init stub source, ramdisk builder, boot-image packer
 scripts/     kernel/kern/image/deploy wrappers (build-all, test, ...)
 tools/       kernel patches/profiles, sighash host test, serial, air-gap gate
-linux/       kernel tree (submodule, airgap/cam-xz-wipe)
+linux/       kernel tree (submodule, airgap-cam-wipe)
 artifacts/   TWRP template; generated files go to /tmp (gitignored)
-docs/        status, bootstrap prompt, guide and detail documents
+docs/        status, design, detail documents (dated records in docs/archive/)
 
 Build products stay out of the checkout: the kern/camd binaries, the
 init stub, cUR's objects and the images are written under
@@ -101,11 +101,10 @@ init stub, cUR's objects and the images are written under
 
 ## Missing / to decide
 
-The first draft omitted several things; they are tracked in the blueprint
-and bring-up plan:
+The first draft omitted several things; they are tracked in the design
+and status documents:
 
-* mbedTLS and LVGL offline vendoring (the target build needs ARM static
-  libraries; the simulator fetches LVGL from the network);
+* mbedTLS/LVGL/zlib are vendored under `kern/third_party` (resolved);
 * the PIN/settings policy is `/data/kern` (resolved);
 * `k_run`/`k_next` are the kernel phases (resolved);
 * camera: external `camd` or in-process (see `docs/status.md` §5);

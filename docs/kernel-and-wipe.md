@@ -7,6 +7,7 @@
 * fork: `eugenesan/android_kernel_lge_hammerhead`
 * working branch: `airgap-cam-wipe`
 * head: `airgap-cam-wipe` topic commits on `origin/lineage-23.2` (`59eb6b5`)
+  — exact current/backup tips and rollback commands: `status.md` §8
 * base for the patch series: `lineage-23.2`
 * source: `linux/` submodule, `tools/kernel/patches/kern-nexus-kernel.patch`,
   profiles in `tools/kernel/profiles/`
@@ -24,6 +25,10 @@ The patch series includes:
 * **memory wipe**: `wipe.c`, `sys.c`, `mm/init.c`, `init/main.c`,
   Kconfig/Makefile, `MEMORY_WIPE_ON_POWEROFF`;
 * **panic restart**: `fdfae872` (restart on panic rather than power off);
+* **hammerhead board**: volume-key `qcom,master-en` in
+  `msm8974-hammerhead.dtsi` only — `msm-pm8941.dtsi` stays upstream (the
+  earlier full vendor import duplicated the hammerhead pin values and was
+  reverted; see `archive/REVIEW-2026-12-06.md` §C);
 * **defconfig/profile**.
 
 KernelSU commits are **excluded**: kern-nexus runs as root from the

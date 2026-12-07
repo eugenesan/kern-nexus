@@ -1,22 +1,24 @@
-# kern-nexus — implementation guide and agent brief
+# kern-nexus — design
 
-**Status:** working design, updated 2026-11-15.  The port runs on the
-device: display/touch, QR scanning and camera entropy (AE/AF, manual
-controls), NFC SeedKeeper (all six card features, secure channel) and the
-unified opt-in sighash in the PSBT path.  The camera is still an external
-`camd` process (see §6 and `docs/status.md` §5).  Read
-[status.md](status.md) for today's state and [agent-bootstrap.md](agent-bootstrap.md)
-for the session prompt.  Detailed material is split into:
+**Status:** working design, updated 2026-12-06 (renamed from the
+blueprint; the original is preserved by git history and its dated plans
+are in `docs/archive/`).  The port runs on the device: display/touch, QR
+scanning and camera entropy (AE/AF, manual controls), NFC SeedKeeper (all
+six card features, secure channel) and the unified opt-in sighash in the
+PSBT path.  The shipped camera is still the external `camd` process
+(Stage 1 in-process exists behind a build flag; the front-camera path is
+untested — see §6).  Read [status.md](status.md) for today's state, the
+session-start rules and the next tasks.  Detailed material is split into:
 
 | document | contents |
 |---|---|
-| [status.md](status.md) | current state, known gaps, decisions, next tasks |
-| [agent-bootstrap.md](agent-bootstrap.md) | prompt and rules for a new coding session |
+| [status.md](status.md) | current state, session start, known gaps, decisions, next tasks, branch map |
 | [build-and-deploy.md](build-and-deploy.md) | toolchain, kernel, kern build, ramdisk/image, TWRP modes, flash/deploy |
 | [hardware.md](hardware.md) | measured device nodes, display/input/power, camera, NFC wiring |
-| [bitcoin.md](bitcoin.md) | unified opt-in sighash (corrected), SeedKeeper, Krux parity |
-| [kernel-and-wipe.md](kernel-and-wipe.md) | kernel patch set, power-off wipe, `k_run`/`k_next` |
-| [bringup-plan.md](bringup-plan.md) | ordered work, exit criteria, tests, open decisions |
+| [bitcoin.md](bitcoin.md) | unified opt-in sighash (corrected), SeedKeeper, Krux parity, upstream adoption |
+| [kernel-and-wipe.md](kernel-and-wipe.md) | kernel branch, build config, power-off wipe, `k_run`/`k_next` |
+| [kernel-camera.md](kernel-camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
+| [archive/](archive/) | dated records: bring-up plan, safe points, Stage 1 experiment, 2026-12-06 review, portability assessment, old session prompt |
 
 ---
 
@@ -62,8 +64,10 @@ kern-nexus/
 Build products never land in the checkout: `KERN_NEXUS_BUILD`
 (`/tmp/kern-nexus`) holds the binaries, images, the init stub, cUR's
 objects (`BUILD=` override in its Makefile) and the host test binaries.
-`tools/sighash` is a host test for `kern/main/core/unified_sighash.c`, not
-a firmware component; `rootfs/stub` is boot glue, not a component.
+The 166-vector unified-sighash host test lives in kern's core suite
+(`kern/main/core/test/`); `tools/sighash` keeps only the vector generator.
+`rootfs/stub` is boot glue, not a component.  `components/camera/re/` is a
+git-ignored local RE archive and never part of the build.
 
 ## 3. Boot and delivery architecture
 
@@ -106,7 +110,7 @@ needs adbd **off**; use Advanced → ADB Sideload from a fresh boot, not
 `start-adb`.
 
 The image is **gzip**; the stock bootloader only unpacks gzip for a
-partitioned image.  XZ is allowed only on the `fastboot boot` path.
+partitioned image, and XZ is not used at all.
 The kernel is `zImage-dtb`; a plain `zImage` has no DTB and will not boot.
 Full procedure: [build-and-deploy.md](build-and-deploy.md).
 
@@ -130,7 +134,10 @@ with a different platform layer:
 The simulator's `simulator/platform/esp_idf_stubs/` is the reference for
 FreeRTOS/NVS/ESP API shims.  Copy only the pieces the target needs.  Do not
 link SDL2, ESP-IDF, the ESP `video`/`sd_card`/BSP components, or any
-network stack into the target.
+network stack into the target.  Two port specifics worth knowing: upstream
+`secure_boot.c` (eFuse/flash/OTA) is excluded and the simulator stand-in
+linked instead, and `bsp_display_start()` resets the fbdev panel page
+before LVGL maps the framebuffer so a stale recovery page never shows.
 
 Build a **single static binary** with `arm-linux-gnueabihf-gcc`, hard-float,
 ARMv7-A/NEON, Linux 3.2 ABI (`-static -pthread`).  Disable
@@ -194,14 +201,24 @@ from camd's cached sensor state, waits after each change, requires two
 same-side measurements, and holds the exposure for a user-requested
 sweep.  camd reports the sweep flag and applies exposure/gain/luma.
 
-**Optional/future: in-process.**  Refactor `main()` into
-`kern_camera_init/start/stop`, replace the socket frame service with an
-internal publish (ideally zero-copy into the scanner's pool), replace the
-control socket with direct calls, and keep the external daemon behind a
-build flag until validated.  Risks: losing fault isolation, fragile
-pipeline restart, blocking ioctls on the wrong thread, and losing the
-standalone logs.  Gains: one binary, no socket permissions, no per-frame
-copy.  Full analysis: [status.md](status.md#5-optionalfuture-camd-inside-the-kern-binary).
+**In-process (Stage 1, default OFF).**  With `KERN_CAMERA_IN_PROCESS=ON`
+camd is linked into the kern binary and exec'd as a `--camd` child;
+sockets and frame format are unchanged, and in-process camd compiles with
+`KRUX_RELEASE=1` (no dump paths) with its runtime log capped at 256 KiB.
+Stage 2 (direct calls, zero-copy publish) is still future work.  Risks:
+losing fault isolation, fragile pipeline restart, blocking ioctls on the
+wrong thread, and losing the standalone logs.  Gains: one binary, no
+socket permissions, no per-frame copy.  Details:
+[status.md](status.md#5-camd-inside-the-kern-binary-stage-1-done-stage-2-optional)
+and [build-and-deploy.md](build-and-deploy.md#3-kern-the-c-binary).
+
+**Front camera (MT9M114B) — lab path only.**  camd can be launched with
+`front` argv: the kernel's `mt9m114b` driver programs the sensor itself,
+so camd sends only init/resolution/start-stream config ioctls
+(`front_cmd_count=0`).  The shipped launch is always `rear`.  A live
+front-camera attempt on 2026-12-06 watchdog-rebooted the device (see
+`status.md` §2 and `hardware.md` §5.5), so treat this path as untested
+until it is diagnosed in isolation.
 
 Keep the stream continuous; long pauses and restarts while streaming are
 the fragile path.  See [hardware.md](hardware.md#camera).
@@ -231,6 +248,13 @@ APDUs, PIN, secret headers, import/export) and, if required,
 ECDH, HMAC-SHA1, AES-128-CBC; libwally-core and mbedTLS provide those.
 Keep the AID, status words and wire formats byte-compatible with
 SeedSigner/SeedKeeper.  Details and test plan: [bitcoin.md](bitcoin.md).
+
+The applet layer is transport-neutral (`seedkeeper_transport.h` APDU
+vtable with an optional `reactivate` hook; secure channel behind
+`SEEDKEEPER_SECURE_CHANNEL`, raw ECDH x from `kern_ecdh_raw_x()` in the
+libwally component).  `components/nfc/nfc.c` dispatches reader lifecycle
+calls to a backend — BCM2079x/NCI is the shipped backend, PN532 is a
+documented stub.  Upstream-adoption notes: [bitcoin.md](bitcoin.md#5-upstream-adoption-and-other-nfc-readers).
 
 ## 8. Unified opt-in sighash — corrected specification
 
@@ -264,10 +288,14 @@ byte-identical before touching hardware.
 ## 9. Kernel and memory wipe
 
 The kernel is the same hammerhead 3.4 CAF fork used by `krux-nexus`, branch
-`airgap-cam-wipe`.  The patch series in `tools/kernel/patches/` carries the
-camera/CPP fixes, XZ kernel/ramdisk support, USB gadget/adb fixes and the
-kernel-only power-off wipe.  Build it with `lineageos_hammerhead_defconfig`
-and the air-gap profile; use `zImage-dtb`.
+`airgap-cam-wipe` (five topic commits on `origin/lineage-23.2`; see
+`status.md` §8 for the map).  It carries the camera/CPP fixes, the
+kernel-only power-off wipe, USB gadget/adb fixes and the hammerhead board
+fix (volume-key `master-en` plus panic restart; `msm-pm8941.dtsi` stays
+upstream).  The kernel is **GZIP** — no XZ, no KernelSU, no kexec.  Build
+it with `lineageos_hammerhead_defconfig` and the air-gap profile; use
+`zImage-dtb`.  The kernel camera changes are documented in
+[kernel-camera.md](kernel-camera.md).
 
 The wipe is **kernel and RAM only**:
 
@@ -297,7 +325,7 @@ bootloader (Volume Down + Power), select Recovery, or repair Android.
 
 ## 10. Where the live state is
 
-This blueprint is the design.  What is done, what is still open and the
-ordered next tasks live in [status.md](status.md); bring-up history is in
-[archive/bringup-plan.md](archive/bringup-plan.md).  The session prompt is
-[agent-bootstrap.md](agent-bootstrap.md).
+This document is the design.  What is done, what is still open, the
+session-start rules and the ordered next tasks live in
+[status.md](status.md); bring-up history, safe points and the dated
+reviews/assessments are in [archive/](archive/).

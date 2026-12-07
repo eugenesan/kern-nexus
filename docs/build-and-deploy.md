@@ -10,8 +10,12 @@ Generated files do not live in the checkout:
 
 | path | what |
 |---|---|
-| `/tmp/kern-nexus/artifacts/build` | kernel `O=`, CMake tree, binaries, images |
-| `/tmp/kern-nexus/artifacts/deps` | static mbedTLS and zlib installs |
+| `$KERN_NEXUS_BUILD` | kernel `O=` (`ko/`), CMake tree, binaries, images |
+| `$KERN_NEXUS_DEPS` | static mbedTLS and zlib installs |
+
+This checkout's convention (see `AGENTS.md`) is `KERN_NEXUS_BUILD=/tmp/kern-nexus`,
+so the concrete paths below are under `/tmp/kern-nexus/` directly; with the
+script defaults they gain an `artifacts/build/` segment.
 
 `scripts/env.sh` defines them; override with `KERN_NEXUS_TMP`,
 `KERN_NEXUS_BUILD` or `KERN_NEXUS_DEPS`.  The repository's `artifacts/`
@@ -90,13 +94,13 @@ The kernel is the hammerhead 3.4 CAF tree with the changes in
 The patch is against `lineage-23.2`.
 
 ```sh
-bash scripts/build-kernel.sh
-# -> /tmp/kern-nexus/artifacts/build/ko/arch/arm/boot/zImage-dtb
+KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh
+# -> /tmp/kern-nexus/ko/arch/arm/boot/zImage-dtb
 
 # Development: no RAM wipe on poweroff (no second boot / power-off).
-bash scripts/build-kernel.sh --no-wipe
-# -> /tmp/kern-nexus/artifacts/build/ko/.config
-# -> /tmp/kern-nexus/artifacts/build/ko.build.log
+KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh --no-wipe
+# -> /tmp/kern-nexus/ko/.config
+# -> /tmp/kern-nexus/ko.build.log
 ```
 
 The wrapper:
@@ -128,8 +132,8 @@ The kernel features the port depends on:
 ## 3. kern (the C binary)
 
 ```sh
-bash scripts/build-kern.sh
-# -> /tmp/kern-nexus/artifacts/build/kern-nexus
+KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kern.sh
+# -> /tmp/kern-nexus/kern-nexus
 ```
 
 The script configures `ports/nexus5` with
@@ -172,9 +176,48 @@ Expected output: ELF 32-bit ARM, statically linked, no `NEEDED` entries.
 Check with:
 
 ```sh
-file /tmp/kern-nexus/artifacts/build/kern-nexus
-arm-linux-gnueabihf-readelf -d /tmp/kern-nexus/artifacts/build/kern-nexus | grep NEEDED
+file /tmp/kern-nexus/kern-nexus
+arm-linux-gnueabihf-readelf -d /tmp/kern-nexus/kern-nexus | grep NEEDED
 ```
+
+### In-process camd (experimental, default OFF)
+
+With `-DKERN_CAMERA_IN_PROCESS=ON`, `camd.c` is linked into the kern
+binary (as `camd_main`, with `KRUX_RELEASE=1`) and launched as a
+`fork()`+`execv("/proc/self/exe", "--camd")` child; the external daemon
+remains the shipped default.  Build it in a separate tree so the shipped
+binary is untouched:
+
+```sh
+cmake -S ports/nexus5 -B /tmp/kern-nexus/nexus5-inproc \
+  -DCMAKE_TOOLCHAIN_FILE=$PWD/ports/nexus5/toolchain-armhf.cmake \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DMBEDTLS_ROOT=/tmp/kern-nexus/artifacts/deps/mbedtls-armhf \
+  -DZLIB_ROOT=/tmp/kern-nexus/artifacts/deps/zlib-armhf \
+  -DKERN_CAMERA_IN_PROCESS=ON
+cmake --build /tmp/kern-nexus/nexus5-inproc -j8
+```
+
+`build-image.sh` then picks it up with `KERN_BIN=/tmp/kern-nexus/nexus5-inproc/kern-nexus`
+(dev/audit images only; `fastboot boot`, never flash `boot`).
+
+The in-process camera does not write to stdout (the recovery service
+redirects it to `/dev/null`); its lifecycle log is a bounded ring.
+Development dump paths:
+
+```sh
+# On-demand dump of all lifecycle lines (parent + exec'd children):
+adb shell 'touch /data/kern/camera_log_dump; sleep 3; cat /data/local/tmp/kern-camera.log'
+# Continuous append log (capped at 256 KiB):
+adb shell 'cat /data/local/tmp/kern-camera-runtime.log'
+```
+
+The exec'd child also writes its private ring to
+`/data/local/tmp/kern-camera-child.log` just before quiescing.  Do **not**
+add `-Dprintf=kern_camera_log` for `camd.c`: GCC then treats
+`kern_camera_log` as the `printf` builtin and optimizes the calls away —
+lifecycle logging uses explicit `kern_camera_log()` calls.  Original
+Stage 1 verification record: [archive/STAGE1-CAMERA-IN-PROCESS.md](archive/STAGE1-CAMERA-IN-PROCESS.md).
 
 ## 4. Ramdisk and boot image
 
@@ -188,9 +231,9 @@ The script builds the init stub (into `/tmp/kern-nexus`, not
 firmware, and then makes the boot image:
 
 ```
-/tmp/kern-nexus/artifacts/build/ramdisk-kern
-/tmp/kern-nexus/artifacts/build/boot-kern-standard-release.img
-/tmp/kern-nexus/artifacts/build/boot-kern-standard-release-audit.img  # KERN_SEAL=0
+$KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
+/tmp/kern-nexus/boot-kern-standard-release.img
+/tmp/kern-nexus/boot-kern-standard-release-audit.img  # KERN_SEAL=0
 ```
 
 The template is
@@ -198,8 +241,8 @@ The template is
 addresses, page size, cmdline) is copied from it; do not invent those
 numbers.  The maximum image size is 23,068,672 bytes.
 
-The delivered image is **gzip** because it is written to a partition.  XZ
-is only for `fastboot boot` development images (`COMPRESS=xz`).
+The delivered image is **gzip** because it is written to a partition; XZ
+is not used (the hammerhead bootloader cannot unpack it).
 
 ## 5. Deployment modes
 
@@ -218,14 +261,14 @@ Development/audit: boot without writing a partition:
 
 ```sh
 adb reboot bootloader
-fastboot boot /tmp/kern-nexus/artifacts/build/boot-kern-dev.img
+fastboot boot /tmp/kern-nexus/boot-kern-dev.img
 ```
 
 Delivered firmware: write **recovery only**:
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery /tmp/kern-nexus/artifacts/build/boot-kern-standard-release.img
+fastboot flash recovery /tmp/kern-nexus/boot-kern-standard-release.img
 ```
 
 Then choose **Recovery mode** in the bootloader.  **Never flash `boot`.**
@@ -262,8 +305,8 @@ The manual loop used while working on the camera or SeedKeeper, when the
 image on the device is already current:
 
 ```sh
-adb push /tmp/kern-nexus/artifacts/build/kern-nexus /opt/kern/kern-nexus
-adb push /tmp/kern-nexus/artifacts/build/camd /opt/kern/camd
+adb push /tmp/kern-nexus/kern-nexus /opt/kern/kern-nexus
+adb push /tmp/kern-nexus/camd /opt/kern/camd
 adb shell 'chmod 755 /opt/kern/kern-nexus /opt/kern/camd;
            kill -9 $(pidof kern-nexus); kill -9 $(pidof camd);
            rm -f /data/kern/camd.sock /data/kern/camd-ctl.sock;
@@ -287,8 +330,8 @@ placeholder:
 
 ```sh
 bash scripts/build-bootstrap.sh
-# /tmp/kern-nexus/artifacts/build/boot-kern-bootstrap.img       (sealed, TWRP default)
-# /tmp/kern-nexus/artifacts/build/boot-kern-bootstrap-audit.img (adb on)
+# /tmp/kern-nexus/boot-kern-bootstrap.img       (sealed, TWRP default)
+# /tmp/kern-nexus/boot-kern-bootstrap-audit.img (adb on)
 ```
 
 `tools/bringup/placeholder.c` draws a checkerboard and logs to `/dev/kmsg`.
@@ -299,8 +342,7 @@ Use it to check:
 * `start-adb` and `start-serial` work;
 * the `/sbin/recovery` symlink and `/system/bin/sh` are present.
 
-It uses the kernel from `/tmp/kern-nexus/artifacts/build/ko/
-zImage-dtb` by default; set `KERNEL_IMG=` to another kernel.
+It uses the kernel from `/tmp/kern-nexus/ko/zImage-dtb` by default; set `KERNEL_IMG=` to another kernel.
 
 ## 9. Troubleshooting
 

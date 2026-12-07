@@ -11,7 +11,7 @@ runs on hardware, and the unified sighash is wired into PSBT signing
 AE/AF controller in the bridge; an in-process refactor is optional.  The
 open work is the userspace wipe of port buffers, hiding the SD/file
 entries, the sealed flash and wipe verification, and XBT constants.
-See [status.md](status.md) for the short version and the per-phase notes
+See [status.md](../status.md) for the short version and the per-phase notes
 below for what is done.
 
 The order matters: each phase has an observable exit criterion.  Do not
