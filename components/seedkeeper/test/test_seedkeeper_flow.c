@@ -401,7 +401,7 @@ static void test_new_seed_flow(void) {
   uint8_t fp[SEEDKEEPER_FINGERPRINT_SIZE];
 
   applet_reset(&a);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){applet_transmit}, &a);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
 
   CHECK(seedkeeper_refresh(&sk) == 0);
   CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
@@ -467,7 +467,7 @@ static void test_backup_flow(void) {
   const char *passphrase = "correct horse";
 
   applet_reset(&a);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){applet_transmit}, &a);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
   CHECK(seedkeeper_refresh(&sk) == 0);
   CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
 
@@ -522,7 +522,7 @@ static void test_manage_flow(void) {
   uint8_t blob[4] = {0x00, 0xAA, 0xBB, 0xCC};
 
   applet_reset(&a);
-  seedkeeper_init(&sk, (kern_nfc_transport_t){applet_transmit}, &a);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
   CHECK(seedkeeper_refresh(&sk) == 0);
   CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
 

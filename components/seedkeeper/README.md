@@ -1,9 +1,21 @@
 # components/seedkeeper
 
-The SeedKeeper/Satochip applet layer on top of the NFC transport.  This is
-the plaintext protocol (P1=0x01) that SeedSigner writes and reads; the
-secure channel (P1=0x02, INS 0x81/0x82) is not implemented, so secrets that
-require it are refused by the card.
+The SeedKeeper/Satochip applet layer.  It speaks APDUs through
+`seedkeeper_transport.h` and does not know which NFC frontend is behind it:
+
+```c
+typedef struct {
+  int (*transmit)(void *ctx, const uint8_t *apdu, size_t apdu_len,
+                  uint8_t *resp, size_t *resp_len,
+                  uint8_t *sw1, uint8_t *sw2);
+  int (*reactivate)(void *ctx);   /* optional */
+} kern_seedkeeper_transport_t;
+```
+
+The plaintext protocol (P1=0x01) is the one SeedSigner writes and reads.
+The applet v0.1 secure channel (INS 0x81/0x82) is implemented for cards
+that report `needs_secure_channel`; it is on by default and can be built
+out with `-DSEEDKEEPER_SECURE_CHANNEL=0`.
 
 Ported from `krux-nexus/krux/src/krux/seedkeeper.py`:
 
@@ -28,5 +40,10 @@ make test
 ```
 
 The mock transport tests cover select/PIN/status/list/import/export/reset,
-the BIP39 payload, malformed responses and lost-command retry.  No card test
-has run yet: the Nexus currently has no tag.
+the BIP39 payload, malformed responses and lost-command retry.  They build
+with the secure channel off, so they need only mbedTLS; the firmware build
+compiles the secure path (mbedTLS + libwally's raw-ECDH helper).  No card
+test has run yet: the Nexus currently has no tag.
+
+The component has an `idf_component_register()` and can be built by
+ESP-IDF; the Nexus port links the same sources directly.
