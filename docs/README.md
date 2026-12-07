@@ -6,12 +6,16 @@ Start with the blueprint; it is the overview and the coding-agent brief.
 |---|---|
 | [status.md](status.md) | **read first**: what works today, known gaps, decisions, next tasks |
 | [agent-bootstrap.md](agent-bootstrap.md) | the prompt for a new session (rules, layout, device loop, first tasks) |
-| [preface-camera-stream-experiment.md](preface-camera-stream-experiment.md) | paste into a focused session doing the camd stop/restart side experiment (device/root rules, isolation, verification) |
 | [kern-nexus-blueprint.md](kern-nexus-blueprint.md) | target, architecture, boot modes, port layout, ordered work |
 | [build-and-deploy.md](build-and-deploy.md) | toolchain, kernel/Kern builds, LVGL/mbedTLS, ramdisk/image, TWRP modes, flash/deploy |
 | [hardware.md](hardware.md) | measured nodes and wiring: display/input/power, camera, NFC, UART, air gap |
 | [bitcoin.md](bitcoin.md) | unified opt-in sighash (tagged SHA256; XBT BLAKE2b block/PoW), libwally port, SeedKeeper, parity |
-| [kernel-and-wipe.md](kernel-and-wipe.md) | kernel patch set, power-off RAM wipe, `k_run`/`k_next` |
+| [kernel-and-wipe.md](kernel-and-wipe.md) | kernel branch, power-off RAM wipe |
+| [kernel-camera.md](kernel-camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
+| [SAFE-POINTS.md](SAFE-POINTS.md) | known-good states, branch map, rollback |
+| [STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) | camd-in-kern experiment (default off) |
+| [UPSTREAM-PORTABILITY.md](UPSTREAM-PORTABILITY.md) | what upstream adoption of unified sighash/SeedKeeper needs |
+| [REVIEW-2026-12-06.md](REVIEW-2026-12-06.md) | security/code/docs audit of 2026-12-06 |
 | [bringup-plan.md](bringup-plan.md) | phases, exit criteria, test matrix, open decisions |
 
 Reference material lives in the sibling `../krux-nexus` tree:
@@ -29,9 +33,9 @@ Reference material lives in the sibling `../krux-nexus` tree:
 
 ## Verification assets
 
-* `tools/sighash/` — host vector test for the shipped digest
-  (`kern/main/core/unified_sighash.c`), 166 embit vectors
-  (`make -C tools/sighash`).
+* `kern/main/core/test/` — host suites, including the 166-vector unified
+  sighash test (`test_unified.c`/`vectors.c`); `tools/sighash/` keeps only
+  the vector generator.
 * `tools/bringup/` — static placeholder and the boot-chain image recipe.
 * `tools/check-airgap.py` — kernel/ramdisk wireless gate.
 * `tools/serial-cmd.py` — host UART helper.

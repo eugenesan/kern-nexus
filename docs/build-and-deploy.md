@@ -86,7 +86,7 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 ## 2. Kernel
 
 The kernel is the hammerhead 3.4 CAF tree with the changes in
-`tools/kernel/patches/kern-nexus-kernel.patch` (camera/CPP, XZ, USB gadget, wipe).
+`tools/kernel/patches/kern-nexus-kernel.patch` (camera/CPP, USB gadget, wipe).
 The patch is against `lineage-23.2`.
 
 ```sh
@@ -114,8 +114,8 @@ and the bootloader refuses it.
 
 The kernel features the port depends on:
 
-* `CONFIG_KERNEL_XZ=y` — XZ-compressed kernel (~4 MB);
-* `CONFIG_RD_XZ=y` — XZ ramdisk on the `fastboot boot` path;
+* `CONFIG_KERNEL_GZIP=y` — gzip kernel (the bootloader cannot take XZ);
+* `CONFIG_KEXEC` off — the wipe is entered from the bootloader path;
 * `CONFIG_MEMORY_WIPE=y`, `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`;
 * `CONFIG_NFC_BCM2079X=y`;
 * camera/CPP/ISP options from `hammerhead-camera.list`;

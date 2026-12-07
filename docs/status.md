@@ -1,6 +1,6 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-11-15.  This is the short, current picture; the blueprint is
+**Date:** 2026-12-06 (reaudit).  This is the short, current picture; the blueprint is
 the design, this document is what is true today.
 
 | | |
@@ -39,8 +39,9 @@ machine that has the remotes.
   material and camera frames are not scrubbed before power-off.  The
   kernel wipe does not cover reserved memory (framebuffer, ION), so this
   is a real release gate.
-* **camd is a separate process** (`/opt/kern/camd`, spawned at boot,
-  unix sockets + shared memory).  See §5 for the integration task.
+* **camd is a separate process by default** (`/opt/kern/camd`, spawned at
+  boot, unix sockets + shared memory); the in-process variant exists
+  behind `KERN_CAMERA_IN_PROCESS` (see STAGE1-CAMERA-IN-PROCESS.md).
 * **Scan throughput is decode-bound**: 4 fps in a dark room, under 1 fps
   on a dense code.  AF sweeps are therefore slow; the scanner's design
   (tap = full sweep, cached sweep on the second request) absorbs it, but a

@@ -194,7 +194,7 @@ to all of them.
 
 ### 1.5 Tests
 
-* `make -C tools/sighash` compiles the firmware files and passes all 166
+* `make -C kern/main/core/test` compiles the firmware files and passes all 166
   vectors.
 * `kern/main/core/test/test_psbt_classify.c` signs a P2WPKH and a BIP86
   PSBT with `0x21` and verifies each signature under the expected unified
