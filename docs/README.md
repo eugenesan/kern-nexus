@@ -18,6 +18,7 @@ new-session entry point (session rules, layout, device loop, next tasks).
 | [archive/REVIEW-2026-12-06.md](archive/REVIEW-2026-12-06.md) | 2026-12-06 security/code/docs audit and dispositions |
 | [archive/UPSTREAM-PORTABILITY.md](archive/UPSTREAM-PORTABILITY.md) | full unified-sighash/SeedKeeper portability assessment (summary: bitcoin.md §5) |
 | [archive/agent-bootstrap.md](archive/agent-bootstrap.md) | superseded session prompt (now status.md §0) |
+| [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md) | hardening assessment: bootloader locking + modem neutering (2026-12-07) |
 
 Reference material lives in the sibling `../krux-nexus` tree:
 
