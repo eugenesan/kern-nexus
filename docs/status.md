@@ -22,8 +22,8 @@ repo — only when told to.
 ## 0. Session start (absorbs the old agent-bootstrap prompt)
 
 Read this file first, then [design.md](design.md), then the detail document
-for the area (`build-and-deploy.md`, `hardware.md`, `bitcoin.md`,
-`kernel-and-wipe.md`, `kernel-camera.md`).  The hard rules in the repo-root
+for the area (`build.md`, `hardware.md`, `bitcoin.md`,
+`kernel.md`, `camera.md`).  The hard rules in the repo-root
 `AGENTS.md` are canonical when summaries differ:
 
 * LG Nexus 5 (`hammerhead`, ARMv7-A hard-float, Linux 3.4), one static
@@ -47,19 +47,22 @@ for the area (`build-and-deploy.md`, `hardware.md`, `bitcoin.md`,
   invent XBT constants.  Copy only necessary components from `../krux-nexus`
   and record the source commit/deviations in `components/<name>/README.md`.
 
-Where things are: `ports/nexus5/` is the Linux/ARM platform (BSP, camera
+Where things are: `components/nexus5/` is the Linux/ARM platform (BSP, camera
 bridge + AE/AF in `app_video_camera.c`, main loop); `components/` holds
-`camera` (camd), `nfc` and `seedkeeper` (`components/xbt/` was dropped);
+`camera` (camd), `nfc`, `seedkeeper`, the `nexus5` platform,
+`init-stub` (boot/ramdisk), `linux` (kernel patches/profiles) and
+`bitcoin` (sighash generator) (`components/xbt/` was dropped);
 `kern/` is the pinned kern fork (our additions: unified sighash in
 `main/core`, Y8 scanner/entropy pages, `main/pages/seedkeeper/*`);
-`rootfs/`, `scripts/`, `tools/`, `linux/` are boot/build/host/kernel.
+`components/init-stub/`, `components/linux/`, `scripts/`, `linux/` are
+boot/kernel-patches/build/kernel-tree.
 `components/camera/re/` is a git-ignored local RE archive — not part of the
 build; read its `README.md`/`STREAM-RESTART.md` before changing the camera
 stream lifecycle.
 
 Device loop: the device is often in fastboot.  `fastboot boot
 …-release-audit.img`, wait for recovery/adb, then start kern (see §4 and
-`build-and-deploy.md` §6–7).  Touch injection over adb (`ktap`) is
+`build.md` §6–7).  Touch injection over adb (`ktap`) is
 unreliable — verify UI flows from a screenshot (a missed tap can open the
 power dialog) or ask the operator.  kern+camd keep CPU/ISP busy: the device
 is battery-sensitive, so don't leave a camera page open unattended.
@@ -73,6 +76,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | camera | Y8 960×1280 frames; AE, AF, tap-to-focus, −/+ exposure, exposure/focus sliders; entropy preview with its own −/Focus/+ controls and 1:1 crop |
 | front camera | MT9M114B path exists in camd (`front` argv, kernel programs the sensor) but is **untested/unsafe** — see §2 |
 | in-process camd | Stage 1 behind `KERN_CAMERA_IN_PROCESS` (default OFF): camd linked into the kern binary and exec'd as a `--camd` child; sockets unchanged (§5) |
+| bare variant | kern-as-PID1 on a bare kernel (merged): self-mounts proc/sysfs/devtmpfs, firmware servant, Vol+ gate, cache `/data`; dev shell+busybox / release shell-less; camera+QR verified (design §10) |
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
 | SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; PIN first, card asked for when the write is ready |
@@ -91,6 +95,12 @@ is battery-sensitive, so don't leave a camera page open unattended.
   APDUs, camera frames and the framebuffer are not scrubbed before
   power-off.  The kernel wipe does not cover reserved memory, so this is a
   real release gate.
+* **Panic-path stale frame (bare)**: a panic/watchdog warm reboot does
+  not set the wipe marker, and fbdev smem is a reserved carveout the
+  free-page wipe skips anyway; the previous frame stays on the panel
+  during the next kernel boot until PID1 clears it (~4.6 s).  Orderly
+  paths clear explicitly (design §10); closing the panic window would
+  need an early clear in the mdss probe.
 * **camd is a separate process by default** (`/opt/kern/camd`, spawned at
   boot, unix sockets + shared memory); the in-process Stage 1 variant
   exists behind `KERN_CAMERA_IN_PROCESS` (default OFF, §5).  The old
@@ -127,7 +137,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ## 3. Design decisions that are easy to get wrong
 
-* **AE/AF live in the bridge** (`ports/nexus5/platform/app_video_camera.c`),
+* **AE/AF live in the bridge** (`components/nexus5/platform/app_video_camera.c`),
   not in camd: Krux's controller ported to C, with a settle window after
   each change, a two-frame same-side gate, locking, and a manual hold of
   ~5 s.  camd only applies exposure/gain/luma and reports the sweep flag.
@@ -162,6 +172,10 @@ is battery-sensitive, so don't leave a camera page open unattended.
   must set them deliberately, not inherit rear values.
 * **SPIFFS never formats on mount failure** (`format_if_mount_failed =
   false` in `storage.c`): a mount error is reported, not erased.
+* **Bare is a build variant, not a fork** (design §10): everything bare
+  sits behind `KERN_BARE_INIT` (default OFF = shipped build unchanged,
+  BSP framebuffer clears included); the kernel differs only by
+  build-time profile/flags (devtmpfs, wipe) into separate build dirs.
 
 ## 4. Verification recipes
 
@@ -235,7 +249,7 @@ frame format (Y8 960×1280), the 300 ms fresh-frame gate and the AE/AF
 controller are unchanged.  Verified on hardware 2026-11: fresh frames,
 full refocus, QR and entropy preview, no fd leak.  Build command and log
 dumping (`camera_log_dump`, runtime/child logs under `/data/local/tmp/`,
-runtime log capped at 256 KiB) are in `build-and-deploy.md` §3.
+runtime log capped at 256 KiB) are in `build.md` §3.
 Caveat: `-Dprintf=kern_camera_log` must not be used for `camd.c` (GCC
 optimizes the calls away); lifecycle logging uses explicit calls.
 
@@ -261,17 +275,19 @@ performance work.
   2026-12-06).  They are Linux/ARM-specific in this tree;
   if they are ever moved into `kern/`, guard them per target and do it as
   one deliberate move.
-* `ports/` stays outside `kern/`: it is the Linux/ARM build and platform
-  layer; folding it into kern's ESP-IDF build is possible (the simulator
-  is precedent) but not worth the merge friction while the camera is still
-  being integrated.
-* `tools/sighash` is **not** a firmware component.  The 166-vector host
-  test moved into kern's core suite (`kern/main/core/test/test_unified.c`,
-  `vectors.c`, built by `scripts/test.sh`); `tools/sighash/` keeps only
-  the vector generator and README.
-* `rootfs/stub` is boot/ramdisk glue, not a kern component; it stays under
-  `rootfs/`.  The `kern-init` binary is now built into
-  `$KERN_NEXUS_BUILD`, not `rootfs/stub/`.
+* `components/nexus5` stays outside `kern/`: it is the Linux/ARM build
+  and platform layer; folding it into kern's ESP-IDF build is possible
+  (the simulator is precedent) but not worth the merge friction while
+  the camera is still being integrated.
+* `components/unified-sighash` is **not** a firmware component.  The
+  166-vector host test moved into kern's core suite
+  (`kern/main/core/test/test_unified.c`, `vectors.c`, built by
+  `scripts/test.sh`); `components/unified-sighash/` keeps only the
+  vector generator and README.
+* `components/init-stub` is boot/ramdisk glue (init stub, ramdisk
+  builder, boot-image packer), not a kern component.  The `kern-init`
+  binary is built into `$KERN_NEXUS_BUILD`, not into the component
+  tree.
 * cUR is an upstream submodule and is left unmodified.  Its host test
   suite is built from a copy under `$KERN_NEXUS_BUILD/cur` by
   `scripts/build-cur-tests.sh`, so `src/obj` and `src/libur.a` are never
@@ -293,13 +309,14 @@ from it are the ones listed here.)
    decide whether to keep or delete the `front` argv path.
 4. **camd Stage 2** (§5): direct calls instead of sockets, if the
    in-process deployment is wanted.
-5. **Scan performance**: the decoder dominates; consider decoding fewer
+5. **Bare variant**: exercise SeedKeeper/NFC flows on the bare build
+   (cache `/data`) before relying on it beyond camera/QR testing.
+6. **Scan performance**: the decoder dominates; consider decoding fewer
    frames per second on purpose and reusing the preview path.
-6. **Sealed release**: flash the release image to `recovery`, verify the
+7. **Sealed release**: flash the release image to `recovery`, verify the
    power-off wipe trace on serial (operator-directed; the dev loop stays
    `fastboot boot`, no power-off in automated smoke tests), confirm no
    `dev_no_sleep` in `/data`.
-7. **Boot-chain bootstrap images**: device verification (built, untested).
 8. **Duplicate-secret window**: a backup whose response is lost can store
    a second copy on the card; decide whether to detect/merge by label.
 9. **XBT**: activation height/network constants (blocked; do not invent).

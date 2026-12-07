@@ -22,7 +22,7 @@
 # with build-stub-ramdisk.sh --bundle (/tmp/kern-nexus/artifacts/build/ramdisk-kern-bundled).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 source "$ROOT/scripts/env.sh"
 TEMPLATE=${1:-$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img}
 # The kernel the shipped boot-stub.img pairs with.  It is NOT the same

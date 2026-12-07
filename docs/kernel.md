@@ -9,8 +9,8 @@
 * head: `airgap-cam-wipe` topic commits on `origin/lineage-23.2` (`59eb6b5`)
   — exact current/backup tips and rollback commands: `status.md` §8
 * base for the patch series: `lineage-23.2`
-* source: `linux/` submodule, `tools/kernel/patches/kern-nexus-kernel.patch`,
-  profiles in `tools/kernel/profiles/`
+* source: `linux/` submodule, `components/linux/patches/kern-nexus-kernel.patch`,
+  profiles in `components/linux/profiles/`
 
 The patch series includes:
 
@@ -37,7 +37,7 @@ as a separate opt-in patch set.
 
 ## 2. Build configuration
 
-`lineageos_hammerhead_defconfig` plus `tools/kernel/profiles/hammerhead.list`
+`lineageos_hammerhead_defconfig` plus `components/linux/profiles/hammerhead.list`
 and `hammerhead-keep.list`:
 
 * `CONFIG_KERNEL_GZIP=y` — gzip kernel (the hammerhead bootloader
@@ -48,7 +48,11 @@ and `hammerhead-keep.list`:
 * camera/CPP/ISP options from `hammerhead-camera.list`;
 * `CONFIG_DEVTMPFS=n` — TWRP's ueventd creates `/dev`, including the
   runtime camera nodes.  Do not toggle the tracked profile for a
-  diagnostic build; use `KEEPLISTS=` (see `tools/kernel/README.md`).
+  diagnostic build; use `KEEPLISTS=` (see `components/linux/README.md`).
+  Bare builds are the exception that proves the rule: they pass a
+  temporary filtered copy of the keep-list (DEVTMPFS line removed)
+  plus `hammerhead-exp-bare.list` forcing it on, so PID1 can mount
+  devtmpfs itself; the tracked profiles stay `=n`.
 
 Use `zImage-dtb`.  `zImage` has no appended DTB and the bootloader refuses
 it.
@@ -148,7 +152,7 @@ bash scripts/build-kernel.sh
 ```
 
 The script uses `linux/` when present; otherwise it clones the fork branch
-or applies `tools/kernel/patches/kern-nexus-kernel.patch` to a `lineage-23.2`
+or applies `components/linux/patches/kern-nexus-kernel.patch` to a `lineage-23.2`
 tree.  `KERNEL_OUT` selects another output directory.  The output must be
 on disk, not `/tmp` (tmpfs).
 
@@ -160,7 +164,7 @@ TWRP template.  The image is gzip.
 * **Development builds:** `scripts/build-kernel.sh --no-wipe` (or
   `KERN_WIPE=0`) turns off both `CONFIG_MEMORY_WIPE` and
   `CONFIG_MEMORY_WIPE_ON_POWEROFF` through
-  `tools/kernel/profiles/hammerhead-dev-nowipe.list`.  The script fails if
+  `components/linux/profiles/hammerhead-dev-nowipe.list`.  The script fails if
   the resulting `.config` still enables either symbol.  Use this while
   iterating; a second boot followed by a power-off is the release wipe,
   not a crash.  Release builds keep the default (`--wipe`).

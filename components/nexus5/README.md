@@ -1,4 +1,4 @@
-# ports/nexus5
+# components/nexus5
 
 The Linux/ARM port of kern.  This is not the ESP32-P4 build: it links kern's
 application code against a small platform layer and produces

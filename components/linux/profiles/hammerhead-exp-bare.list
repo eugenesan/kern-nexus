@@ -4,5 +4,5 @@
 #
 # No TWRP/ueventd exists in the bare boot, so the kernel must provide
 # device nodes itself: kern-as-PID1 mounts devtmpfs on /dev at startup
-# (mount(2) syscall from kern; see ports/nexus5/platform/bare_init.c).
+# (mount(2) syscall from kern; see components/nexus5/platform/bare_init.c).
 CONFIG_DEVTMPFS=y

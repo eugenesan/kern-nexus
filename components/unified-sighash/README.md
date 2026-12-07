@@ -1,4 +1,4 @@
-# tools/sighash
+# components/unified-sighash
 
 The unified opt-in sighash generator (Bitcoin Knots / tagged SHA256).
 

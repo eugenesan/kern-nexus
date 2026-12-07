@@ -41,7 +41,7 @@ under [docs/archive/](docs/archive/).
 ## Quick start
 
 The build dependencies and exact commands are in
-[docs/build-and-deploy.md](docs/build-and-deploy.md).
+[docs/build.md](docs/build.md).
 
 ```sh
 # one-time dependency builds: mbedTLS and zlib are vendored under kern/third_party
@@ -69,13 +69,12 @@ fastboot flash recovery /tmp/kern-nexus/boot-kern-recovery-release.img
 
 ```
 kern/        upstream kern checkout (C, LVGL, libwally-core, ...)
-ports/       nexus5 CMake project and Linux/ARM platform layer
-components/  ported camera, NFC, SeedKeeper components
-rootfs/      init stub source, ramdisk builder, boot-image packer
+components/  nexus5 platform (CMake/BSP), camera, NFC, SeedKeeper,
+             init-stub (boot/ramdisk), linux (kernel patches/profiles),
+             bitcoin (sighash generator)
 scripts/     kernel/kern/image/deploy wrappers (build-all, test, ...)
-tools/       kernel patches/profiles, sighash host test, serial, air-gap gate
 linux/       kernel tree (submodule, airgap-cam-wipe)
-artifacts/   TWRP template + published kern-nexus-{dev,release}.img (gitignored); builds go to /tmp
+artifacts/   TWRP template + published images (gitignored); builds go to /tmp
 docs/        status, design, detail documents (dated records in docs/archive/)
 
 Build products stay out of the checkout: the kern/camd binaries, the

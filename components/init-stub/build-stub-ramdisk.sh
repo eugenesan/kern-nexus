@@ -8,7 +8,7 @@
 # Usage: ./build-stub-ramdisk.sh [--force] [--bundle] [--standard] [TWRP.img]
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 source "$ROOT/scripts/env.sh"
 FORCE=""
 BUNDLE=${BUNDLE:-0}
@@ -56,7 +56,7 @@ if command -v "$STRIP" >/dev/null 2>&1; then
 fi
 
 # The stub, TWRP, and the sideload child's hardcoded /sbin/recovery path.
-# The stub is built outside the source tree: rootfs/stub/ holds the
+# The stub is built outside the source tree: components/init-stub/stub/ holds the
 # scripts and the init rc, not build products.
 STUB_FLAGS=""
 [ "$STANDARD" = "1" ] && STUB_FLAGS="--standard"

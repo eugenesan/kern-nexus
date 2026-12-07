@@ -1,6 +1,6 @@
 > **Archived 2026-12-06.** Stage 1 is described as a live, default-off
 > option in [../status.md](../status.md) (§2, §5) and
-> [../build-and-deploy.md](../build-and-deploy.md) (§3). This file is
+> [../build-and-deploy.md](../build.md) (§3). This file is
 > the original experiment record.
 
 # Stage 1 — camd linked into the kern binary (2026-11-17)
