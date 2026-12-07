@@ -168,7 +168,9 @@ camd, gate active, cache persistence) was flashed to the **recovery**
 partition and booted via `adb reboot recovery`: Vol+ at the gate
 started kern from the installed recovery image, and UI power-off then
 took the full release path — `wipe: poweroff marker found`, 1500 MB
-wiped on the wipe boot, then power-off.  Rollback from fastboot:
+wiped on the wipe boot, then power-off.  Gate timeout from the
+installed image also verified: no Vol+ → plain restart → Android
+boot partition.  Rollback from fastboot:
 `fastboot flash recovery artifacts/kern-nexus-release.img` (shipped
 TWRP+kern image) or the TWRP template
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The `boot`
