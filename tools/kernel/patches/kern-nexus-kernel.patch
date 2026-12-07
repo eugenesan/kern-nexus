@@ -1,523 +1,3 @@
-diff --git a/arch/arm/boot/dts/msm-pm8941.dtsi b/arch/arm/boot/dts/msm-pm8941.dtsi
-index 8c65b144478..861efa0efe8 100644
---- a/arch/arm/boot/dts/msm-pm8941.dtsi
-+++ b/arch/arm/boot/dts/msm-pm8941.dtsi
-@@ -288,194 +288,327 @@
- 		};
- 
- 		pm8941_gpios: gpios {
--			spmi-dev-container;
--			compatible = "qcom,qpnp-pin";
--			gpio-controller;
--			#gpio-cells = <2>;
--			#address-cells = <1>;
--			#size-cells = <1>;
--			label = "pm8941-gpio";
--
--			gpio@c000 {
--				reg = <0xc000 0x100>;
--				qcom,pin-num = <1>;
--			};
--
--			gpio@c100 {
--				reg = <0xc100 0x100>;
--				qcom,pin-num = <2>;
--			};
--
--			gpio@c200 {
--				reg = <0xc200 0x100>;
--				qcom,pin-num = <3>;
--			};
--
--			gpio@c300 {
--				reg = <0xc300 0x100>;
--				qcom,pin-num = <4>;
--			};
--
--			gpio@c400 {
--				reg = <0xc400 0x100>;
--				qcom,pin-num = <5>;
--			};
--
--			gpio@c500 {
--				reg = <0xc500 0x100>;
--				qcom,pin-num = <6>;
--			};
--
--			gpio@c600 {
--				reg = <0xc600 0x100>;
--				qcom,pin-num = <7>;
--			};
--
--			gpio@c700 {
--				reg = <0xc700 0x100>;
--				qcom,pin-num = <8>;
--			};
--
--			gpio@c800 {
--				reg = <0xc800 0x100>;
--				qcom,pin-num = <9>;
--			};
--
--			gpio@c900 {
--				reg = <0xc900 0x100>;
--				qcom,pin-num = <10>;
--			};
--
--			gpio@ca00 {
--				reg = <0xca00 0x100>;
--				qcom,pin-num = <11>;
--			};
--
--			gpio@cb00 {
--				reg = <0xcb00 0x100>;
--				qcom,pin-num = <12>;
--			};
--
--			gpio@cc00 {
--				reg = <0xcc00 0x100>;
--				qcom,pin-num = <13>;
--			};
--
--			gpio@cd00 {
--				reg = <0xcd00 0x100>;
--				qcom,pin-num = <14>;
--			};
--
--			gpio@ce00 {
--				reg = <0xce00 0x100>;
--				qcom,pin-num = <15>;
--			};
--
--			gpio@cf00 {
--				reg = <0xcf00 0x100>;
--				qcom,pin-num = <16>;
--			};
--
--			gpio@d000 {
--				reg = <0xd000 0x100>;
--				qcom,pin-num = <17>;
--			};
--
--			gpio@d100 {
--				reg = <0xd100 0x100>;
--				qcom,pin-num = <18>;
--			};
--
--			gpio@d200 {
--				reg = <0xd200 0x100>;
--				qcom,pin-num = <19>;
--			};
--
--			gpio@d300 {
--				reg = <0xd300 0x100>;
--				qcom,pin-num = <20>;
--			};
--
--			gpio@d400 {
--				reg = <0xd400 0x100>;
--				qcom,pin-num = <21>;
--			};
--
--			gpio@d500 {
--				reg = <0xd500 0x100>;
--				qcom,pin-num = <22>;
--			};
--
--			gpio@d600 {
--				reg = <0xd600 0x100>;
--				qcom,pin-num = <23>;
--			};
--
--			gpio@d700 {
--				reg = <0xd700 0x100>;
--				qcom,pin-num = <24>;
--			};
--
--			gpio@d800 {
--				reg = <0xd800 0x100>;
--				qcom,pin-num = <25>;
--			};
--
--			gpio@d900 {
--				reg = <0xd900 0x100>;
--				qcom,pin-num = <26>;
--			};
--
--			gpio@da00 {
--				reg = <0xda00 0x100>;
--				qcom,pin-num = <27>;
--			};
--
--			gpio@db00 {
--				reg = <0xdb00 0x100>;
--				qcom,pin-num = <28>;
--			};
--
--			gpio@dc00 {
--				reg = <0xdc00 0x100>;
--				qcom,pin-num = <29>;
--			};
--
--			gpio@dd00 {
--				reg = <0xdd00 0x100>;
--				qcom,pin-num = <30>;
--			};
--
--			gpio@de00 {
--				reg = <0xde00 0x100>;
--				qcom,pin-num = <31>;
--			};
--
--			gpio@df00 {
--				reg = <0xdf00 0x100>;
--				qcom,pin-num = <32>;
--			};
--
--			gpio@e000 {
--				reg = <0xe000 0x100>;
--				qcom,pin-num = <33>;
--			};
--
--			gpio@e100 {
--				reg = <0xe100 0x100>;
--				qcom,pin-num = <34>;
--			};
--
--			gpio@e200 {
--				reg = <0xe200 0x100>;
--				qcom,pin-num = <35>;
--			};
--
--			gpio@e300 {
--				reg = <0xe300 0x100>;
--				qcom,pin-num = <36>;
--			};
--		};
-+					spmi-dev-container;
-+					compatible = "qcom,qpnp-pin";
-+					gpio-controller;
-+					#gpio-cells = <0x02>;
-+					#address-cells = <1>;
-+					#size-cells = <1>;
-+					label = "pm8941-gpio";
-+
-+					gpio@c000 {
-+						reg = <0xc000 0x100>;
-+						qcom,pin-num = <0x01>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@c100 {
-+						reg = <0xc100 0x100>;
-+						qcom,pin-num = <0x02>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x00>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+					};
-+
-+					gpio@c200 {
-+						reg = <0xc200 0x100>;
-+						qcom,pin-num = <0x03>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x00>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+					};
-+
-+					gpio@c300 {
-+						reg = <0xc300 0x100>;
-+						qcom,pin-num = <0x04>;
-+					};
-+
-+					gpio@c400 {
-+						reg = <0xc400 0x100>;
-+						qcom,pin-num = <0x05>;
-+					};
-+
-+					gpio@c500 {
-+						reg = <0xc500 0x100>;
-+						qcom,pin-num = <0x06>;
-+					};
-+
-+					gpio@c600 {
-+						reg = <0xc600 0x100>;
-+						qcom,pin-num = <0x07>;
-+					};
-+
-+					gpio@c700 {
-+						reg = <0xc700 0x100>;
-+						qcom,pin-num = <0x08>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,out-strength = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@c800 {
-+						reg = <0xc800 0x100>;
-+						qcom,pin-num = <0x09>;
-+					};
-+
-+					gpio@c900 {
-+						reg = <0xc900 0x100>;
-+						qcom,pin-num = <0x0a>;
-+					};
-+
-+					gpio@ca00 {
-+						reg = <0xca00 0x100>;
-+						qcom,pin-num = <0x0b>;
-+					};
-+
-+					gpio@cb00 {
-+						reg = <0xcb00 0x100>;
-+						qcom,pin-num = <0x0c>;
-+					};
-+
-+					gpio@cc00 {
-+						reg = <0xcc00 0x100>;
-+						qcom,pin-num = <0x0d>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x04>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@cd00 {
-+						reg = <0xcd00 0x100>;
-+						qcom,pin-num = <0x0e>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,out-strength = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@ce00 {
-+						reg = <0xce00 0x100>;
-+						qcom,pin-num = <0x0f>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,out-strength = <0x03>;
-+						qcom,src-sel = <0x02>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@cf00 {
-+						reg = <0xcf00 0x100>;
-+						qcom,pin-num = <0x10>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,out-strength = <0x03>;
-+						qcom,src-sel = <0x03>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@d000 {
-+						reg = <0xd000 0x100>;
-+						qcom,pin-num = <0x11>;
-+					};
-+
-+					gpio@d100 {
-+						reg = <0xd100 0x100>;
-+						qcom,pin-num = <0x12>;
-+					};
-+
-+					gpio@d200 {
-+						reg = <0xd200 0x100>;
-+						qcom,pin-num = <0x13>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,out-strength = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@d300 {
-+						reg = <0xd300 0x100>;
-+						qcom,pin-num = <0x14>;
-+					};
-+
-+					gpio@d400 {
-+						reg = <0xd400 0x100>;
-+						qcom,pin-num = <0x15>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x04>;
-+						qcom,src-sel = <0x00>;
-+					};
-+
-+					gpio@d500 {
-+						reg = <0xd500 0x100>;
-+						qcom,pin-num = <0x16>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@d600 {
-+						reg = <0xd600 0x100>;
-+						qcom,pin-num = <0x17>;
-+					};
-+
-+					gpio@d700 {
-+						reg = <0xd700 0x100>;
-+						qcom,pin-num = <0x18>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@d800 {
-+						reg = <0xd800 0x100>;
-+						qcom,pin-num = <0x19>;
-+					};
-+
-+					gpio@d900 {
-+						reg = <0xd900 0x100>;
-+						qcom,pin-num = <0x1a>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,out-strength = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@da00 {
-+						reg = <0xda00 0x100>;
-+						qcom,pin-num = <0x1b>;
-+					};
-+
-+					gpio@db00 {
-+						reg = <0xdb00 0x100>;
-+						qcom,pin-num = <0x1c>;
-+					};
-+
-+					gpio@dc00 {
-+						reg = <0xdc00 0x100>;
-+						qcom,pin-num = <0x1d>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x00>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@dd00 {
-+						reg = <0xdd00 0x100>;
-+						qcom,pin-num = <0x1e>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@de00 {
-+						reg = <0xde00 0x100>;
-+						qcom,pin-num = <0x1f>;
-+					};
-+
-+					gpio@df00 {
-+						reg = <0xdf00 0x100>;
-+						qcom,pin-num = <0x20>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x04>;
-+						qcom,src-sel = <0x02>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@e000 {
-+						reg = <0xe000 0x100>;
-+						qcom,pin-num = <0x21>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@e100 {
-+						reg = <0xe100 0x100>;
-+						qcom,pin-num = <0x22>;
-+						status = "ok";
-+						qcom,mode = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@e200 {
-+						reg = <0xe200 0x100>;
-+						qcom,pin-num = <0x23>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x05>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+
-+					gpio@e300 {
-+						reg = <0xe300 0x100>;
-+						qcom,pin-num = <0x24>;
-+						status = "ok";
-+						qcom,mode = <0x01>;
-+						qcom,output-type = <0x00>;
-+						qcom,pull = <0x04>;
-+						qcom,vin-sel = <0x02>;
-+						qcom,src-sel = <0x00>;
-+						qcom,master-en = <0x01>;
-+					};
-+				};
- 
- 		pm8941_mpps: mpps {
- 			spmi-dev-container;
 diff --git a/arch/arm/boot/dts/msm8974-hammerhead/msm8974-hammerhead.dtsi b/arch/arm/boot/dts/msm8974-hammerhead/msm8974-hammerhead.dtsi
 index d3f134fae54..310a09d7645 100644
 --- a/arch/arm/boot/dts/msm8974-hammerhead/msm8974-hammerhead.dtsi
@@ -558,119 +38,6 @@ index d3f134fae54..310a09d7645 100644
  	};
  
  	gpio@c300 { /* GPIO 4 */
-diff --git a/arch/arm/kernel/machine_kexec.c b/arch/arm/kernel/machine_kexec.c
-index 2daf338b0d9..94c77d6c80c 100644
---- a/arch/arm/kernel/machine_kexec.c
-+++ b/arch/arm/kernel/machine_kexec.c
-@@ -14,6 +14,8 @@
- #include <asm/cacheflush.h>
- #include <asm/mach-types.h>
- #include <asm/system_misc.h>
-+#include <asm/highmem.h>
-+#include <asm/uaccess.h>
- 
- extern const unsigned char relocate_new_kernel[];
- extern const unsigned int relocate_new_kernel_size;
-@@ -30,8 +32,34 @@ static atomic_t waiting_for_crash_ipi;
-  * This prevents breakage of crash_notes attribute in kernel/ksysfs.c.
-  */
- 
-+/* Destination physical address of the separate DTB segment, found at
-+ * load time from the userspace buffer.  At machine_kexec time the segment
-+ * has not been copied to its destination yet (relocate_new_kernel does
-+ * that), so reading the destination there only sees stale memory. */
-+static unsigned long kexec_dtb_phys;
-+
- int machine_kexec_prepare(struct kimage *image)
- {
-+	int i;
-+
-+	kexec_dtb_phys = 0;
-+	pr_info("kexec_prepare: nr_segments=%d\n", image->nr_segments);
-+
-+	for (i = 0; i < image->nr_segments; i++) {
-+		unsigned char magic[4];
-+		void __user *ubuf = image->segment[i].buf;
-+
-+		if (image->segment[i].bufsz < sizeof(magic))
-+			continue;
-+		if (copy_from_user(magic, ubuf, sizeof(magic)))
-+			continue;
-+		if (magic[0] == 0xd0 && magic[1] == 0x0d &&
-+		    magic[2] == 0xfe && magic[3] == 0xed) {
-+			kexec_dtb_phys = image->segment[i].mem;
-+			pr_info("kexec_prepare seg %d: DTB at %08lx\n",
-+				i, kexec_dtb_phys);
-+		}
-+	}
- 	return 0;
- }
- 
-@@ -104,6 +132,18 @@ void machine_crash_shutdown(struct pt_regs *regs)
-  */
- void (*kexec_reinit)(void);
- 
-+/*
-+ * Find the DTB segment loaded by kexec-tools.  The generic ARM entry
-+ * assumes an ATAGS block 0x7000 bytes below the zImage, which is too
-+ * small for a modern DTB (hammerhead's is ~176 KB).  kexec-tools puts
-+ * the DTB in its own segment, so pass that address in r2 instead.
-+ */
-+static unsigned long kexec_dtb_address(struct kimage *image)
-+{
-+	(void)image;
-+	return kexec_dtb_phys;
-+}
-+
- void machine_kexec(struct kimage *image)
- {
- 	unsigned long page_list;
-@@ -119,16 +159,39 @@ void machine_kexec(struct kimage *image)
- 	    page_to_pfn(image->control_code_page) << PAGE_SHIFT;
- 	reboot_code_buffer = page_address(image->control_code_page);
- 
--	/* Prepare parameters for reboot_code_buffer*/
--	kexec_start_address = image->start;
--	kexec_indirection_page = page_list;
--	kexec_mach_type = machine_arch_type;
--	kexec_boot_atags = image->start - KEXEC_ARM_ZIMAGE_OFFSET + KEXEC_ARM_ATAGS_OFFSET;
--
- 	/* copy our kernel relocation code to the control code page */
- 	memcpy(reboot_code_buffer,
- 	       relocate_new_kernel, relocate_new_kernel_size);
- 
-+	/*
-+	 * Prepare the parameters in the *copied* block, not in the
-+	 * original symbols: with CONFIG_STRICT_MEMORY_RWX the kernel
-+	 * text is read-only, and writing kexec_start_address there
-+	 * faults.  relocate_new_kernel_size covers the parameter words
-+	 * at the end of the copied code.
-+	 */
-+	{
-+		unsigned long *p;
-+		unsigned long dtb = kexec_dtb_address(image);
-+
-+		pr_info("kexec: entry=%08lx dtb=%08lx head=%08lx\n",
-+			(unsigned long)image->start, dtb, page_list);
-+
-+#define KEXEC_PARAM(name, value)					\
-+	do {								\
-+		p = (void *)((char *)reboot_code_buffer +		\
-+			((char *)&name - (char *)relocate_new_kernel));	\
-+		*p = (value);						\
-+	} while (0)
-+
-+		KEXEC_PARAM(kexec_start_address, image->start);
-+		KEXEC_PARAM(kexec_indirection_page, page_list);
-+		KEXEC_PARAM(kexec_mach_type, machine_arch_type);
-+		KEXEC_PARAM(kexec_boot_atags,
-+			    dtb ? dtb : (image->start - KEXEC_ARM_ZIMAGE_OFFSET +
-+					 KEXEC_ARM_ATAGS_OFFSET));
-+#undef KEXEC_PARAM
-+	}
- 
- 	flush_icache_range((unsigned long) reboot_code_buffer,
- 			   (unsigned long) reboot_code_buffer + KEXEC_CONTROL_PAGE_SIZE);
 diff --git a/arch/arm/mach-msm/Kconfig b/arch/arm/mach-msm/Kconfig
 index 5066ff37903..bf6ba22ad7f 100644
 --- a/arch/arm/mach-msm/Kconfig
@@ -723,81 +90,6 @@ index 55451b8914c..81a71dcb765 100644
  
  obj-$(CONFIG_MSM_PROC_COMM) += proc_comm.o
  ifndef CONFIG_ARCH_MSM8X60
-diff --git a/arch/arm/mach-msm/msm_kexec.c b/arch/arm/mach-msm/msm_kexec.c
-index a1b19ff85fc..aa19bdc5b37 100644
---- a/arch/arm/mach-msm/msm_kexec.c
-+++ b/arch/arm/mach-msm/msm_kexec.c
-@@ -13,18 +13,29 @@
- #include <linux/kexec.h>
- #include <linux/io.h>
- 
--#ifdef CONFIG_MSM_WATCHDOG
-+#if defined(CONFIG_MSM_WATCHDOG) || defined(CONFIG_MSM_WATCHDOG_V2)
- #include <mach/msm_iomap.h>
-+#endif
- 
-+#ifdef CONFIG_MSM_WATCHDOG
- #define WDT0_EN        (MSM_TMR_BASE + 0x40)
- #endif
- 
-+#ifdef CONFIG_MSM_WATCHDOG_V2
-+extern void msm_watchdog_v2_disable(void);
-+#endif
-+
- void arch_kexec(void)
- {
- #ifdef CONFIG_MSM_WATCHDOG
- 	/* Prevent watchdog from resetting SoC */
- 	writel(0, WDT0_EN);
- 	pr_crit("KEXEC: MSM Watchdog Exit - Deactivated\n");
-+#endif
-+#ifdef CONFIG_MSM_WATCHDOG_V2
-+	/* The V2 watchdog keeps running across the jump and would reset
-+	 * the SoC while the new kernel is still booting/wiping. */
-+	msm_watchdog_v2_disable();
- #endif
- 	return;
- }
-diff --git a/arch/arm/mach-msm/msm_watchdog_v2.c b/arch/arm/mach-msm/msm_watchdog_v2.c
-index f73dab3ec42..955d5f05bf3 100644
---- a/arch/arm/mach-msm/msm_watchdog_v2.c
-+++ b/arch/arm/mach-msm/msm_watchdog_v2.c
-@@ -75,6 +75,7 @@ struct msm_watchdog_data {
-  * By default watchdog is turned on
-  */
- static int enable = 1;
-+static struct msm_watchdog_data *wdog_global;
- module_param(enable, int, 0);
- 
- /*
-@@ -563,6 +564,7 @@ static int __devinit msm_watchdog_probe(struct platform_device *pdev)
- 		goto err;
- 	wdog_dd->dev = &pdev->dev;
- 	platform_set_drvdata(pdev, wdog_dd);
-+	wdog_global = wdog_dd;
- 	cpumask_clear(&wdog_dd->alive_mask);
- 	INIT_WORK(&wdog_dd->init_dogwork_struct, init_watchdog_work);
- 	INIT_DELAYED_WORK(&wdog_dd->dogwork_struct, pet_watchdog_work);
-@@ -590,6 +592,19 @@ static struct platform_driver msm_watchdog_driver = {
- 	},
- };
- 
-+/* Called from arch_kexec() just before jumping to the new kernel.
-+ * The watchdog keeps running across the jump and would reset the SoC
-+ * while the new kernel is still booting. */
-+void msm_watchdog_v2_disable(void)
-+{
-+	if (wdog_global) {
-+		__raw_writel(0, wdog_global->base + WDT0_EN);
-+		mb();
-+		pr_crit("MSM Watchdog V2 deactivated for kexec\n");
-+	}
-+}
-+EXPORT_SYMBOL(msm_watchdog_v2_disable);
-+
- static int __devinit init_watchdog(void)
- {
- 	return platform_driver_register(&msm_watchdog_driver);
 diff --git a/arch/arm/mach-msm/restart.c b/arch/arm/mach-msm/restart.c
 index d208b4c97e2..d9eca23e3dc 100644
 --- a/arch/arm/mach-msm/restart.c
@@ -830,14 +122,14 @@ index d208b4c97e2..d9eca23e3dc 100644
  	}
 diff --git a/arch/arm/mach-msm/wipe.c b/arch/arm/mach-msm/wipe.c
 new file mode 100644
-index 00000000000..ec2eb80b693
+index 00000000000..8c3526a3e56
 --- /dev/null
 +++ b/arch/arm/mach-msm/wipe.c
 @@ -0,0 +1,483 @@
 +/*
 + * RAM wipe for the MSM8974 hammerhead.
 + *
-+ * The kernel is kexec'd with "wipe=" on the command line.  This runs at
++ * The kernel is booted with "wipe=" on the command line.  This runs at
 + * the top of mem_init(), after the bootmem bitmap and mem_map exist but
 + * before free_all_bootmem() hands the free pages to the page allocator.
 + * The bootmem bitmap is therefore the authoritative record of which
@@ -1687,7 +979,7 @@ index 56b0da1290d..9008362fce0 100644
  		get_comp_mask(irq_status0, irq_status1);
  	stats_irq_mask = vfe_dev->hw_info->vfe_ops.stats_ops.
 diff --git a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util.c b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util.c
-index deea9d35a77..8c85c167bdc 100644
+index deea9d35a77..6b4c39cf632 100644
 --- a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util.c
 +++ b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util.c
 @@ -462,10 +462,25 @@ static int msm_isp_send_hw_cmd(struct vfe_device *vfe_dev,
@@ -1753,11 +1045,40 @@ index deea9d35a77..8c85c167bdc 100644
  	if (copy_to_user(proc_cmd->cfg_data,
  			cfg_data, proc_cmd->cmd_len)) {
  		rc = -EFAULT;
+@@ -1045,10 +1086,14 @@ int msm_isp_close_node(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
+ 	mutex_lock(&vfe_dev->realtime_mutex);
+ 	mutex_lock(&vfe_dev->core_mutex);
+ 	if (vfe_dev->vfe_open_cnt == 0) {
+-		pr_err("%s: Invalid close\n", __func__);
++		/* A full camera quiesce releases the stream before the
++		 * process exits; the VFE node is then closed again by V4L2.
++		 * An already-closed VFE is a successful no-op, not a
++		 * failure, and must not be reported as an error. */
++		ISP_DBG("%s: already closed\n", __func__);
+ 		mutex_unlock(&vfe_dev->core_mutex);
+ 		mutex_unlock(&vfe_dev->realtime_mutex);
+-		return -ENODEV;
++		return 0;
+ 	}
+ 
+ 	rc = vfe_dev->hw_info->vfe_ops.axi_ops.halt(vfe_dev);
 diff --git a/drivers/media/platform/msm/camera_v2/msm_vb2/msm_vb2.c b/drivers/media/platform/msm/camera_v2/msm_vb2/msm_vb2.c
-index 8fa8f8d4808..14fe5f9b764 100644
+index 8fa8f8d4808..951ef5a3812 100644
 --- a/drivers/media/platform/msm/camera_v2/msm_vb2/msm_vb2.c
 +++ b/drivers/media/platform/msm/camera_v2/msm_vb2/msm_vb2.c
-@@ -180,6 +180,66 @@ static struct vb2_queue *msm_vb2_get_queue(int session_id,
+@@ -123,7 +123,10 @@ static void msm_vb2_buf_cleanup(struct vb2_buffer *vb)
+ 
+ 	stream = msm_get_stream_from_vb2q(vb->vb2_queue);
+ 	if (!stream) {
+-		pr_err("%s:%d] NULL stream", __func__, __LINE__);
++		/* RELEASE_STREAM destroys the stream while vb2 buffers are
++		 * still queued during teardown; cleaning those up later is
++		 * expected. */
++		pr_debug("%s:%d] NULL stream", __func__, __LINE__);
+ 		return;
+ 	}
+ 
+@@ -180,6 +183,66 @@ static struct vb2_queue *msm_vb2_get_queue(int session_id,
  	return msm_get_stream_vb2q(session_id, stream_id);
  }
  
@@ -1824,7 +1145,7 @@ index 8fa8f8d4808..14fe5f9b764 100644
  static struct vb2_buffer *msm_vb2_get_buf(int session_id,
  	unsigned int stream_id)
  {
-@@ -208,8 +268,10 @@ static struct vb2_buffer *msm_vb2_get_buf(int session_id,
+@@ -208,8 +271,10 @@ static struct vb2_buffer *msm_vb2_get_buf(int session_id,
  			continue;
  
  		msm_vb2->in_freeq = 1;
@@ -1835,7 +1156,7 @@ index 8fa8f8d4808..14fe5f9b764 100644
  	msm_vb2 = NULL;
  	vb2_buf = NULL;
  end:
-@@ -234,6 +296,7 @@ static int msm_vb2_put_buf(struct vb2_buffer *vb, int session_id,
+@@ -234,6 +299,7 @@ static int msm_vb2_put_buf(struct vb2_buffer *vb, int session_id,
  			container_of(vb, struct msm_vb2_buffer, vb2_buf);
  		if (msm_vb2->in_freeq) {
  			msm_vb2->in_freeq = 0;
@@ -1843,7 +1164,7 @@ index 8fa8f8d4808..14fe5f9b764 100644
  			rc = 0;
  		} else
  			rc = -EINVAL;
-@@ -264,6 +327,7 @@ static int msm_vb2_buf_done(struct vb2_buffer *vb, int session_id,
+@@ -264,6 +330,7 @@ static int msm_vb2_buf_done(struct vb2_buffer *vb, int session_id,
  		if (msm_vb2->in_freeq) {
  			vb2_buffer_done(vb, VB2_BUF_STATE_DONE);
  			msm_vb2->in_freeq = 0;
@@ -1852,7 +1173,7 @@ index 8fa8f8d4808..14fe5f9b764 100644
  		} else
  			rc = -EINVAL;
 diff --git a/drivers/media/platform/msm/camera_v2/pproc/cpp/msm_cpp.c b/drivers/media/platform/msm/camera_v2/pproc/cpp/msm_cpp.c
-index a0ddc42459e..df7d4326214 100644
+index a0ddc42459e..0048ac261ba 100644
 --- a/drivers/media/platform/msm/camera_v2/pproc/cpp/msm_cpp.c
 +++ b/drivers/media/platform/msm/camera_v2/pproc/cpp/msm_cpp.c
 @@ -16,9 +16,14 @@
@@ -2032,7 +1353,7 @@ index a0ddc42459e..df7d4326214 100644
  		do_gettimeofday(&(processed_frame->out_time));
  		kfree(frame_qcmd);
  		event_qcmd = kzalloc(sizeof(struct msm_queue_cmd), GFP_ATOMIC);
-@@ -1055,11 +1162,14 @@ static int msm_cpp_dump_frame_cmd(uint32_t *cmd, int32_t len)
+@@ -1055,14 +1162,27 @@ static int msm_cpp_dump_frame_cmd(uint32_t *cmd, int32_t len)
  
  void msm_cpp_do_timeout_work(struct work_struct *work)
  {
@@ -2049,7 +1370,20 @@ index a0ddc42459e..df7d4326214 100644
  
  	pr_err("cpp_timer_callback called idx:%d. (jiffies=%lu)\n",
  		del_timer_idx, jiffies);
-@@ -1078,64 +1188,30 @@ void msm_cpp_do_timeout_work(struct work_struct *work)
++	/* A stream pause can leave a CPP timer armed after its frame was
++	 * consumed.  Without this guard the NULL processed_frame below
++	 * panics the kernel. */
++	if (!this_frame) {
++		pr_err("[REI] cpp timeout with no frame idx=%d\n", del_timer_idx);
++		cpp_timers[del_timer_idx].used = 0;
++		cpp_timers[del_timer_idx].data.processed_frame = NULL;
++		del_timer_idx = 1 - del_timer_idx;
++		return;
++	}
+ 	pr_err("fatal: cpp_timer expired for identity=0x%x, frame_id=%03d",
+ 		this_frame->identity, this_frame->frame_id);
+ 	cpp_timers[del_timer_idx].used = 0;
+@@ -1078,64 +1198,30 @@ void msm_cpp_do_timeout_work(struct work_struct *work)
  		del_timer_idx = 1 - del_timer_idx;
  	}
  
@@ -2138,7 +1472,7 @@ index a0ddc42459e..df7d4326214 100644
  }
  
  void cpp_timer_callback(unsigned long data)
-@@ -1199,6 +1275,64 @@ static int msm_cpp_flush_frames(struct cpp_device *cpp_dev)
+@@ -1199,6 +1285,65 @@ static int msm_cpp_flush_frames(struct cpp_device *cpp_dev)
  {
  	return 0;
  }
@@ -2151,9 +1485,10 @@ index a0ddc42459e..df7d4326214 100644
 + *
 + * Files land in /data/local/tmp, which adb shell can read, so no root is
 + * needed to collect them.  The number written is capped by
-+ * cpp_dump_frames (module parameter, default 64; 0 disables).
++ * cpp_dump_frames (module parameter, default 0; the RE dumps are
++ * opt-in now and must stay off in a delivered kernel).
 + */
-+static int cpp_dump_frames = 64;
++static int cpp_dump_frames = 0;
 +module_param(cpp_dump_frames, int, 0644);
 +MODULE_PARM_DESC(cpp_dump_frames, "number of CPP frame configs to dump");
 +
@@ -2203,7 +1538,7 @@ index a0ddc42459e..df7d4326214 100644
  
  static int msm_cpp_cfg(struct cpp_device *cpp_dev,
  	struct msm_camera_v4l2_ioctl_t *ioctl_ptr)
-@@ -1260,6 +1394,15 @@ static int msm_cpp_cfg(struct cpp_device *cpp_dev,
+@@ -1260,6 +1405,15 @@ static int msm_cpp_cfg(struct cpp_device *cpp_dev,
  		goto ERROR2;
  	}
  
@@ -2219,7 +1554,7 @@ index a0ddc42459e..df7d4326214 100644
  	new_frame->cpp_cmd_msg = cpp_frame_msg;
  	if (cpp_frame_msg == NULL ||
  		(new_frame->msg_len < MSM_CPP_MIN_FRAME_LENGTH)) {
-@@ -1277,6 +1420,35 @@ static int msm_cpp_cfg(struct cpp_device *cpp_dev,
+@@ -1277,6 +1431,35 @@ static int msm_cpp_cfg(struct cpp_device *cpp_dev,
  			new_frame->num_strips);
  		return -EINVAL;
  	}
@@ -2255,7 +1590,7 @@ index a0ddc42459e..df7d4326214 100644
  	in_phyaddr = msm_cpp_fetch_buffer_info(cpp_dev,
  		&new_frame->input_buffer_info,
  		((new_frame->identity >> 16) & 0xFFFF),
-@@ -1294,7 +1466,9 @@ static int msm_cpp_cfg(struct cpp_device *cpp_dev,
+@@ -1294,7 +1477,9 @@ static int msm_cpp_cfg(struct cpp_device *cpp_dev,
  		&buff_mgr_info);
  	if (rc < 0) {
  		rc = -EAGAIN;
@@ -2266,7 +1601,7 @@ index a0ddc42459e..df7d4326214 100644
  		goto ERROR2;
  	}
  	new_frame->output_buffer_info[0].index = buff_mgr_info.index;
-@@ -1610,6 +1784,13 @@ long msm_cpp_subdev_ioctl(struct v4l2_subdev *sd,
+@@ -1610,6 +1795,13 @@ long msm_cpp_subdev_ioctl(struct v4l2_subdev *sd,
  		struct msm_queue_cmd *event_qcmd;
  		struct msm_cpp_frame_info_t *process_frame;
  		event_qcmd = msm_dequeue(queue, list_eventdata);
@@ -2281,7 +1616,7 @@ index a0ddc42459e..df7d4326214 100644
  		CPP_DBG("fid %d\n", process_frame->frame_id);
  		if (copy_to_user((void __user *)ioctl_ptr->ioctl_ptr,
 diff --git a/drivers/media/platform/msm/camera_v2/sensor/actuator/msm_actuator.c b/drivers/media/platform/msm/camera_v2/sensor/actuator/msm_actuator.c
-index 1e34f088dd3..8c9ef995d54 100755
+index 1e34f088dd3..6295581d282 100755
 --- a/drivers/media/platform/msm/camera_v2/sensor/actuator/msm_actuator.c
 +++ b/drivers/media/platform/msm/camera_v2/sensor/actuator/msm_actuator.c
 @@ -13,6 +13,9 @@
@@ -2321,178 +1656,34 @@ index 1e34f088dd3..8c9ef995d54 100755
  	a_ctrl->region_size = set_info->af_tuning_params.region_size;
  	a_ctrl->pwd_step = set_info->af_tuning_params.pwd_step;
  	a_ctrl->total_steps = set_info->af_tuning_params.total_steps;
-@@ -573,6 +587,118 @@ static int32_t msm_actuator_init(struct msm_actuator_ctrl_t *a_ctrl,
- 	return rc;
- }
- 
-+/* Capture the vendor HAL's actuator configuration.
-+ *
-+ * The VCM step table is not in the kernel: the HAL sends it with
-+ * CFG_SET_ACTUATOR_INFO.  Dump the whole set_info (scalars plus the
-+ * register/tuning/region arrays) so userspace can reproduce autofocus.
-+ */
-+/* Append one line to /data/local/tmp/actuator_seq.log so the vendor
-+ * HAL's call order can be replayed exactly. */
-+static void act_log(const char *fmt, ...)
-+{
-+	struct file *f;
-+	loff_t pos = 0;
-+	const struct cred *old;
-+	mm_segment_t old_fs;
-+	char buf[160];
-+	va_list ap;
-+	int n;
-+
-+	va_start(ap, fmt);
-+	n = vsnprintf(buf, sizeof(buf), fmt, ap);
-+	va_end(ap);
-+	if (n <= 0)
-+		return;
-+	if (n > (int)sizeof(buf) - 1)
-+		n = sizeof(buf) - 1;
-+
-+	old = override_creds(&init_cred);
-+	f = filp_open("/data/local/tmp/actuator_seq.log",
-+		      O_WRONLY | O_CREAT | O_APPEND, 0666);
-+	if (IS_ERR(f)) {
-+		revert_creds(old);
-+		return;
-+	}
-+	old_fs = get_fs();
-+	set_fs(KERNEL_DS);
-+	vfs_write(f, buf, n, &pos);
-+	set_fs(old_fs);
-+	filp_close(f, NULL);
-+	revert_creds(old);
-+}
-+
-+static void actuator_dump_set_info(const struct msm_actuator_set_info_t *si)
-+{
-+	static int done;
-+	struct file *f;
-+	loff_t pos = 0;
-+	const struct cred *old;
-+	mm_segment_t old_fs;
-+	struct {
-+		uint32_t magic;
-+		uint32_t reg_tbl_size;
-+		uint32_t init_size;
-+		uint32_t region_size;
-+		uint32_t data_size;
-+		uint32_t total_steps;
-+		uint32_t initial_code;
-+		uint32_t pwd_step;
-+		uint32_t i2c_addr;
-+		uint32_t addr_type;
-+		uint32_t data_type;
-+		uint32_t act_type;
-+	} hdr;
-+	const char *path = "/data/local/tmp/actuator_info.bin";
-+
-+	if (done || !si)
-+		return;
-+
-+	memset(&hdr, 0, sizeof(hdr));
-+	hdr.magic = 0x41435431;	/* "ACT1" */
-+	hdr.reg_tbl_size = si->actuator_params.reg_tbl_size;
-+	hdr.init_size = si->actuator_params.init_setting_size;
-+	hdr.region_size = si->af_tuning_params.region_size;
-+	hdr.data_size = si->actuator_params.data_size;
-+	hdr.total_steps = si->af_tuning_params.total_steps;
-+	hdr.initial_code = (uint32_t)si->af_tuning_params.initial_code;
-+	hdr.pwd_step = si->af_tuning_params.pwd_step;
-+	hdr.i2c_addr = si->actuator_params.i2c_addr;
-+	hdr.addr_type = si->actuator_params.i2c_addr_type;
-+	hdr.data_type = si->actuator_params.i2c_data_type;
-+	hdr.act_type = si->actuator_params.act_type;
-+
-+	old = override_creds(&init_cred);
-+	f = filp_open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-+	if (IS_ERR(f)) {
-+		pr_err("actuator: dump open: %ld\n", PTR_ERR(f));
-+		revert_creds(old);
-+		return;
-+	}
-+	old_fs = get_fs();
-+	set_fs(KERNEL_DS);
-+	vfs_write(f, (const char *)&hdr, sizeof(hdr), &pos);
-+	if (si->actuator_params.reg_tbl_size && si->actuator_params.reg_tbl_params)
-+		vfs_write(f, (const char *)si->actuator_params.reg_tbl_params,
-+			  sizeof(*si->actuator_params.reg_tbl_params) *
-+			  si->actuator_params.reg_tbl_size, &pos);
-+	if (si->actuator_params.init_setting_size && si->actuator_params.init_settings)
-+		vfs_write(f, (const char *)si->actuator_params.init_settings,
-+			  sizeof(*si->actuator_params.init_settings) *
-+			  si->actuator_params.init_setting_size, &pos);
-+	if (si->af_tuning_params.region_size && si->af_tuning_params.region_params)
-+		vfs_write(f, (const char *)si->af_tuning_params.region_params,
-+			  sizeof(*si->af_tuning_params.region_params) *
-+			  si->af_tuning_params.region_size, &pos);
-+	set_fs(old_fs);
-+	filp_close(f, NULL);
-+	revert_creds(old);
-+	pr_info("actuator: dumped %s regs=%u init=%u regions=%u steps=%u code=%d\n",
-+		path, hdr.reg_tbl_size, hdr.init_size, hdr.region_size,
-+		hdr.total_steps, si->af_tuning_params.initial_code);
-+	done = 1;
-+}
-+
- static int32_t msm_actuator_config(struct msm_actuator_ctrl_t *a_ctrl,
- 	void __user *argp)
- {
-@@ -582,6 +708,7 @@ static int32_t msm_actuator_config(struct msm_actuator_ctrl_t *a_ctrl,
- 	mutex_lock(a_ctrl->actuator_mutex);
- 	CDBG("Enter\n");
- 	CDBG("%s type %d\n", __func__, cdata->cfgtype);
-+	act_log("cfg type=%d\n", cdata->cfgtype);
- 	switch (cdata->cfgtype) {
- 	case CFG_GET_ACTUATOR_INFO:
- 		cdata->is_af_supported = 1;
-@@ -589,12 +716,17 @@ static int32_t msm_actuator_config(struct msm_actuator_ctrl_t *a_ctrl,
- 		break;
- 
- 	case CFG_SET_ACTUATOR_INFO:
-+		actuator_dump_set_info(&cdata->cfg.set_info);
- 		rc = msm_actuator_init(a_ctrl, &cdata->cfg.set_info);
- 		if (rc < 0)
- 			pr_err("init table failed %d\n", rc);
- 		break;
- 
- 	case CFG_SET_DEFAULT_FOCUS:
-+		act_log("default_focus dir=%d sign=%d dest=%d steps=%d inf=%d\n",
-+			cdata->cfg.move.dir, cdata->cfg.move.sign_dir,
-+			cdata->cfg.move.dest_step_pos, cdata->cfg.move.num_steps,
-+			cdata->cfg.move.num_steps_inf_pos);
- 		rc = a_ctrl->func_tbl->actuator_set_default_focus(a_ctrl,
- 			&cdata->cfg.move);
- 		if (rc < 0)
-@@ -602,6 +734,10 @@ static int32_t msm_actuator_config(struct msm_actuator_ctrl_t *a_ctrl,
- 		break;
- 
- 	case CFG_MOVE_FOCUS:
-+		act_log("move dir=%d sign=%d dest=%d steps=%d inf=%d\n",
-+			cdata->cfg.move.dir, cdata->cfg.move.sign_dir,
-+			cdata->cfg.move.dest_step_pos, cdata->cfg.move.num_steps,
-+			cdata->cfg.move.num_steps_inf_pos);
- 		rc = a_ctrl->func_tbl->actuator_move_focus(a_ctrl,
- 			&cdata->cfg.move);
- 		if (rc < 0)
-@@ -665,6 +801,7 @@ static int msm_actuator_open(struct v4l2_subdev *sd,
- 		pr_err("failed\n");
- 		return -EINVAL;
- 	}
-+	act_log("open\n");
- 	if (a_ctrl->act_device_type == MSM_CAMERA_PLATFORM_DEVICE) {
- 		rc = a_ctrl->i2c_client.i2c_func_tbl->i2c_util(
- 			&a_ctrl->i2c_client, MSM_CCI_INIT);
-@@ -684,6 +821,7 @@ static int msm_actuator_close(struct v4l2_subdev *sd,
- 		pr_err("failed\n");
- 		return -EINVAL;
- 	}
-+	act_log("close\n");
- 	if (a_ctrl->act_device_type == MSM_CAMERA_PLATFORM_DEVICE) {
+@@ -688,7 +702,7 @@ static int msm_actuator_close(struct v4l2_subdev *sd,
  		rc = a_ctrl->i2c_client.i2c_func_tbl->i2c_util(
  			&a_ctrl->i2c_client, MSM_CCI_RELEASE);
+ 		if (rc < 0)
+-			pr_err_ratelimited("cci_init failed\n");
++			CDBG("cci already released on close\n");
+ 	}
+ 	kfree(a_ctrl->i2c_reg_tbl);
+ 	a_ctrl->i2c_reg_tbl = NULL;
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/cci/msm_cci.c b/drivers/media/platform/msm/camera_v2/sensor/cci/msm_cci.c
+index 71bdbe1aec6..39678956935 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/cci/msm_cci.c
++++ b/drivers/media/platform/msm/camera_v2/sensor/cci/msm_cci.c
+@@ -756,9 +756,12 @@ static int32_t msm_cci_release(struct v4l2_subdev *sd)
+ 	cci_dev = v4l2_get_subdevdata(sd);
+ 
+ 	if (!cci_dev->ref_count || cci_dev->cci_state != CCI_STATE_ENABLED) {
+-		pr_err_ratelimited("%s invalid ref count %d / cci state %d\n",
++		/* Sensor/actuator subdevs can be closed after CCI was already
++		 * released by the camera quiesce path.  Treat a repeated
++		 * release as a no-op instead of reporting it as an error. */
++		CDBG("%s already released (ref %d state %d)\n",
+ 			__func__, cci_dev->ref_count, cci_dev->cci_state);
+-		return -EINVAL;
++		return 0;
+ 	}
+ 
+ 	if (--cci_dev->ref_count) {
 diff --git a/drivers/usb/gadget/android.c b/drivers/usb/gadget/android.c
 index 2d56b7c000f..af2904ec4bb 100644
 --- a/drivers/usb/gadget/android.c
