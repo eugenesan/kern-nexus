@@ -44,4 +44,4 @@ bash scripts/build-cur-tests.sh      # cUR alone (built from a copy in /tmp)
 ```
 
 Device loop, camera/NFC control sockets, and known UI-verification
-pitfalls are in `docs/status.md` (§0, §4) and `docs/build-and-deploy.md`.
+pitfalls are in `docs/status.md` (§0, §4) and `docs/build.md`.

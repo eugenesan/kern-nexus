@@ -2,7 +2,7 @@
 # Build the bare-init boot image: kern (with in-process camd) as /init
 # in a minimal initramfs on an experiment kernel.  No TWRP, no
 # userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself
-# (see ports/nexus5/platform/bare_init.c and docs/bare-init.md).
+# (see ports/nexus5/platform/bare_init.c and docs/design.md).
 #
 #   bash scripts/build-image-bare.sh [--dev|--release] [--autostart]
 #                                    [--no-busybox] [--no-publish]

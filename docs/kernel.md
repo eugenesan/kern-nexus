@@ -49,6 +49,10 @@ and `hammerhead-keep.list`:
 * `CONFIG_DEVTMPFS=n` — TWRP's ueventd creates `/dev`, including the
   runtime camera nodes.  Do not toggle the tracked profile for a
   diagnostic build; use `KEEPLISTS=` (see `tools/kernel/README.md`).
+  Bare builds are the exception that proves the rule: they pass a
+  temporary filtered copy of the keep-list (DEVTMPFS line removed)
+  plus `hammerhead-exp-bare.list` forcing it on, so PID1 can mount
+  devtmpfs itself; the tracked profiles stay `=n`.
 
 Use `zImage-dtb`.  `zImage` has no appended DTB and the bootloader refuses
 it.

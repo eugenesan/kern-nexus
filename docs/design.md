@@ -13,11 +13,11 @@ session-start rules and the next tasks.  Detailed material is split into:
 | document | contents |
 |---|---|
 | [status.md](status.md) | current state, session start, known gaps, decisions, next tasks, branch map |
-| [build-and-deploy.md](build-and-deploy.md) | toolchain, kernel, kern build, ramdisk/image, TWRP modes, flash/deploy |
+| [build.md](build.md) | toolchain, kernel, kern build, ramdisk/image, TWRP modes, flash/deploy |
 | [hardware.md](hardware.md) | measured device nodes, display/input/power, camera, NFC wiring |
 | [bitcoin.md](bitcoin.md) | unified opt-in sighash (corrected), SeedKeeper, Krux parity, upstream adoption |
-| [kernel-and-wipe.md](kernel-and-wipe.md) | kernel branch, build config, power-off wipe, `k_run`/`k_next` |
-| [kernel-camera.md](kernel-camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
+| [kernel.md](kernel.md) | kernel branch, build config, power-off wipe, `k_run`/`k_next` |
+| [camera.md](camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
 | [archive/](archive/) | dated records: bring-up plan, safe points, Stage 1 experiment, 2026-12-06 review, portability assessment, old session prompt |
 
 ---
@@ -112,7 +112,7 @@ needs adbd **off**; use Advanced → ADB Sideload from a fresh boot, not
 The image is **gzip**; the stock bootloader only unpacks gzip for a
 partitioned image, and XZ is not used at all.
 The kernel is `zImage-dtb`; a plain `zImage` has no DTB and will not boot.
-Full procedure: [build-and-deploy.md](build-and-deploy.md).
+Full procedure: [build.md](build.md).
 
 ## 4. Port architecture
 
@@ -148,7 +148,7 @@ The port layer must provide the interfaces in `main/CMakeLists.txt`:
 `bsp_display_*`, `bsp_pmic_*`, `bsp_i2c_*`, `app_video_*`, `esp_*`,
 FreeRTOS, NVS, SPIFFS-like storage, `sd_card` (or a stubbed, hidden
 implementation).  See [hardware.md](hardware.md) for the exact nodes and
-[build-and-deploy.md](build-and-deploy.md) for the CMake/toolchain setup.
+[build.md](build.md) for the CMake/toolchain setup.
 
 ## 5. Hardware map (measured; details in hardware.md)
 
@@ -210,7 +210,7 @@ losing fault isolation, fragile pipeline restart, blocking ioctls on the
 wrong thread, and losing the standalone logs.  Gains: one binary, no
 socket permissions, no per-frame copy.  Details:
 [status.md](status.md#5-camd-inside-the-kern-binary-stage-1-done-stage-2-optional)
-and [build-and-deploy.md](build-and-deploy.md#3-kern-the-c-binary).
+and [build.md](build.md#3-kern-the-c-binary).
 
 **Front camera (MT9M114B) — lab path only.**  camd can be launched with
 `front` argv: the kernel's `mt9m114b` driver programs the sensor itself,
@@ -295,7 +295,7 @@ fix (volume-key `master-en` plus panic restart; `msm-pm8941.dtsi` stays
 upstream).  The kernel is **GZIP** — no XZ, no KernelSU, no kexec.  Build
 it with `lineageos_hammerhead_defconfig` and the air-gap profile; use
 `zImage-dtb`.  The kernel camera changes are documented in
-[kernel-camera.md](kernel-camera.md).
+[camera.md](camera.md).
 
 The wipe is **kernel and RAM only**:
 
@@ -316,14 +316,43 @@ For kern-nexus this has two layers:
 
 If `k_run`/`k_next` are meant as two separate binaries or boot slots rather
 than these two phases, say so and this section will be renamed.  Full
-design, limits and recovery caveats: [kernel-and-wipe.md](kernel-and-wipe.md).
+design, limits and recovery caveats: [kernel.md](kernel.md).
 
 **Bootloop caveat:** after a wipe the charger or a normal power-on boots the
 **boot partition**.  If Android there is broken (`/system/bin/init`
 missing), the phone bootloops in Android, not in this firmware.  Enter the
 bootloader (Volume Down + Power), select Recovery, or repair Android.
 
-## 10. Where the live state is
+## 10. Bare variant (no TWRP)
+
+The same tree also builds a bare image: experiment kernel + minimal
+initramfs whose `/init` is kern itself (in-process camd), no TWRP and
+no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs itself
+(`mount(2)` syscalls; the kernel is built with `CONFIG_DEVTMPFS=y`
+for this variant via a filtered keep-list copy — the shipped kernel
+keeps it off), bridges `/dev/graphics/fb0`, auto-reaps children, and
+forks the firmware servant plus (dev builds) a serial shell before
+any threads start.  Build/boot commands: [build.md](build.md);
+current state: [status.md](status.md).
+
+* **Firmware**: the CPP blob is embedded at `/lib/firmware` in the
+  initramfs and served by kern's firmware servant over sysfs
+  (netlink `FIRMWARE=` mapping — without it, `request_firmware` waits
+  out the 60 s uevent timeout and camd's stream-on ACK deadline
+  lapses; see [camera.md](camera.md)).
+* **Start gate**: hold Vol+ during the 8 s window after PID1 setup to
+  start kern; otherwise plain restart to the boot partition (Android
+  when the image is installed in recovery).  `kern_bare.autostart=1`
+  skips it (dev cycles).
+* **Persistence**: `/data` is the cache partition by default
+  (`kern_bare.persist=cache|userdata|ramfs`; never auto-formats,
+  falls back to ramfs).
+* **Shell**: dev builds carry the native serial CLI plus a busybox
+  sub-shell (`sh` command); release builds
+  (`KERN_BARE_SHELL=OFF`) have no shell at all and accept no serial
+  input.
+
+## 11. Where the live state is
 
 This document is the design.  What is done, what is still open, the
 session-start rules and the ordered next tasks live in

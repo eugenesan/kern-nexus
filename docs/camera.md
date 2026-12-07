@@ -119,6 +119,16 @@ are now quiet no-ops instead of errors:
 | per-50-frame `pr_info` in ISP done / CPP notify | kept: cheap, rate-limited by construction |
 | `[REI] cpp timeout` log tag | kept name; the guard it labels is production code now, the tag is a leftover worth renaming |
 
+**Firmware serving in bare boots.**  With no ueventd, the kernel's
+`request_firmware` for the CPP blob waits out its full 60 s uevent
+timeout before the fallback direct read — past camd's stream-on ACK
+deadline, so the camera child died before publishing a frame.  Kern
+as PID 1 therefore serves firmware itself: a small servant process
+listens for kernel uevents (`FIRMWARE=` env maps the request to its
+sysfs entry — 3.4 names entries by device, not file) and streams
+blobs from the initramfs `/lib/firmware`, aborting unserved requests
+after 2 s so the kernel's direct-read fallback can proceed at once.
+
 ## 7. Files
 
 | file | change |

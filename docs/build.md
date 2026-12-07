@@ -269,6 +269,24 @@ details: `artifacts/README.md`.  (Note: `kern-nexus-recovery-dev.img` is the
 standard-mode dev image above, not the separate `boot-kern-recovery-devmode.img`
 devmode image.)
 
+**Bare images** (`scripts/build-image-bare.sh`, no TWRP — see
+`design.md` §10):
+
+```sh
+bash scripts/build-image-bare.sh --dev        # shell+busybox, no-wipe kernel (default)
+bash scripts/build-image-bare.sh --release    # no shell, no busybox, wipe kernel
+# -> artifacts/kern-nexus-bare-{dev,release}.img (published, rotating)
+```
+
+Dev is for `fastboot boot` testing; release is the one to flash to
+`recovery`.  Knobs: `--autostart` (skip Vol+ gate, dev only),
+`--no-busybox`, `--no-publish`; env `KERN_BARE_PERSIST=cache|userdata|ramfs`,
+`KERN_BARE_GATE_MS=<n>`, `KERN_CAM_VERBOSE=1` (camd printf trace to
+serial), `SKIP_KERNEL=1` / `SKIP_KERN=1`.  Busybox is built static from
+source by `scripts/build-busybox.sh` (seeded android_defconfig,
+batch resolved; no ccache wrapper — a PATH wrapper named as the cross
+compiler sends ccache into recursive self-invocation).
+
 The template is
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The header (load
 addresses, page size, cmdline) is copied from it; do not invent those

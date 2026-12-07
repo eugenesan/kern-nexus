@@ -7,12 +7,11 @@ new-session entry point (session rules, layout, device loop, next tasks).
 |---|---|
 | [status.md](status.md) | **read first**: what works today, session start/hard rules, known gaps, decisions, verification recipes, next tasks, branch map/rollback |
 | [design.md](design.md) | target, architecture, boot/delivery model, port layout, camera/NFC/sighash/kernel design |
-| [build-and-deploy.md](build-and-deploy.md) | toolchain, kernel/Kern builds, LVGL/mbedTLS, ramdisk/image, TWRP modes, flash/deploy, in-process camd build + log dumps |
+| [build.md](build.md) | toolchain, kernel/Kern builds, LVGL/mbedTLS, ramdisk/image, TWRP modes, flash/deploy, in-process camd build + log dumps |
 | [hardware.md](hardware.md) | measured nodes and wiring: display/input/power, camera (incl. the unsafe front-camera path, §5.5), NFC, UART, air gap |
 | [bitcoin.md](bitcoin.md) | unified opt-in sighash (tagged SHA256; XBT BLAKE2b block/PoW), libwally port, SeedKeeper, parity, upstream adoption (§5) |
-| [kernel-and-wipe.md](kernel-and-wipe.md) | kernel branch/config, power-off RAM wipe |
-| [kernel-camera.md](kernel-camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
-| [bare-init.md](bare-init.md) | experimental: kern as PID 1 on a bare kernel (no TWRP/userspace), serial shell |
+| [kernel.md](kernel.md) | kernel branch/config, power-off RAM wipe |
+| [camera.md](camera.md) | camera_V2/CPP buffer ownership, y-only path, teardown, diagnostics |
 | [archive/bringup-plan.md](archive/bringup-plan.md) | archived bring-up phases, exit criteria and test matrix |
 | [archive/SAFE-POINTS.md](archive/SAFE-POINTS.md) | historical safe points and the 2026-12-04 rebase map (live map: status.md §8) |
 | [archive/STAGE1-CAMERA-IN-PROCESS.md](archive/STAGE1-CAMERA-IN-PROCESS.md) | Stage 1 in-process camd experiment record (live summary: status.md §5) |

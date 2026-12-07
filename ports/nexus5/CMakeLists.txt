@@ -14,7 +14,7 @@ option(KERN_CAMERA_IN_PROCESS
 # Bare-metal experiment: kern runs as PID 1 on a bare kernel (initramfs
 # /init, no TWRP, no userspace).  PID 1 mounts proc/sysfs/devtmpfs itself
 # and forks a native serial shell before app threads start.  Default OFF;
-# the shipped TWRP-context build is unchanged.  See docs/bare-init.md.
+# the shipped TWRP-context build is unchanged.  See docs/design.md (Bare variant).
 option(KERN_BARE_INIT
        "Run kern as PID 1 on a bare kernel (experimental, default OFF)" OFF)
 

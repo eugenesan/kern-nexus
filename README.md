@@ -41,7 +41,7 @@ under [docs/archive/](docs/archive/).
 ## Quick start
 
 The build dependencies and exact commands are in
-[docs/build-and-deploy.md](docs/build-and-deploy.md).
+[docs/build.md](docs/build.md).
 
 ```sh
 # one-time dependency builds: mbedTLS and zlib are vendored under kern/third_party

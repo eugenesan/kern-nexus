@@ -64,5 +64,5 @@ it.
   build can override via `KEEPLISTS=`, never by editing the tracked profile;
 * `zImage-dtb`, not `zImage`.
 
-See [../docs/kernel-and-wipe.md](../docs/kernel-and-wipe.md) for the wipe
+See [../docs/kernel.md](../docs/kernel.md) for the wipe
 design and the limits.
