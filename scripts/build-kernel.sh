@@ -5,7 +5,7 @@
 #   KERNEL_OUT=/path/to/ko bash scripts/build-kernel.sh --no-wipe
 #
 # Single entry point: the kern-nexus preamble (tree check,
-# defconfig install, wipe selection) followed by
+# wipe selection) followed by
 # the air-gap builder body (toolchain detection, defconfig+profile
 # application via components/linux/apply-defconfig.py, compile;
 # formerly components/linux/build-kernel.sh).  Builder options:
@@ -32,11 +32,10 @@ source "$ROOT/scripts/env.sh"
 TREE="${KERNEL_TREE:-$ROOT/linux}"
 OUT="${KERNEL_OUT:-$KERN_NEXUS_BUILD/ko}"
 PROFILE="${PROFILE:-$ROOT/components/linux/profiles/hammerhead.list}"
-KEEPLISTS="${KEEPLISTS:-$ROOT/components/linux/profiles/hammerhead-keep.list $ROOT/components/linux/profiles/hammerhead-camera.list}"
+KEEPLISTS="${KEEPLISTS:-$ROOT/components/linux/profiles/hammerhead-keep.list}"
 if [ "$NO_WIPE" = "0" ]; then
     KEEPLISTS="$KEEPLISTS $ROOT/components/linux/profiles/hammerhead-dev-nowipe.list"
 fi
-DEFCONFIG_NAME="${DEFCONFIG_NAME:-kern_nexus_hammerhead_defconfig}"
 JOBS="${JOBS:-$(nproc)}"
 
 if [ ! -f "$TREE/Makefile" ]; then
@@ -46,12 +45,9 @@ if [ ! -f "$TREE/Makefile" ]; then
     exit 1
 fi
 
-# The modified defconfig is kept outside the tree (KernelSU removed).
-# Install it only for the build, then remove it so the kernel submodule
-# stays clean.
-DEFCONFIG_DST="$TREE/arch/arm/configs/$DEFCONFIG_NAME"
-cp "$ROOT/components/linux/config/lineageos_hammerhead_defconfig" "$DEFCONFIG_DST"
-trap 'rm -f "$DEFCONFIG_DST"' EXIT
+# The tree's own lineageos_hammerhead_defconfig is the baseline (the
+# builder's default list prefers it); kern-nexus deltas over it live in
+# hammerhead-keep.list.  DEFCONFIG_NAME env still overrides.
 
 mkdir -p "$OUT"
 
@@ -541,7 +537,7 @@ ENABLE_ARGS=()
 # diagnostic build that needs one symbol different can point at a
 # temporary copy instead of editing a tracked profile in place; that is
 # what scripts/cam/build-vfe-kernel.sh does for CONFIG_DEVTMPFS.
-KEEPLISTS=${KEEPLISTS:-"$ROOT/components/linux/profiles/hammerhead-keep.list $ROOT/components/linux/profiles/hammerhead-camera.list"}
+KEEPLISTS=${KEEPLISTS:-"$ROOT/components/linux/profiles/hammerhead-keep.list"}
 for KEEPLIST in $KEEPLISTS; do
     [ -f "$KEEPLIST" ] || continue
     while read -r sym || [ -n "$sym" ]; do

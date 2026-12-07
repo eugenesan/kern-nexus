@@ -46,14 +46,14 @@ and `hammerhead-keep.list`:
 * `CONFIG_MEMORY_WIPE=y`;
 * `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`;
 * `CONFIG_NFC_BCM2079X=y`;
-* camera/CPP/ISP options from `hammerhead-camera.list`;
+* camera/CPP/ISP options from `hammerhead-keep.list` (camera section);
 * `CONFIG_DEVTMPFS=n` — TWRP's ueventd creates `/dev`, including the
   runtime camera nodes.  Do not toggle the tracked profile for a
   diagnostic build; use `KEEPLISTS=` (see `components/linux/README.md`).
   Bare builds are the exception that proves the rule: they pass a
-  temporary filtered copy of the keep-list (DEVTMPFS line removed)
-  plus `hammerhead-exp-bare.list` forcing it on, so PID1 can mount
-  devtmpfs itself; the tracked profiles stay `=n`.
+  generated copy of the keep-list with that line flipped to
+  `CONFIG_DEVTMPFS=y`, so PID1 can mount devtmpfs itself; the tracked
+  profile stays `=n`.
 
 Use `zImage-dtb`.  `zImage` has no appended DTB and the bootloader refuses
 it.
@@ -151,7 +151,7 @@ scrubbed before power-off.  This is a release gate; see
 
 ```sh
 bash scripts/build-kernel.sh
-# -> /tmp/kern-nexus/artifacts/build/ko/arch/arm/boot/zImage-dtb
+# -> /tmp/kern-nexus/ko/arch/arm/boot/zImage-dtb
 ```
 
 The script requires the `linux/` submodule (branch `airgap-cam-wipe`);

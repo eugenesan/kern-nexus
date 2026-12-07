@@ -70,16 +70,17 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
     # ueventd provides nodes in the shipped image), and the profile
     # stripper rejects a symbol that is both forced off and forced on.
-    # Follow the documented diagnostic pattern: pass a temporary copy of
-    # the keep-list with the DEVTMPFS line removed (the air-gap *removal*
-    # profile itself does not mention DEVTMPFS, so it stays untouched),
-    # plus hammerhead-exp-bare.list forcing it on.
+    # Follow the documented diagnostic pattern: pass a generated copy of
+    # the keep-list with the DEVTMPFS line flipped on (the air-gap
+    # *removal* profile does not mention DEVTMPFS, so it stays untouched
+    # and the tracked keep-list stays =n for shipped kernels).
     PROFDIR="$KERN_NEXUS_BUILD/bare-profile"
     mkdir -p "$PROFDIR"
-    grep -v '^CONFIG_DEVTMPFS' "$ROOT/components/linux/profiles/hammerhead-keep.list" \
-        > "$PROFDIR/keep.list" || true
+    sed 's/^CONFIG_DEVTMPFS=n/CONFIG_DEVTMPFS=y/' \
+        "$ROOT/components/linux/profiles/hammerhead-keep.list" \
+        > "$PROFDIR/keep-bare.list"
     export KERNEL_OUT="$KERNEL_OUT_BARE"
-    export KEEPLISTS="$PROFDIR/keep.list $ROOT/components/linux/profiles/hammerhead-camera.list $ROOT/components/linux/profiles/hammerhead-exp-bare.list"
+    export KEEPLISTS="$PROFDIR/keep-bare.list"
     if [ "$VARIANT" = "release" ]; then
         # Release kernels compile the clock debugfs hierarchy out
         # (CONFIG_MSM_CLOCK_DEBUG=n; dev kernels keep it for shell-side
