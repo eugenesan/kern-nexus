@@ -4,11 +4,11 @@
 #   bash scripts/build-kernel.sh [--no-wipe|--wipe] [builder options]
 #   KERNEL_OUT=/path/to/ko bash scripts/build-kernel.sh --no-wipe
 #
-# Single entry point: the kern-nexus preamble (tree check,
-# wipe selection) followed by
-# the air-gap builder body (toolchain detection, defconfig+profile
-# application via components/linux/apply-defconfig.py, compile;
-# formerly components/linux/build-kernel.sh).  Builder options:
+# Single entry point: the kern-nexus preamble (defaults: tree, output
+# dir, wipe selection, keep-lists) followed by the air-gap builder body
+# (toolchain detection, defconfig+profile application via
+# components/linux/apply-defconfig.py, compile; formerly
+# components/linux/build-kernel.sh).  Builder options:
 # --tree/--out/--jobs/--config/--check/--install-to (see --help).
 #
 # The output is a zImage-dtb (kernel + appended device tree).  A plain
@@ -59,14 +59,12 @@ set +e
 set -u
 set -- --tree "$TREE" --out "$OUT" --jobs "$JOBS" "${REST[@]}"
 
-here="$(cd "$(dirname "$0")" && pwd)"
-PROFILE="${PROFILE:-$ROOT/components/linux/profiles/hammerhead.list}"
+# Defaults for TREE/OUT/JOBS/PROFILE/KEEPLISTS are set once, in the
+# preamble above; this body only parses the (preamble-synthesized) CLI.
+here="$ROOT/scripts"
 STRIPPER="${STRIPPER:-$ROOT/components/linux/apply-defconfig.py}"
 TOOLCHAIN_PATH="${TOOLCHAIN_PATH:-$here/../standalone/vendor/toolchain/arch-16.2.0}"
-TREE=""
 PREBUILTS=""
-OUT="$here/out"
-JOBS=""
 DO_BUILD=1
 DO_CONFIG=1
 INSTALL_TO=""
@@ -515,41 +513,18 @@ ok "baseline generated"
 # symbols. Do NOT skip --check: on 3.4 CAF trees `select` from unrelated
 # symbols is the normal way a stripped radio comes back.
 info "applying $(grep -vcE '^\s*#|^\s*$' "$PROFILE") symbols from $(basename "$PROFILE")"
-# --enable reads the keep-list. A stripper can only remove, but the stripped
-# kernel is unusable without adb, so CONFIG_USB_FUNCTIONFS is forced back on
-# and verified to survive the config re-resolution.
-ENABLE_ARGS=()
-# The keep-lists state what the stripped kernel must STILL have. A stripper
-# can only remove, but the stripped kernel is unusable without adb, so
-# CONFIG_USB_FUNCTIONFS is forced back on; and the camera needs a block of
-# options that are off in every existing kernel.
-#
-# Syntax per file:
-#   CONFIG_FOO=y   force on      -> --enable CONFIG_FOO
-#   CONFIG_FOO=n   force off     -> --disable CONFIG_FOO
-#   CONFIG_FOO     force on      -> --enable CONFIG_FOO   (bare name)
-#
-# `|| [ -n "$sym" ]` matters: `while read` DROPS the final line when the file
-# does not end in a newline, and these files are hand-edited. The keep-list
-# once had no trailing newline, so its only symbol was silently skipped and
-# CONFIG_USB_FUNCTIONFS never reached the config.
-# KEEPLISTS overrides the keep-list files (a space-separated list).  A
-# diagnostic build that needs one symbol different can point at a
-# temporary copy instead of editing a tracked profile in place; that is
-# what scripts/cam/build-vfe-kernel.sh does for CONFIG_DEVTMPFS.
-KEEPLISTS=${KEEPLISTS:-"$ROOT/components/linux/profiles/hammerhead-keep.list"}
+# The keep-lists state what the stripped kernel must STILL have (the adb
+# gadget, the camera block, ...).  They are parsed by apply-defconfig.py
+# (--keep-list); here we only expand the space-separated KEEPLISTS into
+# flags.  KEEPLISTS is set in the preamble: the tracked keep-list by
+# default, plus dev-nowipe for --no-wipe; bare builds export a generated
+# copy instead (see scripts/build-image-bare.sh).
+KEEP_ARGS=()
 for KEEPLIST in $KEEPLISTS; do
     [ -f "$KEEPLIST" ] || continue
-    while read -r sym || [ -n "$sym" ]; do
-        case "$sym" in ''|'#'*) continue;; esac
-        case "$sym" in
-            *=n) ENABLE_ARGS+=(--disable "${sym%=n}") ;;
-            *=y) ENABLE_ARGS+=(--enable "${sym%=y}") ;;
-            *)   ENABLE_ARGS+=(--enable "$sym") ;;
-        esac
-    done < "$KEEPLIST"
+    KEEP_ARGS+=(--keep-list "$KEEPLIST")
 done
-python3 "$STRIPPER" "$OUT/.config" "$PROFILE" "${ENABLE_ARGS[@]}" \
+python3 "$STRIPPER" "$OUT/.config" "$PROFILE" "${KEEP_ARGS[@]}" \
     -i --check --kernel-root "$TREE" >"$OUT.profile.log" 2>&1
 rc=$?
 grep -E 'stripped|re-enabled|NOT FOUND|WARN|error' "$OUT.profile.log" | head -20
