@@ -79,12 +79,33 @@ single-binary.
 
 ## Build / boot
 
+Development image (serial shell + busybox, no-wipe kernel, verbose
+camd optional):
+
 ```sh
 KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-bare-image.sh
 # -> /tmp/kern-nexus/boot-kern-bare.img
 fastboot boot /tmp/kern-nexus/boot-kern-bare.img
 # serial (ttyUSB0, 115200 8N1): kern-nexus bare: … logs, then bare-sh>
 ```
+
+Release image (no shell at all — the `KERN_BARE_SHELL=OFF` build has
+no shell process forked and accepts no serial input; busybox is not
+embedded; wipe-enabled kernel, release-silent camd, gate active):
+
+```sh
+KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_NEXUS_BUILD=/tmp/kern-nexus \
+    bash scripts/build-bare-image.sh
+fastboot flash recovery /tmp/kern-nexus/boot-kern-bare.img   # when installing
+```
+
+Knobs: `KERN_BARE_AUTOSTART=1` (skip gate), `KERN_BARE_GATE_MS=<n>`,
+`KERN_BARE_PERSIST=cache|userdata|ramfs`, `KERN_CAM_VERBOSE=1`
+(camd printf trace to serial), `KERN_BARE_BUSYBOX=0` (omit busybox
+only), `SKIP_KERNEL=1` / `SKIP_KERN=1` (reuse build products).
+Verified: `serial shell disabled (release build)` in the boot log,
+no `bare-sh>` prompt, gate + QR working, zero `bare-sh>`/busybox
+strings in the binary and no `/bin` in the ramdisk.
 
 ## Results log
 
@@ -142,6 +163,68 @@ power-off RAM wipe does not cover this case (it triggers on the
 power-off path only, over free pages, and fbdev smem is a reserved
 carveout) — the explicit clears above are the layer for it.
 
-Next milestones: Vol+ start gating (design only so far), persistence
-(mount userdata/cache from PID1 instead of ramfs), busybox/toybox
-shell replacing the native CLI if ever needed.
+**2026-12-07 (later still) — Vol+ gate + persistence verified.**
+The gate runs after the shell/fw forks (serial live during the
+window; `kern_bare.autostart=1` / `kern_bare.gate_ms=` cmdline knobs
+for dev cycles): hold Vol+ → kern starts (EVIOCGKEY initial state or
+key event inside the 8 s window); timeout → framebuffer cleared,
+plain restart to the boot partition.  Verified both paths on device
+(press → UI up; no press → `Restarting system.` → Android boot,
+`bootreason=reboot`).  One bug found en route: plain restart must use
+`LINUX_REBOOT_CMD_RESTART`, not RESTART2 with a NULL reason (EFAULT;
+the gate's fail-open start covered it until fixed).  Persistence:
+PID1 mounts the cache partition (`mmcblk0p27`, ext4) on `/data` by
+default (`kern_bare.persist=cache|userdata|ramfs`; never formats,
+falls back to ramfs on failure) — a shell-created marker file
+survived a reboot on cache, and QR scanning works with the
+cache-backed `/data`.  Shell choice for the future: TWRP carries
+toybox 0.7.6, but it is Bionic-dynamic (`/sbin/linker`, Android 28) —
+extracting it bare would drag linker+libs along; a static build from
+source (toybox or busybox, either is fine) is the cleaner path if the
+native CLI ever outgrows this list.
+
+**2026-12-07 (latest) — flashed-recovery release test.**  A release
+bare image (wipe-enabled kernel via `KERN_BARE_WIPE=1`, non-verbose
+camd, gate active, cache persistence) was flashed to the **recovery**
+partition and booted via `adb reboot recovery`: Vol+ at the gate
+started kern from the installed recovery image, and UI power-off then
+took the full release path — `wipe: poweroff marker found`, 1500 MB
+wiped on the wipe boot, then power-off.  Gate timeout from the
+installed image also verified: no Vol+ → plain restart → Android
+boot partition.
+
+**Dual-variant builds (2026-12-07).**  One tree builds both firmwares:
+the shipped TWRP-context image (`scripts/build-all.sh`, defaults) and
+the bare image (`scripts/build-bare-image.sh`, `KERN_BARE_INIT=ON` +
+in-process camd).  Everything bare-specific is compiled out by
+default — `bare_init.c` is wholly `#ifdef KERN_BARE_INIT`, the kern
+`esp_restart` override likewise, kernel differences are build-time
+profile/flag choices (`CONFIG_DEVTMPFS=y` via a filtered keep-list
+copy, wipe on/off) into separate build dirs (`ko/` vs `ko-bare/`,
+`nexus5/` vs `nexus5-bare/`) from the same linux tree.  The two
+framebuffer-clear spots in `bsp_nexus5.c` are bare-guarded so a
+shipped build is unchanged by this branch (cherry-pick them to master
+deliberately if wanted there); the armhf toolchain ccache launcher is
+the one intentional shared change (build acceleration only, no
+output difference).  Both variants compile-checked after the guards;
+bare boot re-verified (`framebuffer cleared` at PID1 setup, gate
+skipped via autostart, UI up).
+
+**2026-12-07 (latest) — busybox sub-shell.**  The native CLI remains
+the primary serial shell; its `sh` command forks+execs a static ARM
+busybox (`/bin/sh` in the initramfs, built by
+`scripts/build-busybox.sh` from busybox 1.36.1: seeded
+android_defconfig resolved in batch mode, `CONFIG_STATIC` forced on
+the resolved config, TC/SELINUX off) and returns to the native prompt
+on `exit`.  Verified on device: busybox prompt, `mount` (proc/sysfs/
+devtmpfs/cache-on-/data), `uname`, clean exit, reboot to fastboot.
+Build lessons: busybox's kconfig `conf` prompts for every NEW symbol
+in oldconfig/defconfig modes here (seed the KBUILD_DEFCONFIG file and
+it resolves in batch mode), `silentoldconfig` refuses redirected
+stdin, and a PATH ccache wrapper named as the cross compiler makes
+ccache recursively invoke itself — busybox builds uncached (~2 min);
+kern/kernel builds keep ccache.  Rollback from fastboot:
+`fastboot flash recovery artifacts/kern-nexus-release.img` (shipped
+TWRP+kern image) or the TWRP template
+`artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The `boot`
+partition (Android) is never touched by this experiment.

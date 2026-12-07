@@ -28,8 +28,10 @@ OUT="$KERN_NEXUS_BUILD/boot-kern-bare.img"
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
-    # no ueventd) and the power-off wipe disabled (--no-wipe: reboot-heavy
-    # test loops must not take the wipe power-off path).
+    # no ueventd).  The power-off wipe follows KERN_BARE_WIPE: default
+    # OFF (--no-wipe, reboot-heavy test loops must not take the wipe
+    # power-off path); KERN_BARE_WIPE=1 builds the release kernel with
+    # the wipe enabled, for flashed-recovery testing.
     #
     # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
     # ueventd provides nodes in the shipped image), and the profile
@@ -44,14 +46,25 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
         > "$PROFDIR/keep.list" || true
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KEEPLISTS="$PROFDIR/keep.list $ROOT/tools/kernel/profiles/hammerhead-camera.list $ROOT/tools/kernel/profiles/hammerhead-exp-bare.list"
-    bash scripts/build-kernel.sh --no-wipe
+    if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
+        bash scripts/build-kernel.sh
+    else
+        bash scripts/build-kernel.sh --no-wipe
+    fi
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
 grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
     echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
-if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
-    echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y" >&2; exit 1
+if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
+    grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
+    grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
+        echo "!! KERN_BARE_WIPE=1 but the power-off wipe is not enabled" >&2; exit 1; }
+    echo "bare kernel: power-off wipe ENABLED (release)"
+else
+    if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
+        echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y (dev build expected; set KERN_BARE_WIPE=1 for release)" >&2; exit 1
+    fi
 fi
 
 if [ "${SKIP_KERN:-0}" != "1" ]; then
@@ -64,6 +77,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DZLIB_ROOT="$ZLIB_ROOT" \
         -DKERN_CAMERA_IN_PROCESS=ON \
         -DKERN_BARE_INIT=ON \
+        -DKERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}" \
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
@@ -101,10 +115,42 @@ dir /lib/firmware 755 0 0
 file /init $KERN_BIN_BARE 755 0 0
 file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0
 EOF
+# Static busybox (scripts/build-busybox.sh) as /bin/sh for the native
+# shell's `sh` command.  Only meaningful with the shell compiled in:
+# KERN_BARE_SHELL=OFF (release) skips it entirely, as does
+# KERN_BARE_BUSYBOX=0.
+BUSYBOX_BIN="$KERN_NEXUS_BUILD/busybox-armhf"
+if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ] && [ "${KERN_BARE_SHELL:-ON}" != "OFF" ]; then
+    [ -x "$BUSYBOX_BIN" ] || bash scripts/build-busybox.sh
+    if [ -x "$BUSYBOX_BIN" ]; then
+        {
+            echo "dir /bin 755 0 0"
+            echo "dir /root 700 0 0"
+            echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
+            echo "slink /bin/sh busybox 777 0 0"
+            for app in ls cat echo mount umount mkdir rm cp mv touch chmod \
+                       dmesg ps free sync kill id uname sleep hexdump \
+                       md5sum base64 hostname reboot poweroff halt; do
+                echo "slink /bin/$app busybox 777 0 0"
+            done
+        } >> "$LIST"
+        echo "bare image: busybox included ($BUSYBOX_BIN)"
+    fi
+fi
+
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
 # Pack with the template's header verbatim (load addresses, page size,
 # and its cmdline — which already carries console=ttyHSL0,115200,n8).
+# Experiment knobs ride along appended to that cmdline:
+#   KERN_BARE_AUTOSTART=1     skip the Vol+ gate (dev fastboot cycles)
+#   KERN_BARE_PERSIST=cache|userdata|ramfs   /data backing (default cache)
+#   KERN_BARE_GATE_MS=<n>     Vol+ window override (default 8000)
+BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
+[ "${KERN_BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.autostart=1"
+[ -n "${KERN_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$KERN_BARE_GATE_MS"
+echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
+EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE" \
 RAMDISK="$WORK/ramdisk.cpio.gz" \
     bash rootfs/make-boot-image.sh \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
