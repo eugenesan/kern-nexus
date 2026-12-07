@@ -77,6 +77,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DZLIB_ROOT="$ZLIB_ROOT" \
         -DKERN_CAMERA_IN_PROCESS=ON \
         -DKERN_BARE_INIT=ON \
+        -DKERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}" \
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
@@ -115,9 +116,11 @@ file /init $KERN_BIN_BARE 755 0 0
 file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0
 EOF
 # Static busybox (scripts/build-busybox.sh) as /bin/sh for the native
-# shell's `sh` command.  KERN_BARE_BUSYBOX=0 skips it entirely.
+# shell's `sh` command.  Only meaningful with the shell compiled in:
+# KERN_BARE_SHELL=OFF (release) skips it entirely, as does
+# KERN_BARE_BUSYBOX=0.
 BUSYBOX_BIN="$KERN_NEXUS_BUILD/busybox-armhf"
-if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
+if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ] && [ "${KERN_BARE_SHELL:-ON}" != "OFF" ]; then
     [ -x "$BUSYBOX_BIN" ] || bash scripts/build-busybox.sh
     if [ -x "$BUSYBOX_BIN" ]; then
         {

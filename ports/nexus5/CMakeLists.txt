@@ -18,6 +18,13 @@ option(KERN_CAMERA_IN_PROCESS
 option(KERN_BARE_INIT
        "Run kern as PID 1 on a bare kernel (experimental, default OFF)" OFF)
 
+# Serial shell in bare builds (native CLI + busybox sub-shell).  ON for
+# development; a release bare image sets it OFF so no shell (and no
+# busybox in the ramdisk) is shipped — the firmware servant, Vol+ gate
+# and framebuffer clearing are unaffected.
+option(KERN_BARE_SHELL
+       "Serial shell in bare builds (default ON; OFF for release)" ON)
+
 # Experiment only: compile camd without KRUX_RELEASE so its printf trace
 # reaches stdout (the serial console in a bare boot) instead of being
 # compiled out.  Default OFF (release-silent, as shipped).
@@ -252,6 +259,7 @@ target_compile_definitions(kern-nexus PRIVATE
     BUILD_STANDARD_SECP=1
     $<$<BOOL:${KERN_CAMERA_IN_PROCESS}>:KERN_CAMERA_IN_PROCESS=1>
     $<$<BOOL:${KERN_BARE_INIT}>:KERN_BARE_INIT=1>
+    $<$<AND:$<BOOL:${KERN_BARE_INIT}>,$<BOOL:${KERN_BARE_SHELL}>>:KERN_BARE_SHELL=1>
     ECMULT_WINDOW_SIZE=8
     # Linux 3.4 has no getrandom(2).
     HAVE_GETRANDOM=0

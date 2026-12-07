@@ -102,6 +102,10 @@ static int bare_restart(const char *reason) {
                       LINUX_REBOOT_CMD_RESTART, NULL);
 }
 
+#ifdef KERN_BARE_SHELL
+/* The whole serial shell (native CLI + busybox sub-shell).  Excluded
+ * from release bare builds (KERN_BARE_SHELL=OFF): no shell process is
+ * forked and no input is accepted on the serial line. */
 static void shell_write_all(int fd, const char *s) {
   size_t len = strlen(s);
   while (len > 0) {
@@ -518,6 +522,8 @@ int bare_shell_main(void) {
   }
   return 0;
 }
+
+#endif /* KERN_BARE_SHELL */
 
 /* Serve one firmware request: entry is the sysfs directory name (the
  * device, e.g. fda04000.qcom,cpp), fwname is the firmware file name from
@@ -937,6 +943,7 @@ int bare_init_setup(void) {
     bare_log("firmware servant forked (pid %d)", (int)fw);
   }
 
+#ifdef KERN_BARE_SHELL
   /* Fork the serial shell NOW, while kern is still single-threaded.
    * Forking the multi-threaded LVGL process later would be unsafe. */
   pid_t shell = fork();
@@ -948,6 +955,9 @@ int bare_init_setup(void) {
   } else {
     bare_log("serial shell forked (pid %d); kern continues to UI init", (int)shell);
   }
+#else
+  bare_log("serial shell disabled (release build)");
+#endif
 
   /* Vol+ gate last: serial + firmware servants are already running. */
   bare_vol_gate();

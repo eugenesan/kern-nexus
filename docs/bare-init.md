@@ -79,12 +79,33 @@ single-binary.
 
 ## Build / boot
 
+Development image (serial shell + busybox, no-wipe kernel, verbose
+camd optional):
+
 ```sh
 KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-bare-image.sh
 # -> /tmp/kern-nexus/boot-kern-bare.img
 fastboot boot /tmp/kern-nexus/boot-kern-bare.img
 # serial (ttyUSB0, 115200 8N1): kern-nexus bare: … logs, then bare-sh>
 ```
+
+Release image (no shell at all — the `KERN_BARE_SHELL=OFF` build has
+no shell process forked and accepts no serial input; busybox is not
+embedded; wipe-enabled kernel, release-silent camd, gate active):
+
+```sh
+KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_NEXUS_BUILD=/tmp/kern-nexus \
+    bash scripts/build-bare-image.sh
+fastboot flash recovery /tmp/kern-nexus/boot-kern-bare.img   # when installing
+```
+
+Knobs: `KERN_BARE_AUTOSTART=1` (skip gate), `KERN_BARE_GATE_MS=<n>`,
+`KERN_BARE_PERSIST=cache|userdata|ramfs`, `KERN_CAM_VERBOSE=1`
+(camd printf trace to serial), `KERN_BARE_BUSYBOX=0` (omit busybox
+only), `SKIP_KERNEL=1` / `SKIP_KERN=1` (reuse build products).
+Verified: `serial shell disabled (release build)` in the boot log,
+no `bare-sh>` prompt, gate + QR working, zero `bare-sh>`/busybox
+strings in the binary and no `/bin` in the ramdisk.
 
 ## Results log
 
