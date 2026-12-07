@@ -1,8 +1,9 @@
 # Bare-init experiment: kern as PID 1 (no TWRP, no userspace)
 
-**Status:** experiment on branches `exp-bare-init` (outer + kern) and
-`airgap-cam-wipe-exp-bare` (linux).  Not merged to `master`; shipped
-builds are unaffected (everything bare is behind `KERN_BARE_INIT=ON`).
+**Status:** merged to `master` 2026-12-07 (pre-merge stable tips kept
+as `master-20261207` in outer/kern, `airgap-cam-wipe-20261207` in
+linux).  Shipped builds are unaffected (everything bare is behind
+`KERN_BARE_INIT=ON`; see "Dual-variant builds" in Results).
 
 ## Idea
 
