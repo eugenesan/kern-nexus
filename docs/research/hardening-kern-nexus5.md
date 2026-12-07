@@ -732,3 +732,18 @@ the debugfs reads are live.  The modem Hexagon therefore has no clock
 in kern contexts — it cannot execute or master DDR.  (Clock debugfs
 lives at `/sys/kernel/debug/clk/`, per-clock `rate`/`enable` files;
 there is no global enabled-clocks list in this kernel.)
+
+**Cold-boot confirmation (2026-12-07, later).**  Repeated from a true
+power-on: device fully off (USB cable disconnected — with the cable
+attached, LK boots Android's charge daemon instead, which itself
+starts the Android kernel), then powered on into recovery (bare dev
+image, autostart).  Same result: `gcc_mss_cfg_ahb_clk`,
+`gcc_mss_q6_bimc_axi_clk` and `q6ss_xo_clk` read `rate=0 enable=0`,
+`cxo_pil_mss_clk` reads `enable=0` (its `rate=1000` is an RPM
+voter readback quirk).  So the modem Hexagon is clock-gated from
+power-on with no Android kernel involvement at any point.  The only
+untested corner is panic/watchdog carryover (APSS warm reboot with
+the modem previously up): kern holds no secrets that early, and the
+modem cannot be (re)started by kern in any case (no driver), so the
+residual exposure is at most a previously-started MPSS running until
+RPM/LK reset it — with no kern data yet in RAM to leak.
