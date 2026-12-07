@@ -12,6 +12,9 @@ just a list of symbol names.
     # rewrite in place, and fail if any symbol came back after olddefconfig
     ./apply-defconfig.py arch/arm/configs/foo_defconfig profile.list -i --check
 
+    # keep-lists force symbols back on/off after stripping
+    ./apply-defconfig.py cfg profile.list --keep-list keep.list -i --check
+
 Why a script instead of a patch: every device has a differently-named set of
 radio drivers, and a hand-written patch goes stale the moment the kernel
 branch is rebased.  A profile is data, not a diff.
@@ -59,6 +62,40 @@ def read_profile(path):
                 seen.add(sym)
                 syms.append(sym)
     return syms
+
+
+def read_keep_list(path):
+    """Return (on, off) symbol lists from a keep-list file.
+
+    Syntax per line (blank lines and #-comments ignored):
+        CONFIG_FOO=y   force on
+        CONFIG_FOO=n   force off
+        CONFIG_FOO     force on (bare name)
+
+    This is the keep-list counterpart of read_profile(); the builder
+    used to translate these lines into --enable/--disable flags in
+    shell, duplicating the parsing.  Anything else is an error naming
+    the file and line, rather than a silently mistranslated flag.
+    """
+    on, off = [], []
+    with open(path) as fh:
+        for lineno, raw in enumerate(fh, 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            if line.endswith("=y"):
+                sym, dest = line[:-2], on
+            elif line.endswith("=n"):
+                sym, dest = line[:-2], off
+            else:
+                sym, dest = line, on
+            if not re.fullmatch(r"(CONFIG_)?[A-Za-z0-9_]+", sym):
+                sys.exit("error: %s:%d: bad keep-list line: %r"
+                         % (path, lineno, raw.rstrip()))
+            if not sym.startswith("CONFIG_"):
+                sym = "CONFIG_" + sym
+            dest.append(sym)
+    return on, off
 
 
 def strip_defconfig(text, syms):
@@ -326,6 +363,9 @@ def main():
     ap.add_argument("--allow", action="append", default=[], metavar="SYMBOL",
                     help="symbol that is allowed to remain enabled (e.g. "
                          "CONFIG_RFKILL); repeatable")
+    ap.add_argument("--keep-list", action="append", default=[], metavar="FILE",
+                    help="keep-list file: CONFIG_X=y or bare CONFIG_X forces "
+                         "on, CONFIG_X=n forces off; repeatable")
     args = ap.parse_args()
 
     if not os.path.exists(args.defconfig):
@@ -339,12 +379,18 @@ def main():
     with open(args.defconfig) as fh:
         original = fh.read()
 
+    keep_on, keep_off = [], []
+    for keep_path in args.keep_list:
+        on, off = read_keep_list(keep_path)
+        keep_on += on
+        keep_off += off
+
     want_on = set(
         (s if s.startswith("CONFIG_") else "CONFIG_" + s) for s in args.enable
-    )
+    ) | set(keep_on)
     want_off = set(
         (s if s.startswith("CONFIG_") else "CONFIG_" + s) for s in args.disable
-    )
+    ) | set(keep_off)
     clash = sorted(want_on & (set(syms) | want_off))
     if clash:
         sys.exit("error: %s listed both as removed and as enabled" % ", ".join(clash))

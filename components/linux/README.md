@@ -65,15 +65,16 @@ The profile applier the builder drives. Standalone usage:
 
 ```sh
 python3 apply-defconfig.py <config> <profile> \
-    [--enable SYM ...] [--disable SYM ...] [--allow SYM ...] \
-    [-i] [--check] [--kernel-root DIR]
+    [--keep-list FILE ...] [--enable SYM ...] [--disable SYM ...] \
+    [--allow SYM ...] [-i] [--check] [--kernel-root DIR]
 ```
 
 Without `-i` it prints the resolved config to stdout. `-i` writes in
 place; `--check` (with `-i`) verifies no stripped symbol leaked back
 through a `select`. The builder always runs it as
-`apply-defconfig.py $OUT/.config $PROFILE <enable/disable args from
-KEEPLISTS> -i --check --kernel-root <tree>`. It stays a separate tool
+`apply-defconfig.py $OUT/.config $PROFILE <--keep-list args from
+KEEPLISTS> -i --check --kernel-root <tree>` (keep-list parsing itself
+lives in the applier, not in builder shell). It stays a separate tool
 (it is this component's profile engine — profiles in, resolved
 `.config` out); the builder is its only caller.
 
