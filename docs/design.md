@@ -342,7 +342,10 @@ current state: [status.md](status.md).
 * **Start gate**: hold Vol+ during the 8 s window after PID1 setup to
   start kern; otherwise plain restart to the boot partition (Android
   when the image is installed in recovery).  `kern_bare.autostart=1`
-  skips it (dev cycles).
+  skips it (dev cycles).  The bootloader control block is cleared at
+  PID1 setup, on the gate-timeout/Android-exit paths, and by the
+  kernel in `wipe_poweroff()` — without that, a stale `boot-recovery`
+  BCB loops recovery boots forever.
 * **Persistence**: `/data` is the cache partition by default
   (`kern_bare.persist=cache|userdata|ramfs`; never auto-formats,
   falls back to ramfs).

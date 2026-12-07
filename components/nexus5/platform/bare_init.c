@@ -87,6 +87,29 @@ static void bare_fb_clear(void) {
   close(fd);
 }
 
+/* Zero the bootloader control block (misc partition, mmcblk0p15 on
+ * hammerhead) so a plain restart boots the boot partition (Android)
+ * instead of re-entering recovery.  `adb reboot recovery` sets the
+ * BCB "boot-recovery" command; Android/TWRP clear it on boot, but bare
+ * kern never did — from recovery bootmode the gate-timeout restart
+ * looped into recovery forever.  Best-effort: absence is not fatal. */
+static void bare_clear_bcb(void) {
+  int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    bare_log("bcb: cannot open misc partition: %s (continuing)", strerror(errno));
+    return;
+  }
+  char zeros[2048] = {0};
+  ssize_t w = pwrite(fd, zeros, sizeof(zeros), 0);
+  if (w == (ssize_t)sizeof(zeros)) {
+    fsync(fd);
+    bare_log("bcb cleared on misc partition");
+  } else {
+    bare_log("bcb clear write: %s", strerror(errno));
+  }
+  close(fd);
+}
+
 static int bare_restart(const char *reason) {
   /* LINUX_REBOOT_CMD_RESTART2 carries the reason string the MSM restart
    * driver understands ("bootloader", "recovery", ...).  NULL = plain
@@ -425,6 +448,8 @@ static void shell_dispatch(int fd, char *line) {
         return;
       }
     }
+    if (!reason)
+      bare_clear_bcb();
     bare_fb_clear();
     shell_print(fd, "rebooting (%s)...\r\n", reason ? reason : "android (boot partition)");
     sync();
@@ -875,6 +900,7 @@ static void bare_vol_gate(void) {
     return;
   }
   bare_log("gate: no Vol+ within %d ms; rebooting to Android (boot partition)", window_ms);
+  bare_clear_bcb();
   bare_fb_clear();
   sync();
   if (bare_restart(NULL) != 0) {
@@ -917,7 +943,12 @@ int bare_init_setup(void) {
   }
 
   /* Clear the stale splash frame before anything draws: the panel
-   * shows the previous run's last frame until LVGL's first commit. */
+   * shows the previous run's last frame until LVGL's first commit.
+   * Also clear the BCB here (every bare boot that reaches kern):
+   * a stale "boot-recovery" BCB would otherwise re-enter recovery on
+   * the next plain restart.  The wipe boot never reaches this code;
+   * the kernel clears the BCB in wipe_poweroff() as the failsafe. */
+  bare_clear_bcb();
   bare_fb_clear();
 
   mkdir("/data", 0755);
