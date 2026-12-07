@@ -95,9 +95,11 @@ turned off: it reserves the region.  The ram console itself is optional.
 5. The engine zeros free lowmem pages (bootmem bitmap) and unreserved
    highmem pages (`memblock` + `kmap_atomic_pfn`), then flushes caches.
 6. `kernel_init()` calls `wipe_poweroff()` after the PMIC/restart drivers
-   initialise; it clears the marker, prints `wipe: powering off`, and powers
-   off through the normal PMIC path.  The direct PSHOLD write is only a
-   fallback.
+   initialise; it clears the marker and zeroes the bootloader control
+   block (first 2048 bytes of the misc partition, via the block layer —
+   otherwise a stale `boot-recovery` BCB re-enters recovery on the next
+   boot), prints `wipe: powering off`, and powers off through the normal
+   PMIC path.  The direct PSHOLD write is only a fallback.
 7. The marker is cleared only at that final power-off, so a crash during
    the boot re-wipes.
 
