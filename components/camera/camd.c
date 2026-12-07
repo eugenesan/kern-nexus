@@ -278,42 +278,6 @@ static const struct camera *cam = &cam_rear;
  * heap -- on this 8974 the allocation fails with ENOENT. */
 static unsigned int ion_mask_override = 0;
 
-/* A register to write after the vendor's sequence, to try a value the
- * sequence does not set.  The sensor's virtual channel is such a
- * register: the packets arrive on VC 1 under our kernel and on VC 0
- * in the ROM, and the sequence is the same in both, so the register
- * that decides it is one the sequence does not write.  0xffffffff
- * means "do not poke". */
-static unsigned int poke_reg = 0xffffffff;
-
-/* Whether the ISP-IF should be given both virtual channels. */
-static int two_cids = 0;
-
-/*
- * Whether the ISP-IF's crop is enabled.
- *
- * The crop is what switches the ISP's pixel input on: msm_ispif_enable_crop()
- * -- the function that sets the PIX0 enable bit in CTRL_0 -- is only called
- * when crop_enable is set, so without it the pixel input stays off.
- *
- * The vendor's own camera HAL, however, sends crop_enable 0 with the
- * window 0..0 (measured under our kernel, in the kernel's own print of
- * the routing), and it works.  So the crop is a knob, not a fact.
- */
-static int crop_enable = 1;
-
-/*
- * Send the vendor's *capture* configuration as well.
- *
- * The vendor's camera uploads its ISP configuration on every frame, and
- * the preview's and the capture's are not the same: the capture sets the
- * SFE's and the CAMIF's geometry for the photograph (0x444 = 0x403f and
- * 0x464 = 0x30001f5), while the preview's are the viewfinder's
- * (0x444 = 0x6020 and 0x464 = 0x18000fc).  The camera page needs the
- * capture's.
- */
-static int send_capture_config = 1;
-static unsigned int poke_val = 0;
 /* the camera node's session id (the video node number), taken from the
  * events: 1 for the rear camera, 2 for the front */
 static unsigned int session_id = 1;
@@ -669,13 +633,6 @@ static volatile int af_sweeping;
  * either can be recognised. */
 static int cam_exposure = -1;
 static int cam_gain = -1;
-static int dump_now;
-/*
- * Diagnostic mode (ctl 'c'): publish a linear 1:1 crop of the raw
- * source with no demosaic, downscale or rotation, so the raw frame
- * can be compared with the processed preview and the framebuffer.
- */
-static volatile int rawcrop;
 /* 0 = leave the actuator alone; 1 = open+GET_INFO; 2 = +SET_INFO;
  * 3 = +SET_DEFAULT_FOCUS; 4 = +move.  Lets the actuator sequence be
  * bisected from the state file without rebuilding.
@@ -830,15 +787,6 @@ static int sensor_program_mode(void)
 		/* the vendor's own sequence (page sequence, mode table,
 		 * config change, geometry, and the stream-on) */
 		if (sensor_write_vendor_sequence() < 0)
-		if (poke_reg != 0xffffffff) {
-			struct imx179_reg one;
-			one.addr = poke_reg;
-			one.data = (uint16_t)poke_val;
-			one.delay = 0;
-			sensor_write_regs(&one, 1);
-			printf("[sensor] poked 0x%04x = 0x%04x\n", poke_reg,
-			       poke_val);
-		}
 			return -1;
 		return 0;
 	}
@@ -1083,61 +1031,6 @@ static int crop_x, crop_y;
 static int read_stride;
 
 static unsigned char *latest_y = NULL;
-
-/*
- * Write the published preview and the sensor window to files, so the
- * picture can be looked at on the host.  The preview is what the
- * camera page shows; the window is what the sensor sent.
- */
-#ifdef KRUX_RELEASE
-/* No frame dumps in a delivered build: the pictures can show a
- * seed, an xprv or a PSBT. */
-static void dump_frames(const unsigned char *src_y)
-{
-	(void)src_y;
-}
-#else
-static void dump_frames(const unsigned char *src_y)
-{
-	FILE *f;
-
-#ifdef KRUX_RELEASE
-	/* pictures of the screen, some of which show a seed or a QR */
-	(void)src_y;
-	return;
-#endif
-	/*
-	 * These are camera pictures: the preview and the sensor window.
-	 * The QR page can show a seed, an xprv or a PSBT in them, so a
-	 * dump is a persistent copy of a secret on the data partition.
-	 * Nothing may call this in a delivered build; the host tools set
-	 * CAMD_ALLOW_DUMPS for the bench.
-	 */
-	if (!getenv("CAMD_ALLOW_DUMPS"))
-		return;
-	f = fopen("/data/kern/scan.raw.tmp", "wb");
-	if (f) {
-		fwrite(latest_y, 1, (size_t)out_w * out_h, f);
-		fclose(f);
-		rename("/data/kern/scan.raw.tmp", "/data/kern/scan.raw");
-	}
-	f = fopen("/data/kern/scan_full.raw.tmp", "wb");
-	if (f) {
-		fwrite(src_y, 1, (size_t)crop_w * crop_h, f);
-		fclose(f);
-		rename("/data/kern/scan_full.raw.tmp",
-		       "/data/kern/scan_full.raw");
-	}
-	{
-		unsigned char mx = 0;
-		int mi;
-
-		for (mi = 0; mi < out_w * out_h; mi++)
-			if (latest_y[mi] > mx)
-				mx = latest_y[mi];
-		printf("[client] dumped the preview and the source\n");
-	}
-}
 
 /*
  * The cached copy of the sensor window.  The ION frame is uncached, and
@@ -2654,9 +2547,6 @@ static int ion_alloc_fd(size_t len, unsigned int heap_mask)
 	return r;
 }
 
-static int profile_mode;
-static int debug_frames;
-static int bench_mode;
 static int target_fps;
 
 static uint64_t now_ns(void)
@@ -2861,20 +2751,6 @@ static void *client_thread(void *arg)
 	}
 	printf("[client] STREAMON ok -- waiting for a frame\n");
 	fflush(stdout);
-	{
-		/* The camera kernel dumps the first 64 CPP frames to
-		 * /data/local/tmp for protocol analysis.  The sysfs
-		 * parameter is only writable once the CPP stream is up;
-		 * turn it off here so normal scanning never pays for the
-		 * dump (it drops ISP frames and keeps the CPU busy). */
-		FILE *f = fopen(
-			"/sys/module/msm_cpp/parameters/cpp_dump_frames", "w");
-		if (f != NULL) {
-			fputs("0", f);
-			fclose(f);
-		}
-	}
-
 	static unsigned last_requests;
 	static int idle;
 	static int no_frame;
@@ -3077,31 +2953,6 @@ static void *client_thread(void *arg)
 				stalled = 0;
 			}
 			cpp_input_index = (buf.index + 1) % (int)cbufs.count;
-			if (debug_frames) {
-				printf("[client] plane0: bytesused=%u length=%u data_offset=%u\n",
-				       dqplanes[0].bytesused, dqplanes[0].length,
-				       dqplanes[0].data_offset);
-				printf("[client] plane1: bytesused=%u length=%u data_offset=%u\n",
-				       dqplanes[1].bytesused, dqplanes[1].length,
-				       dqplanes[1].data_offset);
-			}
-		}
-		if (debug_frames) {
-			/* how often the frames come: with the CAMIF's
-			 * pixel clock and the sensor's real rate, the
-			 * frame rate shows whether the two agree */
-			static struct timespec last;
-			struct timespec now;
-			double dt;
-
-			clock_gettime(CLOCK_MONOTONIC, &now);
-			dt = (now.tv_sec - last.tv_sec) +
-			     (now.tv_nsec - last.tv_nsec) / 1e9;
-			last = now;
-			if (dt > 0)
-				printf("[client] the frame rate: %.2f fps"
-				       " (%.2f Mpixel/s)\n", 1.0 / dt,
-				       3280.0 * 2464.0 / dt / 1e6);
 		}
 		{
 			/*
@@ -3113,82 +2964,10 @@ static void *client_thread(void *arg)
 			 */
 			static int frame_n;
 
-			if (debug_frames || (++frame_n % 100) == 0)
+			if ((++frame_n % 100) == 0)
 				printf("[client] GOT A FRAME: index=%u bytesused=%u seq=%u (frame %d)\n",
 				       buf.index, buf.bytesused, buf.sequence,
 				       frame_n);
-		}
-		if (debug_frames) {
-		{
-			/* Which of our buffers did the ISP actually write
-			 * into?  Count the non-zero bytes of each
-			 * one: the frame may have landed in a buffer
-			 * other than the one that was dequeued.
-			 *
-			 * The wait matters: the buffer is delivered
-			 * when the frame is done, but the pixels
-			 * keep landing for a moment afterwards. */
-			int bi;
-			struct timespec settle = { 0, 300 * 1000 * 1000 };
-
-			nanosleep(&settle, NULL);
-
-			for (bi = 0; bi < (int)cbufs.count && bi < 8; bi++) {
-				const unsigned char *p;
-				size_t off, nbytes = 0;
-				size_t len = (size_t)width * height;
-
-				p = mmap(NULL, len, PROT_READ, MAP_SHARED,
-					 (int)bufs[bi], 0);
-				if (p == MAP_FAILED) {
-					printf("[client] buffer %d: mmap failed\n",
-					       bi);
-					continue;
-				}
-				for (off = 0; off < len; off += 4096) {
-					size_t k;
-					for (k = 0; k < 4096 && off + k < len;
-					     k++)
-						if (p[off + k])
-							nbytes++;
-				}
-				printf("[client] buffer %d: %u non-zero bytes%s\n",
-				       bi, (unsigned)nbytes,
-				       bi == (int)buf.index ? " (dequeued)" : "");
-				if (nbytes > 0) {
-					char name[64];
-					FILE *g;
-
-					snprintf(name, sizeof(name),
-						 "/data/local/tmp/frame%d.nv12", bi);
-					g = fopen(name, "wb");
-					if (g) {
-						fwrite(p, 1, len, g);
-						fclose(g);
-					}
-				}
-				munmap((void *)p, len);
-			}
-		}
-		{
-			const char *out = "/data/local/tmp/frame.nv12";
-			FILE *f;
-			void *p = mmap(NULL, (size_t)cbufs.width * cbufs.height,
-				       PROT_READ, MAP_SHARED,
-				       (int)bufs[buf.index], 0);
-			f = fopen(out, "wb");
-			if (f) {
-				if (p != MAP_FAILED)
-					fwrite(p, 1,
-					       (size_t)cbufs.width * cbufs.height,
-					       f);
-				fclose(f);
-				printf("[client] wrote %s (%s)\n", out,
-				       p == MAP_FAILED ? "mmap failed" : "ok");
-			}
-			if (p != MAP_FAILED)
-				munmap(p, (size_t)cbufs.width * cbufs.height);
-		}
 		}
 		p5a = now_ns();
 		/* convert to QVGA and store in latest slot */
@@ -3198,10 +2977,6 @@ static void *client_thread(void *arg)
 			size_t y_sz = (size_t)width * height;
 			size_t uv_sz = (size_t)width * height / 2;
 
-			if (debug_frames) {
-				struct timespec ts = { 0, 100 * 1000 * 1000 };
-				nanosleep(&ts, NULL);
-			}
 			/*
 			 * The ION mappings are only used by the publish path.
 			 * On an idle frame they map ~1.6 MB and immediately
@@ -3262,136 +3037,7 @@ static void *client_thread(void *arg)
 						src_y = bounce_buf[bi];
 					}
 				}
-				if (rawcrop) {
-					/*
-					 * Diagnostic: publish a linear 1:1
-					 * crop of the raw source, centred,
-					 * with no demosaic, downscale or
-					 * rotation.  If the artifact is here
-					 * it is in the raw frame; if only in
-					 * the processed preview or the
-					 * framebuffer, it is downstream.
-					 */
-					int ox = (crop_w - out_w) / 2;
-					int oy = (crop_h - out_h) / 2;
-					int w, h, y;
-					if (ox < 0) ox = 0;
-					if (oy < 0) oy = 0;
-					w = crop_w - ox;
-					if (w > out_w) w = out_w;
-					h = crop_h - oy;
-					if (h > out_h) h = out_h;
-					pthread_mutex_lock(&frame_mutex);
-					if (!latest_y) {
-						latest_y = malloc(out_w * out_h);
-						latest_uv = malloc(
-							(out_w / 2) *
-							(out_h / 2) * 2);
-					}
-					if (latest_y) {
-						memset(latest_y, 0,
-						       (size_t)out_w * out_h);
-						for (y = 0; y < h; y++)
-							memcpy(latest_y +
-							       (size_t)y * out_w,
-							       src_y +
-							       (size_t)(oy + y) *
-							       crop_w + ox, w);
-						latest_seq++;
-						latest_ready = 1;
-						latest_pub_ns = now_ns();
-						shm_publish();
-						published = 1;
-						#ifndef KRUX_RELEASE
-if (dump_now) {
-							dump_now = 0;
-							dump_frames(src_y);
-						}
-#endif
-
-					}
-					pthread_mutex_unlock(&frame_mutex);
-					goto proc_done;
-				}
-				{
-					static int dumped;
-#ifdef KRUX_RELEASE
-					const char *dump = NULL;
-#else
-					const char *dump = getenv("CAMD_DUMP_RAW");
-#endif
-					if (dump && !dumped) {
-						size_t k, n = (size_t)crop_w * crop_h;
-						unsigned long sum = 0;
-						for (k = 0; k < n; k += 97)
-							sum += src_y[k];
-						if (sum / (n / 97 + 1) > 18) {
-							FILE *df = fopen(dump, "wb");
-							if (df) {
-								fwrite(src_y, 1, n, df);
-								fclose(df);
-								printf("[client] dumped raw %s\n", dump);
-								dumped = 1;
-							}
-						}
-					}
-				}
 				src_uv = (const unsigned char *)p_uv;
-				if (bench_mode) {
-					static int bench_done;
-					if (!bench_done) {
-						uint64_t t0, t1;
-						volatile uint64_t s = 0;
-						size_t i;
-						void *tmp;
-
-						bench_done = 1;
-						t0 = now_ns();
-						for (i = 0; i < y_sz; i++)
-							s += src_y[i];
-						t1 = now_ns();
-						printf("[bench] y8 %.1f ms %.1f MB/s sum=%llu\n",
-						       (t1 - t0) / 1e6,
-						       (double)y_sz / (t1 - t0) * 1e3,
-						       (unsigned long long)s);
-
-						s = 0;
-						t0 = now_ns();
-						for (i = 0; i + 4 <= y_sz; i += 4)
-							s += *(const uint32_t *)(src_y + i);
-						t1 = now_ns();
-						printf("[bench] y32 %.1f ms %.1f MB/s sum=%llu\n",
-						       (t1 - t0) / 1e6,
-						       (double)y_sz / (t1 - t0) * 1e3,
-						       (unsigned long long)s);
-
-						s = 0;
-						t0 = now_ns();
-						for (i = 0; i + 8 <= y_sz; i += 8) {
-							uint64_t v;
-							memcpy(&v, src_y + i, 8);
-							s += v;
-						}
-						t1 = now_ns();
-						printf("[bench] y64 %.1f ms %.1f MB/s sum=%llu\n",
-						       (t1 - t0) / 1e6,
-						       (double)y_sz / (t1 - t0) * 1e3,
-						       (unsigned long long)s);
-
-						tmp = malloc(y_sz);
-						if (tmp) {
-							t0 = now_ns();
-							memcpy(tmp, src_y, y_sz);
-							t1 = now_ns();
-							s += ((unsigned char *)tmp)[0];
-							printf("[bench] memcpy %.1f ms %.1f MB/s sum=%llu\n",
-							       (t1 - t0) / 1e6,
-							       (double)y_sz / (t1 - t0) * 1e3,
-							       (unsigned long long)s);
-							free(tmp);
-						}
-					}
-				}
 				/* Hold the frame lock while latest_y is rewritten:
 				 * the socket thread copies it, and a half-written
 				 * frame showed up as tiled/torn tiles. */
@@ -3600,9 +3246,6 @@ if (dump_now) {
 							       t_dem / 1e6, t_ds / 1e6,
 							       (now_ns() - td0) / 1e6);
 					}
-					if (bench_mode)
-						printf("[bench] downscale %.1f ms\n",
-						       (now_ns() - td0) / 1e6);
 				}
 				if (unsharp_amount != 0) {
 					/* Unsharp mask: the box downscale is a low-pass
@@ -3742,42 +3385,6 @@ if (dump_now) {
 						published = 1;
 						shm_publish();
 					}
-
-					#ifndef KRUX_RELEASE
-if (dump_now) {
-						dump_now = 0;
-						dump_frames(src_y);
-						{
-							unsigned char mx = 0;
-							int mi;
-							FILE *m;
-
-							for (mi = 0;
-							     mi < out_w * out_h;
-							     mi++)
-								if (latest_y[mi] > mx)
-									mx = latest_y[mi];
-							m = fopen(
-								"/data/kern/scan.meta.tmp",
-								"w");
-							if (m) {
-								fprintf(m,
-									"seq=%d mean=%lu max=%u w=%d h=%d pw=%d ph=%d cw=%d ch=%d focus=%d sharp=%lu\n",
-									latest_seq,
-									s, mx,
-									width, height,
-									out_w, out_h,
-									crop_w, crop_h,
-									act_curr,
-									af_sharpness(latest_y));
-								fclose(m);
-								rename(
-									"/data/kern/scan.meta.tmp",
-									"/data/kern/scan.meta");
-							}
-						}
-					}
-#endif
 
 				}
 				pthread_mutex_unlock(&frame_mutex);
@@ -4153,44 +3760,7 @@ proc_done:
 			a_tot += p7 - p0 + pace;
 			pn++;
 
-			if (profile_mode >= 2)
-				printf("[prof] n=%d upd=%.2f cpp=%.2f "
-				       "rep=%.2f wait=%.2f dq=%.2f dbg=%.2f "
-				       "down=%.2f q=%.2f pace=%.2f tot=%.2f "
-				       "fps=%.1f\n",
-				       n, upd / 1e6, cpp / 1e6, rep / 1e6,
-				       wait / 1e6, dq / 1e6, dbg / 1e6,
-				       down / 1e6, q / 1e6, pace / 1e6,
-				       (p7 - p0 + pace) / 1e6,
-				       1e9 / (double)(p7 - p0 + pace));
 			if (pn >= 10) {
-				double d = (double)pn;
-#ifdef KERN_CAMERA_IN_PROCESS
-				kern_camera_log("[prof] n=%d upd=%.1f cpp=%.1f "
-						"rep=%.1f wait=%.1f dq=%.1f "
-						"down=%.1f tot=%.1f fps=%.1f\n",
-						pn, a_upd / d / 1e6,
-						a_cpp / d / 1e6,
-						a_rep / d / 1e6,
-						a_wait / d / 1e6,
-						a_dq / d / 1e6,
-						a_down / d / 1e6,
-						a_tot / d / 1e6,
-						1e9 / (a_tot / d));
-#endif
-				if (profile_mode >= 1)
-				printf("[prof-sum] wall=%ld frames=%d avg_ms "
-				       "upd=%.2f cpp=%.2f rep=%.2f wait=%.2f "
-				       "dq=%.2f dbg=%.2f down=%.2f q=%.2f "
-				       "pace=%.2f tot=%.2f fps=%.1f\n",
-				       (long)time(NULL), pn,
-				       a_upd / d / 1e6, a_cpp / d / 1e6,
-				       a_rep / d / 1e6, a_wait / d / 1e6,
-				       a_dq / d / 1e6, a_dbg / d / 1e6,
-				       a_down / d / 1e6, a_q / d / 1e6,
-				       a_pace / d / 1e6,
-				       a_tot / d / 1e6,
-				       1e9 / (a_tot / d));
 				a_upd = a_cpp = a_rep = a_wait = a_dq = 0;
 				a_dbg = a_down = a_q = a_pace = a_tot = 0;
 				pn = 0;
@@ -4330,9 +3900,6 @@ static void *socket_thread(void *arg)
 				printf("[af] cached refocus request (frame socket)\n");
 				refocus_full = 0;
 				refocus_request = 1;
-				write(cfd, "OK", 2);
-			} else if (buf[0] == 'D') {
-				dump_now = 1;
 				write(cfd, "OK", 2);
 			} else if (buf[0] == 'C') {
 				/* A QR retry: the rectangle is in preview
@@ -4645,22 +4212,6 @@ static void *ctl_thread(void *arg)
 					focus_move_request = 1;
 					write(cfd, "OK", 2);
 				}
-			} else if (c == 'D') {
-				dump_now = 1;
-				/* Ask for a frame as well: the frame work
-				 * is skipped while no client is asking,
-				 * and the dump needs a frame. */
-				note_frame_request();
-				frame_requests++;
-				write(cfd, "OK", 2);
-			} else if (c == 'c') {
-				/* Toggle the raw linear-crop diagnostic. */
-				rawcrop = !rawcrop;
-				note_frame_request();
-				frame_requests++;
-				printf("[mode] raw linear crop %s\n",
-				       rawcrop ? "on" : "off");
-				write(cfd, rawcrop ? "1" : "0", 1);
 			} else if (c == 'R') {
 				printf("[af] full refocus request (ctl)\n");
 				refocus_full = 1;
@@ -4716,34 +4267,18 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	cpp_msg_load();
 	{
-		const char *p = getenv("CAMD_PROFILE");
-		const char *d = getenv("CAMD_DEBUG_FRAMES");
-		const char *b = getenv("CAMD_BENCH");
 		const char *f = getenv("CAMD_TARGET_FPS");
 		const char *fc = getenv("CAMD_FULL_CHROMA");
 		const char *vs = getenv("CAMD_VENDOR_SEQ");
-		profile_mode = p ? atoi(p) : 0;
-		/*
-		 * The profile can also be turned on from the data
-		 * partition, which survives the reboot a test needs: the
-		 * environment of the init that starts us is not ours to
-		 * set.
-		 */
-		if (state_read_persist("profile", 0, 0, 2))
-			profile_mode = 1;
-		debug_frames = d ? atoi(d) : 0;
-		bench_mode = b ? atoi(b) : 0;
 		target_fps = f ? atoi(f) : 0;
 		full_chroma = fc ? atoi(fc) : 0;
 		use_vendor_sensor_seq = vs ? atoi(vs) : 0;
 #ifdef KRUX_RELEASE
-		/* no frame files, and no state on /data */
-		debug_frames = 0;
+		/* no state on /data */
 		persist_dir = CAMD_STATE_DIR;
 #endif
-		printf("[prof] profile=%d debug_frames=%d bench=%d target_fps=%d full_chroma=%d\n",
-		       profile_mode, debug_frames, bench_mode, target_fps,
-		       full_chroma);
+		printf("[prof] target_fps=%d full_chroma=%d\n",
+		       target_fps, full_chroma);
 	}
 	{
 		/* The tuning state.  It is volatile: a missing file is
@@ -4758,11 +4293,8 @@ int main(int argc, char **argv)
 			focus_step = -1;
 		luma_gain = state_read("luma_gain", 1, 1, 4);
 		unsharp_amount = state_read("unsharp", 0, 0, 2);
-		if (state_read("bench", 0, 0, 1))
-			bench_mode = 1;
-		printf("[state] af=%d focus=%d luma_gain=%d unsharp=%d bench=%d\n",
-		       af_level, focus_step, luma_gain, unsharp_amount,
-		       bench_mode);
+		printf("[state] af=%d focus=%d luma_gain=%d unsharp=%d\n",
+		       af_level, focus_step, luma_gain, unsharp_amount);
 	}
 	{
 		FILE *f = fopen("/data/kern/ispcfg", "r");
@@ -4943,10 +4475,6 @@ int main(int argc, char **argv)
 		lut_cid0 = atoi(argv[20]);
 	if (argc > 21)
 		lut_cid1 = atoi(argv[21]);
-	if (argc > 22)
-		poke_reg = strtoul(argv[22], NULL, 0);
-	if (argc > 23)
-		poke_val = strtoul(argv[23], NULL, 0);
 	if (argc > 24)
 		two_cids = atoi(argv[24]);
 	if (argc > 25)
