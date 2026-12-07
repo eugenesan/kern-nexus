@@ -32,6 +32,9 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
 * Never flash `boot`.  Dev images are `fastboot boot`ed; the delivered image
   goes to `recovery` (`mmcblk0p20`).  Sealed images hide `adbd`; use
   `start-adb` / `start-serial`.
+* Start kern only from a complete power-off with the USB cable
+  disconnected (design §10, "Boot hygiene") — not from warm/panic/
+  charger-boot transitions out of Android.
 * Settings/PIN live in `/data/kern` as in Krux; never persist seeds or
   plaintext secrets.  Build products go under `/tmp/kern-nexus`, never into
   the checkout — except published final images, which live at
