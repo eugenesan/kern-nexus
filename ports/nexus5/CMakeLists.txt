@@ -133,7 +133,7 @@ if(KERN_CAMERA_IN_PROCESS)
   # away.  Lifecycle logging uses explicit kern_camera_log() calls.
   set_source_files_properties(
     "${PORT_DIR}/../../components/camera/camd.c"
-    PROPERTIES COMPILE_DEFINITIONS "main=camd_main")
+    PROPERTIES COMPILE_DEFINITIONS "main=camd_main;KRUX_RELEASE=1")
 endif()
 file(GLOB NFC_SOURCES "${PORT_DIR}/../../components/nfc/*.c")
 file(GLOB SEEDKEEPER_SOURCES "${PORT_DIR}/../../components/seedkeeper/*.c")

@@ -12,6 +12,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -45,7 +46,11 @@ int kern_camera_log(const char *fmt, ...)
 	fd = open("/data/local/tmp/kern-camera-runtime.log",
 		  O_WRONLY | O_APPEND | O_CREAT, 0600);
 	if (fd >= 0) {
-		if (write(fd, line, strlen(line)) != (ssize_t)strlen(line))
+		struct stat st;
+		/* The runtime log is a bench aid, not a product log: cap it
+		 * so a long session cannot fill the data partition. */
+		if (fstat(fd, &st) == 0 && st.st_size < 256 * 1024 &&
+		    write(fd, line, strlen(line)) < 0)
 			(void)0;
 		close(fd);
 	}

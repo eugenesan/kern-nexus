@@ -520,31 +520,6 @@ static int sensor_read_reg(uint16_t reg, uint16_t *val)
 	return 0;
 }
 
-/* the registers that carry the mode and the frame geometry */
-static const uint16_t geom_regs[] = {
-	0x0100, 0x0101, 0x0102, 0x0105, 0x0106,
-	0x0301, 0x0303, 0x0305, 0x0307, 0x0309, 0x030b, 0x030c, 0x030d,
-	0x0340, 0x0341, 0x0342, 0x0343, 0x0344, 0x0345,
-	0x034c, 0x034d, 0x034e, 0x034f, 0x0350, 0x0351,
-	0x0202, 0x0203, 0x0204, 0x0205,
-};
-
-static void sensor_dump_regs(const char *when)
-{
-	unsigned i;
-
-	printf("[sensor] register read-back (%s):\n", when);
-	for (i = 0; i < sizeof(geom_regs) / sizeof(geom_regs[0]); i++) {
-		uint16_t v = 0;
-		if (sensor_read_reg(geom_regs[i], &v) < 0) {
-			printf("  0x%04x: <read failed>\n", geom_regs[i]);
-			continue;
-		}
-		printf("  0x%04x = 0x%04x\n", geom_regs[i], v);
-	}
-	fflush(stdout);
-}
-
 /* the IMX179 starts streaming when 0x0100 is set to 1 */
 static const struct imx179_reg stream_on_regs[] = { { 0x0100, 0x01, 0 } };
 static const struct imx179_reg stream_off_regs[] = { { 0x0100, 0x00, 0 } };
@@ -2589,8 +2564,7 @@ static void *server_thread(void *arg)
 		case PRIV_S_FMT:
 			mipi_config();
 			sensor_program_mode();
-			sensor_dump_regs("after programming");
-			break;
+					break;
 		case PRIV_STREAM_ON:
 			if (cpp_fw_path && strcmp(cpp_fw_path, "-") != 0)
 				cpp_load_firmware(cpp_fw_path);
@@ -2621,8 +2595,7 @@ static void *server_thread(void *arg)
 			}
 			else
 				sensor_write_regs(stream_on_regs, 1);
-			sensor_dump_regs("after stream-on");
-			break;
+					break;
 		case PRIV_STREAM_OFF:
 			if (cam->kernel_programs_sensor)
 				sensor_cfg(CFG_SET_STOP_STREAM, NULL, 0);
