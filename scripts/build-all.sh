@@ -22,7 +22,7 @@ bash scripts/build-image-recovery.sh --release
 bash scripts/build-image-recovery.sh --dev
 
 echo "done:"
-echo "  artifacts/kern-nexus-release.img (published)"
-echo "  artifacts/kern-nexus-dev.img (published)"
-echo "  $KERN_NEXUS_BUILD/boot-kern-standard-release.img"
-echo "  $KERN_NEXUS_BUILD/boot-kern-standard-release-audit.img"
+echo "  artifacts/kern-nexus-recovery-release.img (published)"
+echo "  artifacts/kern-nexus-recovery-dev.img (published)"
+echo "  $KERN_NEXUS_BUILD/boot-kern-recovery-release.img"
+echo "  $KERN_NEXUS_BUILD/boot-kern-recovery-dev.img"

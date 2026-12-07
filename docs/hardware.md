@@ -231,12 +231,12 @@ raw path, camd was launched as
 `camd 1280 720 0x40000000 front 0 /lib/firmware/cpp_firmware_v1_2_0.fw 2 full …`.
 The device dropped off USB and watchdog-rebooted (to Android, then
 fastboot) instead of streaming; no front-camera log survived the crash.
-The rear path was verified healthy again on the audit image afterwards,
+The rear path was verified healthy again on the dev image afterwards,
 so the failure is specific to the front launch — but the cause (sensor
 config ioctls, CSID core 2/ISPIF routing, power/PMIC, or the state-file
 stream/mode combination) is **not yet diagnosed**.  Before any retry:
 use an instrumented kernel, get logs to serial/`/dev/kmsg` so they
-survive a watchdog reboot, keep the audit image ready for immediate
+survive a watchdog reboot, keep the dev image ready for immediate
 `fastboot boot` recovery, and change one variable at a time.  Do not
 point the shipped UI at the front camera until a front preview survives.
 

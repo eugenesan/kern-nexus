@@ -17,8 +17,8 @@ Override the roots with `KERN_NEXUS_TMP`, `KERN_NEXUS_BUILD` or
 `KERN_NEXUS_DEPS`; see `scripts/env.sh`.
 
 `scripts/build-image-recovery.sh` writes the standard image to
-`$KERN_NEXUS_BUILD/boot-kern-standard-release.img` (or `...-audit.img` with
-`KERN_SEAL=0`).  The image is flashed to the **recovery** partition
+`$KERN_NEXUS_BUILD/boot-kern-recovery-release.img` (or `...-dev.img` with
+`--dev`).  The image is flashed to the **recovery** partition
 (`mmcblk0p20`), never to `boot`.
 
 The build tree is on tmpfs, so it is lost on reboot.  Re-run
@@ -32,15 +32,15 @@ this directory is the one exception to "generated files go to /tmp"):
 
 | path | what |
 |---|---|
-| `kern-nexus-dev.img` | latest **dev** image: recovery audit build (adb on; `fastboot boot` this) |
-| `kern-nexus-release.img` | latest **release** image: sealed recovery build (flash to `recovery`) |
+| `kern-nexus-recovery-dev.img` | latest **dev** image: recovery dev build (adb on; `fastboot boot` this) |
+| `kern-nexus-recovery-release.img` | latest **release** image: sealed recovery build (flash to `recovery`) |
 | `kern-nexus-bare-dev.img` | latest bare **dev** image: shell+busybox, no-wipe kernel (`fastboot boot` only) |
 | `kern-nexus-bare-release.img` | latest bare **release** image: no shell, wipe kernel (flash to `recovery`) |
 | `<YYYYMMDD-HHMMSS>/kern-nexus-*.img` | previous images, rotated at publish time and named by their build time |
 
 ```sh
-bash scripts/build-image-recovery.sh --dev       # publishes kern-nexus-dev.img
-bash scripts/build-image-recovery.sh --release   # publishes kern-nexus-release.img
+bash scripts/build-image-recovery.sh --dev       # publishes kern-nexus-recovery-dev.img
+bash scripts/build-image-recovery.sh --release   # publishes kern-nexus-recovery-release.img
 bash scripts/build-image-bare.sh --dev           # publishes kern-nexus-bare-dev.img
 bash scripts/build-image-bare.sh --release       # publishes kern-nexus-bare-release.img
 bash scripts/build-all.sh                        # recovery pair (both published)

@@ -52,7 +52,7 @@ KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
 BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
 KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
-OUT="$KERN_NEXUS_BUILD/boot-kern-bare.img"
+OUT="$KERN_NEXUS_BUILD/boot-kern-bare-${VARIANT}.img"
 
 [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
 

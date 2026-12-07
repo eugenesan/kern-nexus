@@ -3,9 +3,9 @@
 #
 #   bash scripts/build-image-recovery.sh [--dev|--release] [--no-publish]
 #
-#   --release  sealed standard image (default) -> artifacts/kern-nexus-release.img
-#   --dev      audit standard image (adb on)   -> artifacts/kern-nexus-dev.img
-#   --devmode  kern-by-default dev image -> $KERN_NEXUS_BUILD/boot-kern-dev.img
+#   --release  sealed standard image (default) -> artifacts/kern-nexus-recovery-release.img
+#   --dev      dev standard image (adb on)     -> artifacts/kern-nexus-recovery-dev.img
+#   --devmode  kern-by-default dev image -> $KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img
 #              (not published; TWRP on volume-up, /data/kern over adb)
 #   --no-publish  build only into $KERN_NEXUS_BUILD, skip artifacts/
 #   -h|--help  this usage
@@ -56,19 +56,19 @@ export KERN_BIN
 
 case "$MODE" in
   standard)
-    name=standard
-    [ "$KERN_SEAL" = "1" ] && name=standard-release || name=standard-release-audit
+    name=recovery
+    [ "$KERN_SEAL" = "1" ] && name=recovery-release || name=recovery-dev
     OUT="$KERN_NEXUS_BUILD/ramdisk-kern-bundled" \
       bash rootfs/build-stub-ramdisk.sh --standard --bundle --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern-bundled"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
   dev)
-    name=dev
+    name=recovery-devmode
     OUT="$KERN_NEXUS_BUILD/ramdisk-kern" \
       bash rootfs/build-stub-ramdisk.sh --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern"
-    OUT="$KERN_NEXUS_BUILD/boot-kern-dev.img"
+    OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
   *)
     echo "usage: $0 [standard|dev]" >&2
@@ -90,5 +90,5 @@ echo "image: $OUT"
 
 if [ "$MODE" = "standard" ] && [ "$PUBLISH" = "1" ]; then
     source "$ROOT/scripts/publish-lib.sh"
-    publish_image "$VARIANT" "$OUT"
+    publish_image "recovery-$VARIANT" "$OUT"
 fi

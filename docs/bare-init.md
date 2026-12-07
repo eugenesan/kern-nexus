@@ -224,7 +224,7 @@ it resolves in batch mode), `silentoldconfig` refuses redirected
 stdin, and a PATH ccache wrapper named as the cross compiler makes
 ccache recursively invoke itself — busybox builds uncached (~2 min);
 kern/kernel builds keep ccache.  Rollback from fastboot:
-`fastboot flash recovery artifacts/kern-nexus-release.img` (shipped
+`fastboot flash recovery artifacts/kern-nexus-recovery-release.img` (shipped
 TWRP+kern image) or the TWRP template
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The `boot`
 partition (Android) is never touched by this experiment.
