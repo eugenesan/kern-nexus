@@ -48,7 +48,7 @@ The host sysroot is `/usr/arm-linux-gnueabihf`.  Static `libc.a` and
 `libpthread.a` are there; mbedTLS and zlib must be built for the same
 sysroot.  Do not link the host's x86 libraries.
 
-`ports/nexus5/toolchain-armhf.cmake` sets:
+`components/nexus5/toolchain-armhf.cmake` sets:
 
 ```
 -march=armv7-a -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=hard
@@ -84,16 +84,16 @@ path is a pinned mbedTLS.
 IDF configure time.  That directory is generated, not part of the repo.
 The simulator CMake uses `managed_components/lvgl__lvgl` if it exists and
 otherwise fetches LVGL from the network.  For the target, LVGL is now a
-pinned submodule at `kern/third_party/lvgl` (tag `v9.5.0`); `ports/nexus5/
+pinned submodule at `kern/third_party/lvgl` (tag `v9.5.0`); `components/nexus5/
 CMakeLists.txt` requires that path and fails rather than fetching.
 
-`ports/nexus5/lv_conf.h` enables `LV_USE_LINUX_FBDEV` and
+`components/nexus5/lv_conf.h` enables `LV_USE_LINUX_FBDEV` and
 `LV_USE_EVDEV`, 32-bit color and the fonts kern uses.
 
 ## 2. Kernel
 
 The kernel is the hammerhead 3.4 CAF tree with the changes in
-`tools/kernel/patches/kern-nexus-kernel.patch` (camera/CPP, USB gadget, wipe).
+`components/linux/patches/kern-nexus-kernel.patch` (camera/CPP, USB gadget, wipe).
 The patch is against `lineage-23.2`.
 
 ```sh
@@ -122,7 +122,7 @@ The wrapper:
    `eugenesan/android_kernel_lge_hammerhead` branch `airgap-cam-wipe`
    (or applies the patch to a `lineage-23.2` tree);
 2. runs `lineageos_hammerhead_defconfig`;
-3. applies `tools/kernel/profiles/hammerhead.list` and the keep-list;
+3. applies `components/linux/profiles/hammerhead.list` and the keep-list;
 4. verifies nothing re-enabled the radios;
 5. builds with the host cross compiler.
 
@@ -149,8 +149,8 @@ KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kern.sh
 # -> /tmp/kern-nexus/kern-nexus
 ```
 
-The script configures `ports/nexus5` with
-`-DCMAKE_TOOLCHAIN_FILE=ports/nexus5/toolchain-armhf.cmake`, builds
+The script configures `components/nexus5` with
+`-DCMAKE_TOOLCHAIN_FILE=components/nexus5/toolchain-armhf.cmake`, builds
 `kern-nexus`, and fails if the result is not a static ARM ELF.  It does
 **not** build the ESP32 boards.
 
@@ -159,7 +159,7 @@ The CMake target compiles:
 * `kern/main/**` (core, pages, QR, UI) — excluding the ESP `video`
   component and hardware-specific BSPs;
 * `kern/components/{libwally-core,cUR,k_quirc,bbqr,deflate_codec,bip138,secure_memory}`;
-* `ports/nexus5/platform/**` — fbdev/evdev/BSP/power/FreeRTOS/NVS shims;
+* `components/nexus5/platform/**` — fbdev/evdev/BSP/power/FreeRTOS/NVS shims;
 * `components/camera/**`, `components/nfc/**`, `components/seedkeeper/**`;
 * LVGL 9.5 with fbdev/evdev.
 
@@ -202,8 +202,8 @@ remains the shipped default.  Build it in a separate tree so the shipped
 binary is untouched:
 
 ```sh
-cmake -S ports/nexus5 -B /tmp/kern-nexus/nexus5-inproc \
-  -DCMAKE_TOOLCHAIN_FILE=$PWD/ports/nexus5/toolchain-armhf.cmake \
+cmake -S components/nexus5 -B /tmp/kern-nexus/nexus5-inproc \
+  -DCMAKE_TOOLCHAIN_FILE=$PWD/components/nexus5/toolchain-armhf.cmake \
   -DCMAKE_BUILD_TYPE=Release \
   -DMBEDTLS_ROOT=/tmp/kern-nexus/artifacts/deps/mbedtls-armhf \
   -DZLIB_ROOT=/tmp/kern-nexus/artifacts/deps/zlib-armhf \
@@ -241,7 +241,7 @@ bash scripts/build-image-recovery.sh --devmode   # kern-by-default dev image (no
 ```
 
 The script builds the init stub (into `/tmp/kern-nexus`, not
-`rootfs/stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
+`components/init-stub/stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
 firmware, and then makes the boot image:
 
 ```
@@ -374,28 +374,7 @@ focus step, `A` release manual focus, `R`/`r` full/cached refocus, `q`
 snapshot (exposure, gain, luma).  `q` is what the bridge uses to start
 each preview from the sensor's current state.
 
-## 8. Boot-chain bootstrap
-
-Before kern is buildable, prove the TWRP/init/service/seal path with the
-placeholder:
-
-```sh
-bash scripts/build-bootstrap.sh
-# /tmp/kern-nexus/boot-kern-bootstrap.img       (sealed, TWRP default)
-# /tmp/kern-nexus/boot-kern-bootstrap-audit.img (adb on)
-```
-
-`tools/bringup/placeholder.c` draws a checkerboard and logs to `/dev/kmsg`.
-Use it to check:
-
-* TWRP boots with adb off in the sealed image;
-* `start-kern`/Vol+ runs only the placeholder, not TWRP in parallel;
-* `start-adb` and `start-serial` work;
-* the `/sbin/recovery` symlink and `/system/bin/sh` are present.
-
-It uses the kernel from `/tmp/kern-nexus/ko/zImage-dtb` by default; set `KERNEL_IMG=` to another kernel.
-
-## 9. Troubleshooting
+## 8. Troubleshooting
 
 | symptom | cause/fix |
 |---|---|
@@ -408,7 +387,7 @@ It uses the kernel from `/tmp/kern-nexus/ko/zImage-dtb` by default; set `KERNEL_
 | bootloop after wipe | charger auto-boots Android; Android `/system` broken; enter bootloader → Recovery |
 | TWRP/Kern text tiny or offset | framebuffer 1080×1920 stride 4352, not 4320; use the pan/commit path |
 
-## 10. What is deliberately not here
+## 9. What is deliberately not here
 
 * no Android source tree;
 * no ESP-IDF target build;

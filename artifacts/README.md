@@ -50,9 +50,3 @@ Publishing moves the previous file, unchanged, into a dated directory
 and copies the fresh build output to the fixed name above.
 Re-publishing an identical image is a no-op.  Older local folders
 (`local-YYYYMMDD/…`) were migrated into the dated layout on 2026-12-06.
-
-## Boot-chain bootstrap
-
-`$KERN_NEXUS_BUILD/boot-kern-bootstrap*.img` use `tools/bringup/placeholder.c`, not
-the real kern binary.  They exist to prove TWRP → kern-init → `/opt/kern` →
-`start-kern`/Vol+ before kern is buildable.  Do not treat them as releases.

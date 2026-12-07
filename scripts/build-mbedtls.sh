@@ -18,7 +18,7 @@ PREFIX="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
 [ -d "$SRC/include" ] || { echo "mbedTLS source looks incomplete: $SRC" >&2; exit 1; }
 
 cmake -S "$SRC" -B "$BUILD" \
-    -DCMAKE_TOOLCHAIN_FILE="$ROOT/ports/nexus5/toolchain-armhf.cmake" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT/components/nexus5/toolchain-armhf.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DENABLE_TESTING=OFF \

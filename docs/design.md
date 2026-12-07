@@ -46,27 +46,26 @@ The target use is an air-gapped signer, not a general-purpose phone.
 ```
 kern-nexus/
   kern/                 upstream kern (C, LVGL, libwally-core, cUR, k_quirc)
-  ports/nexus5/         the Linux/ARM port layer and CMake project
-  components/           ported camera and NFC components (C)
-  rootfs/               init stub, ramdisk builder, boot-image packer
-  scripts/              build, image and deploy wrappers
-  tools/                kernel profiles/build helper, host serial helper
+  components/           target components: nexus5 platform, camera, nfc,
+                        seedkeeper, init-stub (boot/ramdisk), linux (kernel
+                        patches/profiles/builder), unified-sighash (vector generator)
+  scripts/              build, image and deploy wrappers + host helpers
   linux/                kernel tree (submodule, airgap-cam-wipe)
-  tools/kernel/         kernel patches, defconfig, profiles, builder
-  artifacts/            TWRP template (tracked) + published images kern-nexus-{dev,release}.img, previous pairs rotated to artifacts/<build stamp>/ (gitignored)
+  artifacts/            TWRP template (tracked) + published images (gitignored)
   docs/                 this guide and the detail documents
 ```
 
 `kern/` is a nested git checkout, not a copy.  Keep port changes in
-`ports/`, `components/` and `rootfs/` where possible; changes inside
+`components/` where possible; changes inside
 `kern/` must be small and maintainable as patches or a branch.
 
 Build products never land in the checkout: `KERN_NEXUS_BUILD`
 (`/tmp/kern-nexus`) holds the binaries, images, the init stub, cUR's
 objects (`BUILD=` override in its Makefile) and the host test binaries.
 The 166-vector unified-sighash host test lives in kern's core suite
-(`kern/main/core/test/`); `tools/sighash` keeps only the vector generator.
-`rootfs/stub` is boot glue, not a component.  `components/camera/re/` is a
+(`kern/main/core/test/`); `components/unified-sighash` keeps only the vector generator.
+`components/init-stub` is boot/ramdisk glue (init stub, ramdisk
+builder, boot-image packer), not a kern component.  `components/camera/re/` is a
 git-ignored local RE archive and never part of the build.
 
 ## 3. Boot and delivery architecture
@@ -116,14 +115,14 @@ Full procedure: [build.md](build.md).
 
 ## 4. Port architecture
 
-`ports/nexus5/` builds the same kern application sources as the simulator,
+`components/nexus5/` builds the same kern application sources as the simulator,
 with a different platform layer:
 
 | kern dependency | ESP32-P4 implementation | nexus5 implementation |
 |---|---|---|
 | display | LCD panel + LVGL port | LVGL `LV_USE_LINUX_FBDEV` on `/dev/graphics/fb0`, plus the MSM pan/commit path |
 | touch/keys | GT911/FT5x06 + GPIO | LVGL `LV_USE_EVDEV`; `/dev/input/event1` touch, `event2` keys |
-| camera | `esp_video` + PPA | `components/camera` (MSM V4L2/ION/CPP) as a separate `camd` process; `app_video_*` bridge in `ports/nexus5` |
+| camera | `esp_video` + PPA | `components/camera` (MSM V4L2/ION/CPP) as a separate `camd` process; `app_video_*` bridge in `components/nexus5` |
 | NFC | none | `components/nfc` (BCM2079x NCI/ISO-DEP/APDU) |
 | NVS/flash | ESP NVS/SPIFFS | `/data/kern/nvs`, `/data/kern/flash` (same policy as Krux) |
 | FreeRTOS | ESP-IDF | `pthread` shims (the simulator's `esp_idf_stubs`) |
@@ -170,7 +169,7 @@ implementation).  See [hardware.md](hardware.md) for the exact nodes and
 
 The camera is a C component, not a Python daemon.  Today it runs as a
 small static binary, `camd`, spawned by the port layer; the bridge in
-`ports/nexus5/platform/app_video_camera.c` reads Y8 frames from its socket
+`components/nexus5/platform/app_video_camera.c` reads Y8 frames from its socket
 and exposes the `app_video_*` functions kern already calls:
 
 ```c

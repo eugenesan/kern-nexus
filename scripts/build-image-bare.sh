@@ -2,7 +2,7 @@
 # Build the bare-init boot image: kern (with in-process camd) as /init
 # in a minimal initramfs on an experiment kernel.  No TWRP, no
 # userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself
-# (see ports/nexus5/platform/bare_init.c and docs/design.md).
+# (see components/nexus5/platform/bare_init.c and docs/design.md).
 #
 #   bash scripts/build-image-bare.sh [--dev|--release] [--autostart]
 #                                    [--no-busybox] [--no-publish]
@@ -72,10 +72,10 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     # plus hammerhead-exp-bare.list forcing it on.
     PROFDIR="$KERN_NEXUS_BUILD/bare-profile"
     mkdir -p "$PROFDIR"
-    grep -v '^CONFIG_DEVTMPFS' "$ROOT/tools/kernel/profiles/hammerhead-keep.list" \
+    grep -v '^CONFIG_DEVTMPFS' "$ROOT/components/linux/profiles/hammerhead-keep.list" \
         > "$PROFDIR/keep.list" || true
     export KERNEL_OUT="$KERNEL_OUT_BARE"
-    export KEEPLISTS="$PROFDIR/keep.list $ROOT/tools/kernel/profiles/hammerhead-camera.list $ROOT/tools/kernel/profiles/hammerhead-exp-bare.list"
+    export KEEPLISTS="$PROFDIR/keep.list $ROOT/components/linux/profiles/hammerhead-camera.list $ROOT/components/linux/profiles/hammerhead-exp-bare.list"
     if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
         bash scripts/build-kernel.sh
     else
@@ -100,8 +100,8 @@ fi
 if [ "${SKIP_KERN:-0}" != "1" ]; then
     export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
     export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
-    cmake -S ports/nexus5 -B "$BUILD_DIR" \
-        -DCMAKE_TOOLCHAIN_FILE="$ROOT/ports/nexus5/toolchain-armhf.cmake" \
+    cmake -S components/nexus5 -B "$BUILD_DIR" \
+        -DCMAKE_TOOLCHAIN_FILE="$ROOT/components/nexus5/toolchain-armhf.cmake" \
         -DCMAKE_BUILD_TYPE=Release \
         -DMBEDTLS_ROOT="$MBEDTLS_ROOT" \
         -DZLIB_ROOT="$ZLIB_ROOT" \
@@ -182,7 +182,7 @@ BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
 EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE" \
 RAMDISK="$WORK/ramdisk.cpio.gz" \
-    bash rootfs/make-boot-image.sh \
+    bash components/init-stub/make-boot-image.sh \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
     "$KERNEL_IMG" "$OUT"
 

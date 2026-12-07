@@ -47,12 +47,15 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
   invent XBT constants.  Copy only necessary components from `../krux-nexus`
   and record the source commit/deviations in `components/<name>/README.md`.
 
-Where things are: `ports/nexus5/` is the Linux/ARM platform (BSP, camera
+Where things are: `components/nexus5/` is the Linux/ARM platform (BSP, camera
 bridge + AE/AF in `app_video_camera.c`, main loop); `components/` holds
-`camera` (camd), `nfc` and `seedkeeper` (`components/xbt/` was dropped);
+`camera` (camd), `nfc`, `seedkeeper`, the `nexus5` platform,
+`init-stub` (boot/ramdisk), `linux` (kernel patches/profiles) and
+`bitcoin` (sighash generator) (`components/xbt/` was dropped);
 `kern/` is the pinned kern fork (our additions: unified sighash in
 `main/core`, Y8 scanner/entropy pages, `main/pages/seedkeeper/*`);
-`rootfs/`, `scripts/`, `tools/`, `linux/` are boot/build/host/kernel.
+`components/init-stub/`, `components/linux/`, `scripts/`, `linux/` are
+boot/kernel-patches/build/kernel-tree.
 `components/camera/re/` is a git-ignored local RE archive — not part of the
 build; read its `README.md`/`STREAM-RESTART.md` before changing the camera
 stream lifecycle.
@@ -134,7 +137,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ## 3. Design decisions that are easy to get wrong
 
-* **AE/AF live in the bridge** (`ports/nexus5/platform/app_video_camera.c`),
+* **AE/AF live in the bridge** (`components/nexus5/platform/app_video_camera.c`),
   not in camd: Krux's controller ported to C, with a settle window after
   each change, a two-frame same-side gate, locking, and a manual hold of
   ~5 s.  camd only applies exposure/gain/luma and reports the sweep flag.
@@ -272,17 +275,19 @@ performance work.
   2026-12-06).  They are Linux/ARM-specific in this tree;
   if they are ever moved into `kern/`, guard them per target and do it as
   one deliberate move.
-* `ports/` stays outside `kern/`: it is the Linux/ARM build and platform
-  layer; folding it into kern's ESP-IDF build is possible (the simulator
-  is precedent) but not worth the merge friction while the camera is still
-  being integrated.
-* `tools/sighash` is **not** a firmware component.  The 166-vector host
-  test moved into kern's core suite (`kern/main/core/test/test_unified.c`,
-  `vectors.c`, built by `scripts/test.sh`); `tools/sighash/` keeps only
-  the vector generator and README.
-* `rootfs/stub` is boot/ramdisk glue, not a kern component; it stays under
-  `rootfs/`.  The `kern-init` binary is now built into
-  `$KERN_NEXUS_BUILD`, not `rootfs/stub/`.
+* `components/nexus5` stays outside `kern/`: it is the Linux/ARM build
+  and platform layer; folding it into kern's ESP-IDF build is possible
+  (the simulator is precedent) but not worth the merge friction while
+  the camera is still being integrated.
+* `components/unified-sighash` is **not** a firmware component.  The
+  166-vector host test moved into kern's core suite
+  (`kern/main/core/test/test_unified.c`, `vectors.c`, built by
+  `scripts/test.sh`); `components/unified-sighash/` keeps only the
+  vector generator and README.
+* `components/init-stub` is boot/ramdisk glue (init stub, ramdisk
+  builder, boot-image packer), not a kern component.  The `kern-init`
+  binary is built into `$KERN_NEXUS_BUILD`, not into the component
+  tree.
 * cUR is an upstream submodule and is left unmodified.  Its host test
   suite is built from a copy under `$KERN_NEXUS_BUILD/cur` by
   `scripts/build-cur-tests.sh`, so `src/obj` and `src/libur.a` are never
@@ -312,11 +317,10 @@ from it are the ones listed here.)
    power-off wipe trace on serial (operator-directed; the dev loop stays
    `fastboot boot`, no power-off in automated smoke tests), confirm no
    `dev_no_sleep` in `/data`.
-8. **Boot-chain bootstrap images**: device verification (built, untested).
-9. **Duplicate-secret window**: a backup whose response is lost can store
+8. **Duplicate-secret window**: a backup whose response is lost can store
    a second copy on the card; decide whether to detect/merge by label.
-10. **XBT**: activation height/network constants (blocked; do not invent).
-11. **Push** the squashed masters (§8) when told to.
+9. **XBT**: activation height/network constants (blocked; do not invent).
+10. **Push** the squashed masters (§8) when told to.
 
 ## 8. Branches, safe points and rollback (current)
 

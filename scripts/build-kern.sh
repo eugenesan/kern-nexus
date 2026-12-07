@@ -10,8 +10,8 @@ OUT="${KERN_BIN:-$KERN_NEXUS_BUILD/kern-nexus}"
 export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
 export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
 
-cmake -S ports/nexus5 -B "$BUILD" \
-    -DCMAKE_TOOLCHAIN_FILE="$ROOT/ports/nexus5/toolchain-armhf.cmake" \
+cmake -S components/nexus5 -B "$BUILD" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT/components/nexus5/toolchain-armhf.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
     -DMBEDTLS_ROOT="$MBEDTLS_ROOT" \
     -DZLIB_ROOT="$ZLIB_ROOT"

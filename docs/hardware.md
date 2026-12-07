@@ -1,7 +1,7 @@
 # Hardware, wiring and on-device interfaces
 
 Everything here was measured on the hammerhead in `krux-nexus`; it is the
-contract the `ports/nexus5` platform layer implements.  Nothing is inferred
+contract the `components/nexus5` platform layer implements.  Nothing is inferred
 from a datasheet when a measurement exists.
 
 ## 1. Board and partitions
@@ -51,7 +51,7 @@ The LVGL fbdev driver must be adapted to do the same; the stock
 `LV_USE_LINUX_FBDEV` flush alone leaves stale/torn images.
 
 Kern's UI is designed for 720×720/720×1280 etc.  On 1080×1920 it needs a
-portrait layout and font policy.  `ports/nexus5` should set
+portrait layout and font policy.  `components/nexus5` should set
 `LV_COLOR_DEPTH 32`, the 1080×1920 geometry, and the font scale; do not
 reuse the 720×720 simulator constants.
 
@@ -113,7 +113,7 @@ only the rear sensor.  The actuator is a **DW9714** VCM
 (`/dev/v4l-subdev*`, I2C).
 
 The vendor camera HAL is not used.  Camd talks V4L2/Media Controller and
-the MSM private ioctls directly; the kernel changes in `tools/kernel/patches`
+the MSM private ioctls directly; the kernel changes in `components/linux/patches`
 make the ISP/CPP path work.
 
 ### 5.2 Path and format
@@ -137,7 +137,7 @@ they differ from `CAMERA_INPUT_WIDTH/HEIGHT`; do not force the sensor to
 crop/scale in the port, not in the sensor path.
 
 **Resolved.**  The Nexus 5 path publishes **Y8 960×1280**: the bridge
-(`ports/nexus5/platform/app_video_camera.c`) reads it from camd and the
+(`components/nexus5/platform/app_video_camera.c`) reads it from camd and the
 scanner crops/scales the Y plane on the CPU, skipping the PPA.  The
 preview is an `L8` LVGL image; the decoder gets the native frame.  The
 entropy page takes a 1:1 central 800×800 crop, flipped 180° to match the
@@ -353,9 +353,9 @@ The kernel is built without:
 `CONFIG_NFC_BCM2079X=y` is the only wireless interface.  `rfkill` is a
 framework with no radio drivers behind it.  The standard image carries no
 `wpa_supplicant`, `hostapd`, `wificond`, Broadcom Wi-Fi/Bluetooth firmware
-or Bluetooth HCI tools.  The build gate `tools/check-airgap.py` enforces
+or Bluetooth HCI tools.  The build gate `scripts/check-airgap.py` enforces
 this on the kernel `.config` and the ramdisk.
 
 `CONFIG_USB_USBNET` and `CONFIG_USB_RTL8150` are now stripped by
-`tools/kernel/profiles/hammerhead.list`; the target has no USB networking
+`components/linux/profiles/hammerhead.list`; the target has no USB networking
 at all.

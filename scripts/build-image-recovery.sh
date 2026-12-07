@@ -59,14 +59,14 @@ case "$MODE" in
     name=recovery
     [ "$KERN_SEAL" = "1" ] && name=recovery-release || name=recovery-dev
     OUT="$KERN_NEXUS_BUILD/ramdisk-kern-bundled" \
-      bash rootfs/build-stub-ramdisk.sh --standard --bundle --force
+      bash components/init-stub/build-stub-ramdisk.sh --standard --bundle --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern-bundled"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
   dev)
     name=recovery-devmode
     OUT="$KERN_NEXUS_BUILD/ramdisk-kern" \
-      bash rootfs/build-stub-ramdisk.sh --force
+      bash components/init-stub/build-stub-ramdisk.sh --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
@@ -76,12 +76,12 @@ case "$MODE" in
     ;;
 esac
 
-RAMDISK="$RAMDISK" bash rootfs/make-boot-image.sh \
+RAMDISK="$RAMDISK" bash components/init-stub/make-boot-image.sh \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
     "$KERNEL_IMG" "$OUT"
 
 if [ "$MODE" = "standard" ]; then
-    python3 tools/check-airgap.py \
+    python3 scripts/check-airgap.py \
         --config "${KERNEL_CFG:-$KERN_NEXUS_BUILD/ko/.config}" \
         --ramdisk "$RAMDISK"
 fi
