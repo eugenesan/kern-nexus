@@ -1,0 +1,8 @@
+# Bare-init experiment kernel switches (exp-bare-init branch only).
+# Use with scripts/build-kernel.sh --no-wipe via KEEPLISTS; never in a
+# release image.
+#
+# No TWRP/ueventd exists in the bare boot, so the kernel must provide
+# device nodes itself: kern-as-PID1 mounts devtmpfs on /dev at startup
+# (mount(2) syscall from kern; see ports/nexus5/platform/bare_init.c).
+CONFIG_DEVTMPFS=y
