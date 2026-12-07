@@ -15,7 +15,10 @@ Generated files do not live in the checkout:
 
 This checkout's convention (see `AGENTS.md`) is `KERN_NEXUS_BUILD=/tmp/kern-nexus`,
 so the concrete paths below are under `/tmp/kern-nexus/` directly; with the
-script defaults they gain an `artifacts/build/` segment.
+script defaults they gain an `artifacts/build/` segment.  The one exception
+is publishing: verified final image pairs are copied to the checkout at
+`artifacts/kern-nexus-{dev,release}.img` (previous pairs rotate to
+`artifacts/<YYYYMMDD-HHMMSS>/`) — see §4 and `artifacts/README.md`.
 
 `scripts/env.sh` defines them; override with `KERN_NEXUS_TMP`,
 `KERN_NEXUS_BUILD` or `KERN_NEXUS_DEPS`.  The repository's `artifacts/`
@@ -102,6 +105,16 @@ KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh --no-wipe
 # -> /tmp/kern-nexus/ko/.config
 # -> /tmp/kern-nexus/ko.build.log
 ```
+
+> **Heavy development: build with WIPE disabled.**  With the wipe enabled
+> (the release default), a power-off request enters the wipe-reboot path
+> and the phone ends up powered off — painful during reboot-heavy test
+> loops.  For day-to-day development use the `--no-wipe` kernel above (or
+> `KERN_WIPE=0 bash scripts/build-kernel.sh` / through `build-all.sh`).
+> The switch is kernel-side (`CONFIG_MEMORY_WIPE*` off via
+> `hammerhead-dev-nowipe.list`); kern itself has no wipe toggle.  The
+> build prints and verifies the mode; publish/ship only wipe-enabled
+> images.
 
 The wrapper:
 
@@ -235,6 +248,30 @@ $KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
 /tmp/kern-nexus/boot-kern-standard-release.img
 /tmp/kern-nexus/boot-kern-standard-release-audit.img  # KERN_SEAL=0
 ```
+
+**Publishing a verified pair.**  Build outputs stay in
+`$KERN_NEXUS_BUILD`; the checkout copies are managed by
+`scripts/publish-images.sh`:
+
+| published name | source build output |
+|---|---|
+| `artifacts/kern-nexus-dev.img` | `boot-kern-standard-release-audit.img` (`KERN_SEAL=0`) |
+| `artifacts/kern-nexus-release.img` | `boot-kern-standard-release.img` (sealed) |
+
+```sh
+KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/publish-images.sh
+# or build+publish in one go:
+KERN_PUBLISH_IMAGES=1 KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-all.sh
+```
+
+Publishing rotates the previous pair, unchanged, to
+`artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (stamp =
+previous dev image's build time) and copies the fresh pair to the fixed
+names; re-publishing an identical pair is a no-op.  `artifacts/` is
+gitignored (except its README and the TWRP template), so these are local
+preserved copies, not tracked releases.  Scheme details:
+`artifacts/README.md`.  (Note: `kern-nexus-dev.img` is the standard-mode
+audit image above, not the separate `boot-kern-dev.img` dev-mode image.)
 
 The template is
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The header (load

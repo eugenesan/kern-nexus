@@ -25,7 +25,14 @@ Hard rules:
   commit and deviations in `components/<name>/README.md`.
 * Build products go under `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`), never
   into the checkout.  `kern/components/cUR` takes `BUILD=` for the same
-  reason.
+  reason.  Exception: published final images live at
+  `artifacts/kern-nexus-{dev,release}.img` via
+  `scripts/publish-images.sh` (previous pairs rotate to
+  `artifacts/<YYYYMMDD-HHMMSS>/`).
+* Heavy development: build the kernel with WIPE disabled
+  (`scripts/build-kernel.sh --no-wipe` or `KERN_WIPE=0`) so test-loop
+  reboots/power-off requests can't trigger the wipe power-off path.
+  Wipe-enabled is the release default; ship only those images.
 
 Build and test:
 

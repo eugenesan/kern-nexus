@@ -9,9 +9,9 @@ design, this document is what is true today.
 | outer tree | `master` (`git log -1`) |
 | kern subtree | `kern/master` on `odudex/master` (see `git -C kern log --oneline -1`) |
 | linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
-| dev image | `/tmp/kern-nexus/boot-kern-standard-release-audit.img` |
-| release image | `/tmp/kern-nexus/boot-kern-standard-release.img` |
-| preserved images | `artifacts/local-20261204/cam-wipe-{audit,release}.img` (pre-squash build of the identical tree) |
+| dev image | `artifacts/kern-nexus-dev.img` (published audit build; fresh build outputs land in `/tmp/kern-nexus/` first) |
+| release image | `artifacts/kern-nexus-release.img` (published sealed build) |
+| previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by `scripts/publish-images.sh`; see `artifacts/README.md`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
 
@@ -34,7 +34,13 @@ for the area (`build-and-deploy.md`, `hardware.md`, `bitcoin.md`,
   `start-adb` / `start-serial`.
 * Settings/PIN live in `/data/kern` as in Krux; never persist seeds or
   plaintext secrets.  Build products go under `/tmp/kern-nexus`, never into
-  the checkout.  Kern changes are committed in the `kern/` fork; the outer
+  the checkout — except published final images, which live at
+  `artifacts/kern-nexus-{dev,release}.img` (previous pairs rotate to
+  `artifacts/<build stamp>/`; see `artifacts/README.md`).
+  For heavy development, build the kernel with WIPE disabled
+  (`scripts/build-kernel.sh --no-wipe`) so reboots/power-off requests in
+  test loops can't trigger the wipe power-off path (§4).
+  Kern changes are committed in the `kern/` fork; the outer
   repo records the new submodule pointer.
 * Standard Bitcoin uses SHA256; XBT uses BLAKE2b block/PoW with the same
   tagged-SHA256 unified sighash.  Validate the 166 vectors first; do not
@@ -169,7 +175,7 @@ bash scripts/build-cur-tests.sh           # cUR alone, built from a copy in /tmp
 bash scripts/build-all.sh
 
 # dev boot without writing a partition
-fastboot boot /tmp/kern-nexus/boot-kern-standard-release-audit.img
+fastboot boot artifacts/kern-nexus-dev.img
 # then, from TWRP's adb:
 adb shell /sbin/start-kern
 
@@ -190,6 +196,22 @@ post-squash rebuild (identical kern tree) re-verified boot + QR
 scan/parse on device.  Still worth a human pass post-squash: entropy
 capture, a full SeedKeeper card write/read with a real card, and every
 menu that uses `ui_nav` push/pop.
+
+**Heavy development — WIPE disabled.**  The power-off RAM wipe is a
+release feature: with it enabled, a power-off request takes the
+wipe-reboot path and the phone ends up powered off, which fights
+reboot-heavy test loops.  While developing, build the kernel with wipe
+disabled (`KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh
+--no-wipe`, or `KERN_WIPE=0` through `build-all.sh`); the switch is
+kernel-side (`CONFIG_MEMORY_WIPE*`), kern itself has no wipe toggle.
+Publish/ship only wipe-enabled images (the kernel build prints and
+verifies which mode it produced).
+
+**Publishing.**  After a verified build, run
+`KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/publish-images.sh`
+(or set `KERN_PUBLISH_IMAGES=1` for `build-all.sh`/`build-image.sh`):
+the previous `artifacts/kern-nexus-{dev,release}.img` pair rotates to
+`artifacts/<build stamp>/` and the fresh pair takes the fixed names.
 
 Camera control socket (`/data/kern/camd-ctl.sock`, mode 0600) commands:
 `E` exposure+gain (4 bytes), `G` digital luma gain (1), `V` VMAX (2),

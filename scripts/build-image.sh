@@ -8,6 +8,9 @@
 # dev:                kern by default, /data/kern over adb, TWRP on volume-up.
 #
 # KERN_SEAL=0 builds the audit variant (adb kept on).
+# KERN_PUBLISH_IMAGES=1 (standard mode) also runs scripts/publish-images.sh,
+# which rotates artifacts/kern-nexus-{dev,release}.img and copies the fresh
+# pair in.  Publishing needs both variants present in $KERN_NEXUS_BUILD.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -61,3 +64,7 @@ if [ "$MODE" = "standard" ]; then
 fi
 bash scripts/security-check.sh "$OUT"
 echo "image: $OUT"
+
+if [ "$MODE" = "standard" ] && [ "${KERN_PUBLISH_IMAGES:-0}" = "1" ]; then
+    bash scripts/publish-images.sh
+fi

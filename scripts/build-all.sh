@@ -21,6 +21,10 @@ bash scripts/test.sh
 bash scripts/build-image.sh standard
 KERN_SEAL=0 bash scripts/build-image.sh standard
 
+if [ "${KERN_PUBLISH_IMAGES:-0}" = "1" ]; then
+    bash scripts/publish-images.sh
+fi
+
 echo "done:"
 echo "  $KERN_NEXUS_BUILD/boot-kern-standard-release.img"
 echo "  $KERN_NEXUS_BUILD/boot-kern-standard-release-audit.img"

@@ -53,7 +53,7 @@ kern-nexus/
   tools/                kernel profiles/build helper, host serial helper
   linux/                kernel tree (submodule, airgap-cam-wipe)
   tools/kernel/         kernel patches, defconfig, profiles, builder
-  artifacts/            TWRP template only; generated files go to /tmp (gitignored)
+  artifacts/            TWRP template (tracked) + published images kern-nexus-{dev,release}.img, previous pairs rotated to artifacts/<build stamp>/ (gitignored)
   docs/                 this guide and the detail documents
 ```
 

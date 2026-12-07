@@ -75,7 +75,7 @@ rootfs/      init stub source, ramdisk builder, boot-image packer
 scripts/     kernel/kern/image/deploy wrappers (build-all, test, ...)
 tools/       kernel patches/profiles, sighash host test, serial, air-gap gate
 linux/       kernel tree (submodule, airgap-cam-wipe)
-artifacts/   TWRP template; generated files go to /tmp (gitignored)
+artifacts/   TWRP template + published kern-nexus-{dev,release}.img (gitignored); builds go to /tmp
 docs/        status, design, detail documents (dated records in docs/archive/)
 
 Build products stay out of the checkout: the kern/camd binaries, the
