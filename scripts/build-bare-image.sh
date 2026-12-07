@@ -28,8 +28,10 @@ OUT="$KERN_NEXUS_BUILD/boot-kern-bare.img"
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
-    # no ueventd) and the power-off wipe disabled (--no-wipe: reboot-heavy
-    # test loops must not take the wipe power-off path).
+    # no ueventd).  The power-off wipe follows KERN_BARE_WIPE: default
+    # OFF (--no-wipe, reboot-heavy test loops must not take the wipe
+    # power-off path); KERN_BARE_WIPE=1 builds the release kernel with
+    # the wipe enabled, for flashed-recovery testing.
     #
     # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
     # ueventd provides nodes in the shipped image), and the profile
@@ -44,14 +46,25 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
         > "$PROFDIR/keep.list" || true
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KEEPLISTS="$PROFDIR/keep.list $ROOT/tools/kernel/profiles/hammerhead-camera.list $ROOT/tools/kernel/profiles/hammerhead-exp-bare.list"
-    bash scripts/build-kernel.sh --no-wipe
+    if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
+        bash scripts/build-kernel.sh
+    else
+        bash scripts/build-kernel.sh --no-wipe
+    fi
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
 grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
     echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
-if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
-    echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y" >&2; exit 1
+if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
+    grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
+    grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
+        echo "!! KERN_BARE_WIPE=1 but the power-off wipe is not enabled" >&2; exit 1; }
+    echo "bare kernel: power-off wipe ENABLED (release)"
+else
+    if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
+        echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y (dev build expected; set KERN_BARE_WIPE=1 for release)" >&2; exit 1
+    fi
 fi
 
 if [ "${SKIP_KERN:-0}" != "1" ]; then

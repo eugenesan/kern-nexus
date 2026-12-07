@@ -161,3 +161,15 @@ toybox 0.7.6, but it is Bionic-dynamic (`/sbin/linker`, Android 28) —
 extracting it bare would drag linker+libs along; a static build from
 source (toybox or busybox, either is fine) is the cleaner path if the
 native CLI ever outgrows this list.
+
+**2026-12-07 (latest) — flashed-recovery release test.**  A release
+bare image (wipe-enabled kernel via `KERN_BARE_WIPE=1`, non-verbose
+camd, gate active, cache persistence) was flashed to the **recovery**
+partition and booted via `adb reboot recovery`: Vol+ at the gate
+started kern from the installed recovery image, and UI power-off then
+took the full release path — `wipe: poweroff marker found`, 1500 MB
+wiped on the wipe boot, then power-off.  Rollback from fastboot:
+`fastboot flash recovery artifacts/kern-nexus-release.img` (shipped
+TWRP+kern image) or the TWRP template
+`artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The `boot`
+partition (Android) is never touched by this experiment.
