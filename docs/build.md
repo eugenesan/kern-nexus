@@ -241,6 +241,13 @@ bash scripts/build-image-recovery.sh --dev       # dev (adb on), published
 bash scripts/build-image-recovery.sh --devmode   # kern-by-default dev image (not published)
 ```
 
+The variants use different kernels: `--release` uses the wipe-enabled
+shipped kernel in `$KERN_NEXUS_BUILD/ko`, while `--dev`/`--devmode` use a
+**no-wipe** kernel in `$KERN_NEXUS_BUILD/ko-dev` (reboot-heavy test loops
+must not take the wipe power-off path). The image script builds the
+variant kernel when it is missing or its wipe config does not match, and
+verifies the config either way; `SKIP_KERNEL=1` skips the build.
+
 The script builds the init stub (into `/tmp/kern-nexus`, not
 `components/init-stub/stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
 firmware, and then makes the boot image:

@@ -8,7 +8,8 @@ to maintain (see "Former patches/" below).  The single entry point is
 `scripts/build-kernel.sh` (preamble: tree check, wipe selection; then
 the air-gap builder body: toolchain detection, defconfig+profile
 application, compile).  Shipped kernels build into
-`$KERN_NEXUS_BUILD/ko`, bare kernels into `ko-bare` via `KERNEL_OUT`
+`$KERN_NEXUS_BUILD/ko` (dev shipped kernels into `ko-dev`, bare kernels
+into `ko-bare`) via `KERNEL_OUT`
 from `scripts/build-image-bare.sh`.  If `linux/` is missing the script
 stops with the `git submodule update --init linux` hint.
 
