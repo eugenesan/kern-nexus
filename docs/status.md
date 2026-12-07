@@ -180,6 +180,10 @@ performance work.
 
 ## 7. Next tasks, in order
 
+(The phase-by-phase bring-up plan, including its test matrix, is archived
+at [archive/bringup-plan.md](archive/bringup-plan.md); the still-open items
+from it are the ones listed here.)
+
 1. **Userspace wipe of port buffers** (NFC APDUs, SeedKeeper keys/PIN,
    camera frames, framebuffer) — a release gate.
 2. **Hide the SD/file entries** in Public Key export and descriptor

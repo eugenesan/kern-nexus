@@ -17,7 +17,8 @@ kernel, ramdisk, images and docs live outside it.
 3. The detail document for the area: `build-and-deploy.md`,
    `hardware.md`, `bitcoin.md`, `kernel-and-wipe.md`, `bringup-plan.md`.
 
-**Hard rules**
+**Hard rules** (mirrored in the repo-root `AGENTS.md`, which is canonical
+when the two differ)
 
 * LG Nexus 5 (`hammerhead`, MSM8974, ARMv7 hard-float, Linux 3.4), one
   static binary.  No Python/MicroPython, no network stack, Wi-Fi,

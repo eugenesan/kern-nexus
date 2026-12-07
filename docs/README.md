@@ -16,7 +16,7 @@ Start with the blueprint; it is the overview and the coding-agent brief.
 | [STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) | camd-in-kern experiment (default off) |
 | [UPSTREAM-PORTABILITY.md](UPSTREAM-PORTABILITY.md) | what upstream adoption of unified sighash/SeedKeeper needs |
 | [REVIEW-2026-12-06.md](REVIEW-2026-12-06.md) | security/code/docs audit of 2026-12-06 |
-| [bringup-plan.md](bringup-plan.md) | phases, exit criteria, test matrix, open decisions |
+| [archive/bringup-plan.md](archive/bringup-plan.md) | archived bring-up phases, exit criteria and test matrix |
 
 Reference material lives in the sibling `../krux-nexus` tree:
 
