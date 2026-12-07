@@ -11,6 +11,13 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 option(KERN_CAMERA_IN_PROCESS
        "Fold camd into kern (experimental, default OFF)" OFF)
 
+# Bare-metal experiment: kern runs as PID 1 on a bare kernel (initramfs
+# /init, no TWRP, no userspace).  PID 1 mounts proc/sysfs/devtmpfs itself
+# and forks a native serial shell before app threads start.  Default OFF;
+# the shipped TWRP-context build is unchanged.  See docs/bare-init.md.
+option(KERN_BARE_INIT
+       "Run kern as PID 1 on a bare kernel (experimental, default OFF)" OFF)
+
 set(KERN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../kern")
 set(PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SIM_PLATFORM "${KERN_DIR}/simulator/platform")
@@ -232,6 +239,7 @@ target_compile_definitions(kern-nexus PRIVATE
     BUILD_MINIMAL=1
     BUILD_STANDARD_SECP=1
     $<$<BOOL:${KERN_CAMERA_IN_PROCESS}>:KERN_CAMERA_IN_PROCESS=1>
+    $<$<BOOL:${KERN_BARE_INIT}>:KERN_BARE_INIT=1>
     ECMULT_WINDOW_SIZE=8
     # Linux 3.4 has no getrandom(2).
     HAVE_GETRANDOM=0

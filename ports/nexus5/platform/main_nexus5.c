@@ -15,6 +15,9 @@
 #ifdef KERN_CAMERA_IN_PROCESS
 #include "kern_camera.h"
 #endif
+#ifdef KERN_BARE_INIT
+#include "bare_init.h"
+#endif
 
 #include "esp_lvgl_port.h"
 #include "esp_log.h"
@@ -49,6 +52,15 @@ int main(int argc, char **argv) {
   umask(077);
   (void)mlockall(MCL_CURRENT | MCL_FUTURE);
   (void)prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#ifdef KERN_BARE_INIT
+  /* Bare experiment: kern is PID 1.  Mount proc/sysfs/devtmpfs, bridge
+   * /dev/graphics/fb0 and fork the serial shell *before* app_main()
+   * creates threads.  Never returns to a shell/exit path: if app_main
+   * somehow returned, the LVGL loop below keeps PID 1 alive (exiting
+   * PID 1 would panic the kernel; a serial `reboot` is the way out). */
+  if (getpid() == 1)
+    bare_init_setup();
+#endif
   prepare_tmpfs_paths();
 
   app_main();
