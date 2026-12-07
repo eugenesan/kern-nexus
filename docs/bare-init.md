@@ -172,6 +172,23 @@ wiped on the wipe boot, then power-off.  Gate timeout from the
 installed image also verified: no Vol+ → plain restart → Android
 boot partition.
 
+**Dual-variant builds (2026-12-07).**  One tree builds both firmwares:
+the shipped TWRP-context image (`scripts/build-all.sh`, defaults) and
+the bare image (`scripts/build-bare-image.sh`, `KERN_BARE_INIT=ON` +
+in-process camd).  Everything bare-specific is compiled out by
+default — `bare_init.c` is wholly `#ifdef KERN_BARE_INIT`, the kern
+`esp_restart` override likewise, kernel differences are build-time
+profile/flag choices (`CONFIG_DEVTMPFS=y` via a filtered keep-list
+copy, wipe on/off) into separate build dirs (`ko/` vs `ko-bare/`,
+`nexus5/` vs `nexus5-bare/`) from the same linux tree.  The two
+framebuffer-clear spots in `bsp_nexus5.c` are bare-guarded so a
+shipped build is unchanged by this branch (cherry-pick them to master
+deliberately if wanted there); the armhf toolchain ccache launcher is
+the one intentional shared change (build acceleration only, no
+output difference).  Both variants compile-checked after the guards;
+bare boot re-verified (`framebuffer cleared` at PID1 setup, gate
+skipped via autostart, UI up).
+
 **2026-12-07 (latest) — busybox sub-shell.**  The native CLI remains
 the primary serial shell; its `sh` command forks+execs a static ARM
 busybox (`/bin/sh` in the initramfs, built by
