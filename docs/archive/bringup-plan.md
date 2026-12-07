@@ -1,3 +1,8 @@
+> **Archived 2026-12-06.**  All phases are done; the still-open items
+> (userspace buffer scrubbing, hiding SD/file entries, sealed-flash and
+> power-off-trace verification) live in [../status.md](../status.md) §7.
+> Kept for the phase exit criteria and test matrix.
+
 # Bring-up plan and acceptance tests
 
 **Status (2026-11-15):** everything through the SeedKeeper secure channel

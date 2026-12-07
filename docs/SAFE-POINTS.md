@@ -4,36 +4,41 @@ This records the known-good state **before** the in-process camd
 integration and the current Stage 1 state.  Nothing in this document is
 flashed; all device images are `fastboot boot`ed from `/tmp`.
 
-Current `master` is Stage 1 (`70d5b03`); see
-[STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) for commit IDs,
-build flags and verification evidence.  The pre-integration snapshot
-(`stable-pre-camd-integration` / `pre-camd-integration-2026-11-17`,
-`1292199`) is still the fallback if Stage 1 has to be abandoned.
+After the 2026-12-04 rebase, `master` is the fork's work squashed onto
+the old fork point `c3ee20eb` (six topic commits), and the integration
+with upstream lives on `master`; see section 5.  The
+original `master` is kept as `master-20261112`; see
+[STAGE1-CAMERA-IN-PROCESS.md](STAGE1-CAMERA-IN-PROCESS.md) for the Stage 1
+commit IDs, build flags and verification evidence.  The pre-integration
+snapshot (`stable-pre-camd-integration` /
+`pre-camd-integration-2026-11-17`, `1292199`) is still the fallback if
+Stage 1 has to be abandoned.
 
 ## 1. Kernel — in-tree branch (no build-time patches)
 
 | item | value |
 |---|---|
-| `linux/` submodule branch | `airgap/cam-xz-wipe` (shared with krux-nexus) |
-| submodule commit | `d10a28ee249` ("camera: make quiesce teardown paths idempotent"), preceded by `1d2a76cd835` (CPP timeout NULL guard) |
-| parent | `airgap/cam-xz-wipe` (`cc17c59739b`, the camera/wipe branch) |
-| outer commit pinning it | `b59c19d` (the old `airgap/cam-xz-wipe-kern` branch is retired) |
+| `linux/` submodule branch | `airgap-cam-wipe` (forked from `origin/lineage-23.2` at `59eb6b5`) |
+| submodule commit | `e0c1153e9a2` (five topic commits: camera, airgap, usb, board, config) |
+| parent | `origin/lineage-23.2` `59eb6b5` |
+| outer commit pinning it | this commit; the old `airgap/cam-xz-wipe` branch is kept for reference |
 
-The branch already contains the full `tools/kernel/patches/kern-nexus-kernel.patch`
-series (inherited from `airgap/cam-xz-wipe`) **and** the CPP timeout NULL
-guard from `tools/kernel/patches/cpp-timeout-null-guard.patch`, committed
-in-tree.  The patch files are retained for reference/bootstrapping only;
-`scripts/build-kernel.sh` applies any patch that is not yet present and
-skips the rest, so building from this branch is idempotent.
+The branch contains the camera, RAM-wipe, USB and board changes
+squashed by topic on top of upstream.  XZ kernel/initramfs compression and
+KernelSU are deliberately absent: the hammerhead bootloader cannot take XZ
+and the kernel does not need root.  The build uses GZIP, KEXEC and the
+kernel-only wipe.  The patch files in `tools/kernel/patches/` are retained
+for bootstrapping a fresh clone; `scripts/build-kernel.sh` applies only the
+ones that are not already present.
 
 To return to this kernel state:
 
 ```sh
 cd /home/user/Develop/src/kern-nexus/linux
-git checkout airgap/cam-xz-wipe
-git reset --hard d10a28ee249
+git checkout airgap-cam-wipe
+git reset --hard e0c1153e9a2
 cd ..
-# the outer tree at b59c19d already pins this exact commit
+# the outer tree already pins this exact commit
 ```
 
 ## 2. Outer tree snapshot before integration
@@ -75,7 +80,50 @@ bash scripts/build-all.sh
 * `camera-re-instr` (in the `linux/` submodule) — kernel with `[REI]` printks
   used for the RE; do not build firmware from it.
 
-## 5. Rules that still apply
+## 5. 2026-12-04 upstream rebase
+
+The `kern/` fork was squashed onto its old fork point and then rebased
+onto `odudex/Kern` master:
+
+| item | value |
+|---|---|
+| upstream base | `odudex/master` `89b2051` (2026-12-04) |
+| squashed fork point | `c3ee20eb` ("bump libwally to 1.6.1") |
+| squashed baseline | `master-squash-20261204` (`83e41df`) — six topic commits: build, psbt, camera, entropy, seedkeeper, settings |
+| integration branch | `master` (`ceb93b1`) — upstream master + the six topics + the port commits |
+| pre-rebase backup | `master-20261112` (old tip `71cb395`; outer snapshot `master-20261112` at `30e0485`) |
+| outer integration tip | `master` (current; pins the `master` kernel and `airgap-cam-wipe` linux tips) |
+| libwally pin | `9ef3f1b` (odudex `tapscript-pr-v20`, has the MuSig/miniscript flags) |
+| cUR pin | `94665e6` |
+
+The integration branch also carries:
+
+* `psbt: port unified signing to the split core` — unified sighash moved
+  into `psbt_audit.c`/`psbt_sign.c`, tests included.
+* `camera: port the Y8 scanner path to the split engine` — gray decode,
+  crop maps, tap-focus/exposure controls in `scanner_engine.c` and
+  `qr_scanner.c`.
+* `camera: port the Y8 entropy page to the pipeline rewrite` — L8
+  preview, 256-bin entropy, flip and controls.
+* `nexus5: run Secure Boot through the simulator stub` — the only new
+  ESP-only source upstream added.
+* `nexus5: reset the panel page before LVGL maps the framebuffer` —
+  prevents a stale recovery page when the panel opens on page 1.
+
+Device verification on the rework image: boot, QR scan and parse, Y8
+entropy capture to a digest, SeedKeeper menu, clean dmesg.  Host suites
+pass with the pinned mbedTLS.
+
+To return to the pre-rebase state:
+
+```sh
+cd /home/user/Develop/src/kern-nexus
+git checkout master-20261112
+git submodule update --init kern
+git -C kern checkout master-20261112
+```
+
+## 6. Rules that still apply
 
 * Never flash `boot`; development is `fastboot boot` only.
 * Delivered image goes to `recovery` (`mmcblk0p20`).

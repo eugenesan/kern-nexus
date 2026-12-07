@@ -5,8 +5,8 @@
 `kern-nexus` uses the same hammerhead 3.4 CAF kernel as `krux-nexus`:
 
 * fork: `eugenesan/android_kernel_lge_hammerhead`
-* working branch: `airgap/cam-xz-wipe`
-* head in the reference tree: `cc17c59739b`
+* working branch: `airgap-cam-wipe`
+* head: `airgap-cam-wipe` topic commits on `origin/lineage-23.2` (`59eb6b5`)
 * base for the patch series: `lineage-23.2`
 * source: `linux/` submodule, `tools/kernel/patches/kern-nexus-kernel.patch`,
   profiles in `tools/kernel/profiles/`
@@ -19,8 +19,6 @@ The patch series includes:
   `bc0ddf0` (mask CAMIF IRQ for y-only), `916fb72` (y-only VFE completion);
 * **CPP firmware loader**: `95f4b0f` (read the firmware from
   `/lib/firmware` directly);
-* **XZ**: `02da9b9` (`CONFIG_KERNEL_XZ`), `4bf26c6`
-  (`CONFIG_RD_XZ` initramfs);
 * **USB gadget/adb**: `drivers/usb/gadget/android.c` and `f_fs.c` changes
   from the same branch;
 * **memory wipe**: `wipe.c`, `sys.c`, `mm/init.c`, `init/main.c`,
@@ -37,8 +35,8 @@ as a separate opt-in patch set.
 `lineageos_hammerhead_defconfig` plus `tools/kernel/profiles/hammerhead.list`
 and `hammerhead-keep.list`:
 
-* `CONFIG_KERNEL_XZ=y` — XZ kernel (~4 MB compressed);
-* `CONFIG_RD_XZ=y` — XZ ramdisk on the `fastboot boot` path;
+* `CONFIG_KERNEL_GZIP=y` — gzip kernel (the hammerhead bootloader
+  cannot take XZ); `CONFIG_RD_GZIP=y`, `CONFIG_KEXEC` off;
 * `CONFIG_MEMORY_WIPE=y`;
 * `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`;
 * `CONFIG_NFC_BCM2079X=y`;
@@ -150,8 +148,7 @@ tree.  `KERNEL_OUT` selects another output directory.  The output must be
 on disk, not `/tmp` (tmpfs).
 
 The kernel and ramdisk are packed by `scripts/build-image.sh` using the
-TWRP template.  The image is gzip for a flashed recovery image; XZ only
-for `fastboot boot`.
+TWRP template.  The image is gzip.
 
 ## 6. Verification
 
@@ -164,7 +161,7 @@ for `fastboot boot`.
   not a crash.  Release builds keep the default (`--wipe`).
 * `scripts/build-kernel.sh` prints the final config; check
   `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`, `CONFIG_NFC_BCM2079X=y`,
-  `CONFIG_KERNEL_XZ=y`, and the radios off.
+  `CONFIG_KERNEL_GZIP=y`, `# CONFIG_KEXEC is not set`, and the radios off.
 * Boot an audit image and run `dmesg | grep wipe`; a `wipe=test` image
   wipes ~1488 MB and continues.
 * The real test: use kern's Shutdown (or `reboot -p`), watch the serial
