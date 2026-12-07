@@ -181,6 +181,11 @@ lv_display_t *bsp_display_start(void) {
   lv_init();
   pthread_once(&s_lvgl_once, init_mutex);
   open_fb();
+  /* The bootloader or recovery may leave the panel paged to the second
+   * framebuffer.  LVGL's fbdev driver mmaps from the page named by yoffset
+   * at open time, so reset it before creating the display or the app draws
+   * off-screen while the panel keeps showing the stale page. */
+  panel_commit();
   s_display = lv_linux_fbdev_create();
   if (s_display) {
     lv_linux_fbdev_set_file(s_display, FB_NODE);
