@@ -326,7 +326,7 @@ bootloader (Volume Down + Power), select Recovery, or repair Android.
 
 The same tree also builds a bare image: experiment kernel + minimal
 initramfs whose `/init` is kern itself (in-process camd), no TWRP and
-no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs itself
+no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs/debugfs itself
 (`mount(2)` syscalls; the kernel is built with `CONFIG_DEVTMPFS=y`
 for this variant via a filtered keep-list copy — the shipped kernel
 keeps it off), bridges `/dev/graphics/fb0`, auto-reaps children, and
@@ -352,7 +352,31 @@ current state: [status.md](status.md).
 * **Shell**: dev builds carry the native serial CLI plus a busybox
   sub-shell (`sh` command); release builds
   (`KERN_BARE_SHELL=OFF`) have no shell at all and accept no serial
-  input.
+  input.  Debugfs follows the shell: mounted only in shell builds
+  (`#ifdef KERN_BARE_SHELL` in PID1 setup).  The clock debugfs code
+  stays compiled in (`CONFIG_DEBUG_FS`) in both variants — with no
+  mount and no shell, it is simply unreachable in release.
+* **Modem posture**: the modem Hexagon (MPSS) is never started in kern
+  contexts — both kernels compile `CONFIG_MSM_PIL_MSS_QDSP6V5` out, so
+  no firmware is ever requested, the core stays in RPM-held reset with
+  its clocks gated, and it cannot master DDR.  Verified by clock
+  debugfs from a true cold boot (all modem clocks `rate=0 enable=0`
+  while camera clocks run) after a clean Android shutdown transition
+  as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
+  touched by kern.  Full assessment:
+  [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
+* **Boot hygiene — start kern only from complete power-off**: power off
+  fully and disconnect the USB cable, wait ~10 s, then power on (the
+  cable matters: attaching USB while off boots Android's charge
+  daemon, i.e. the Android kernel, before anything else).  Do not
+  transition into kern from a running or crashed Android session
+  (panic/watchdog warm reboot, charger boot): the modem's state across
+  those boundaries is not the verified cold-boot state above (clocks
+  gated, core in reset), and a previously started MPSS would retain
+  DDR access until reset.  Clean transitions through LK (adb reboot
+  to recovery/fastboot after Android's orderly shutdown) are fine —
+  the shutdown stops the modem — but cold power-off is the only entry
+  with no prior OS state at all.
 
 ## 11. Where the live state is
 

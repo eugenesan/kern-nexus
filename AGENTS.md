@@ -10,6 +10,9 @@ Hard rules:
 * Target is the LG Nexus 5: ARMv7-A, hard-float, Linux 3.4, static binary.
 * Never flash `boot`.  Dev images are `fastboot boot`; the delivered image
   is written to `recovery`.
+* Start kern only from a complete power-off with the USB cable
+  disconnected (design §10) — never from warm/panic/charger-boot
+  transitions out of Android (unknown modem/memory state).
 * No network stack, Wi-Fi, Bluetooth or cellular code.  NFC is the only
   wireless interface.
 * No Python or MicroPython on the target.  Camera/NFC are C

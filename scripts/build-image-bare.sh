@@ -80,6 +80,10 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
         > "$PROFDIR/keep.list" || true
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KEEPLISTS="$PROFDIR/keep.list $ROOT/components/linux/profiles/hammerhead-camera.list $ROOT/components/linux/profiles/hammerhead-exp-bare.list"
+    # The only dev/release kernel delta is the wipe (devtmpfs =y in
+    # both).  Clock debugfs stays compiled in (CONFIG_DEBUG_FS) in both;
+    # release simply never mounts debugfs (see bare_init.c), so the
+    # hierarchy is unreachable there.
     if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
         bash scripts/build-kernel.sh
     else
