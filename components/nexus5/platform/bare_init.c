@@ -928,10 +928,14 @@ int bare_init_setup(void) {
   bare_mount("proc", "/proc", "proc");
   bare_mount("sysfs", "/sys", "sysfs");
   bare_mount("devtmpfs", "/dev", "devtmpfs");
+#ifdef KERN_BARE_SHELL
   /* debugfs: clock/regulator state for the serial shell (e.g. proving
-   * the modem Q6 clocks stay gated in bare boots). */
+   * the modem Q6 clocks stay gated in bare boots).  Dev/shell builds
+   * only — release builds neither mount it nor compile it in (the
+   * --release kernel build forces CONFIG_DEBUG_FS=n). */
   mkdir("/sys/kernel/debug", 0755);
   bare_mount("debugfs", "/sys/kernel/debug", "debugfs");
+#endif
 
   /* The BSP opens /dev/graphics/fb0 (a ueventd symlink under TWRP);
    * devtmpfs provides /dev/fb0.  Bridge the path here. */

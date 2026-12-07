@@ -352,7 +352,10 @@ current state: [status.md](status.md).
 * **Shell**: dev builds carry the native serial CLI plus a busybox
   sub-shell (`sh` command); release builds
   (`KERN_BARE_SHELL=OFF`) have no shell at all and accept no serial
-  input.
+  input.  Debugfs follows the shell: mounted only in shell builds,
+  and the release bare kernel compiles the clock debugfs hierarchy
+  out entirely (`CONFIG_MSM_CLOCK_DEBUG=n`; `CONFIG_DEBUG_FS` itself
+  stays for tracing).
 * **Modem posture**: the modem Hexagon (MPSS) is never started in kern
   contexts — both kernels compile `CONFIG_MSM_PIL_MSS_QDSP6V5` out, so
   no firmware is ever requested, the core stays in RPM-held reset with

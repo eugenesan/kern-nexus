@@ -80,6 +80,14 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
         > "$PROFDIR/keep.list" || true
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KEEPLISTS="$PROFDIR/keep.list $ROOT/components/linux/profiles/hammerhead-camera.list $ROOT/components/linux/profiles/hammerhead-exp-bare.list"
+    if [ "$VARIANT" = "release" ]; then
+        # Release kernels compile the clock debugfs hierarchy out
+        # (CONFIG_MSM_CLOCK_DEBUG=n; dev kernels keep it for shell-side
+        # clock inspection).  DEBUG_FS itself stays (tracing selects it).
+        printf 'CONFIG_MSM_CLOCK_DEBUG=n\n' > "$PROFDIR/noclockdebug.list"
+        KEEPLISTS="$KEEPLISTS $PROFDIR/noclockdebug.list"
+        export KEEPLISTS
+    fi
     if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
         bash scripts/build-kernel.sh
     else
@@ -94,6 +102,8 @@ if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
     grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
     grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
         echo "!! KERN_BARE_WIPE=1 but the power-off wipe is not enabled" >&2; exit 1; }
+    grep -q '^# CONFIG_MSM_CLOCK_DEBUG is not set' "$KERNEL_OUT_BARE/.config" || {
+        echo "!! release bare kernel must have CONFIG_MSM_CLOCK_DEBUG=n" >&2; exit 1; }
     echo "bare kernel: power-off wipe ENABLED (release)"
 else
     if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
