@@ -27,6 +27,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <termios.h>
 #include <unistd.h>
 
 static void bare_log(const char *fmt, ...) {
@@ -195,11 +196,40 @@ static void shell_dispatch(int fd, char *line) {
   }
 }
 
+/* Open the serial device without ever blocking on carrier: a blocking
+ * tty open waits for DCD unless CLOCAL is set, and nothing in a bare
+ * boot sets it (TWRP/Android init does that for its console; we have no
+ * init).  Open O_NONBLOCK, then set CLOCAL|CREAD|CS8 at 115200 ourselves
+ * and clear O_NONBLOCK.  Canonical mode + echo stay as the tty defaults,
+ * so typed lines arrive line-buffered with local echo. */
+static int open_serial(void) {
+  int fd = open("/dev/ttyHSL0", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  const char *name = "/dev/ttyHSL0";
+  if (fd < 0) {
+    fd = open("/dev/console", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    name = "/dev/console";
+  }
+  if (fd < 0)
+    return -1;
+
+  struct termios tio;
+  if (tcgetattr(fd, &tio) == 0) {
+    tio.c_cflag |= (CLOCAL | CREAD | CS8);
+    tio.c_cflag &= ~(PARENB | CSTOPB);
+    cfsetispeed(&tio, B115200);
+    cfsetospeed(&tio, B115200);
+    tcsetattr(fd, TCSANOW, &tio);
+  }
+  int flags = fcntl(fd, F_GETFL);
+  if (flags >= 0)
+    fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+  bare_log("serial shell opened %s (fd %d)", name, fd);
+  return fd;
+}
+
 int bare_shell_main(void) {
   for (;;) {
-    int fd = open("/dev/ttyHSL0", O_RDWR | O_CLOEXEC);
-    if (fd < 0)
-      fd = open("/dev/console", O_RDWR | O_CLOEXEC);
+    int fd = open_serial();
     if (fd < 0) {
       sleep(2);
       continue;
