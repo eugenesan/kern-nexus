@@ -142,6 +142,22 @@ power-off RAM wipe does not cover this case (it triggers on the
 power-off path only, over free pages, and fbdev smem is a reserved
 carveout) — the explicit clears above are the layer for it.
 
-Next milestones: Vol+ start gating (design only so far), persistence
-(mount userdata/cache from PID1 instead of ramfs), busybox/toybox
-shell replacing the native CLI if ever needed.
+**2026-12-07 (later still) — Vol+ gate + persistence verified.**
+The gate runs after the shell/fw forks (serial live during the
+window; `kern_bare.autostart=1` / `kern_bare.gate_ms=` cmdline knobs
+for dev cycles): hold Vol+ → kern starts (EVIOCGKEY initial state or
+key event inside the 8 s window); timeout → framebuffer cleared,
+plain restart to the boot partition.  Verified both paths on device
+(press → UI up; no press → `Restarting system.` → Android boot,
+`bootreason=reboot`).  One bug found en route: plain restart must use
+`LINUX_REBOOT_CMD_RESTART`, not RESTART2 with a NULL reason (EFAULT;
+the gate's fail-open start covered it until fixed).  Persistence:
+PID1 mounts the cache partition (`mmcblk0p27`, ext4) on `/data` by
+default (`kern_bare.persist=cache|userdata|ramfs`; never formats,
+falls back to ramfs on failure) — a shell-created marker file
+survived a reboot on cache, and QR scanning works with the
+cache-backed `/data`.  Shell choice for the future: TWRP carries
+toybox 0.7.6, but it is Bionic-dynamic (`/sbin/linker`, Android 28) —
+extracting it bare would drag linker+libs along; a static build from
+source (toybox or busybox, either is fine) is the cleaner path if the
+native CLI ever outgrows this list.

@@ -19,6 +19,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/input.h>
 #include <linux/netlink.h>
 #include <linux/reboot.h>
 #include <signal.h>
@@ -90,9 +91,14 @@ static int bare_restart(const char *reason) {
    * driver understands ("bootloader", "recovery", ...).  NULL = plain
    * restart, which boots the boot partition (Android when the bare
    * image lives in recovery). */
-  long rc = syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
-                    LINUX_REBOOT_CMD_RESTART2, reason);
-  return (int)rc;
+  /* RESTART2 copies the reason string from userspace — passing NULL
+   * there is EFAULT (learned the hard way via the gate timeout path).
+   * Plain restart (Android/boot partition) uses CMD_RESTART. */
+  if (reason)
+    return (int)syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+                        LINUX_REBOOT_CMD_RESTART2, reason);
+  return (int)syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+                      LINUX_REBOOT_CMD_RESTART, NULL);
 }
 
 static void shell_write_all(int fd, const char *s) {
@@ -129,6 +135,7 @@ static void shell_help(int fd) {
                   "  shm                  dump camd frame header (/tmp/kern/frame)\r\n"
                   "  ps                   list processes (pid, state, cmdline)\r\n"
                   "  stack                kernel stacks of all threads\r\n"
+                  "  touch <path>         create an empty file\r\n"
                   "  reboot [bootloader|recovery|android]\r\n"
                   "                       restart (default: bootloader)\r\n"
                   "  poweroff             power off (no-wipe kernels only;\r\n"
@@ -357,6 +364,18 @@ static void shell_dispatch(int fd, char *line) {
       shell_cat(fd, arg);
     else
       shell_write_all(fd, "cat: path required\r\n");
+  } else if (strcmp(cmd, "touch") == 0) {
+    if (arg && *arg) {
+      int f = open(arg, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+      if (f >= 0) {
+        close(f);
+        shell_print(fd, "touch: %s\r\n", arg);
+      } else {
+        shell_print(fd, "touch: %s: %s\r\n", arg, strerror(errno));
+      }
+    } else {
+      shell_write_all(fd, "touch: path required\r\n");
+    }
   } else if (strcmp(cmd, "reboot") == 0) {
     const char *reason = "bootloader";
     if (arg && *arg) {
@@ -708,6 +727,124 @@ int bare_fw_main(void) {
   return 0;
 }
 
+/* ---- kernel cmdline knobs (kern_bare.*) --------------------------------
+ * kern_bare.autostart=1        skip the Vol+ gate (dev/fastboot cycles)
+ * kern_bare.gate_ms=<n>        Vol+ window in ms (default 8000)
+ * kern_bare.persist=cache|userdata|ramfs   /data backing (default cache)
+ */
+static char g_cmdline[512];
+
+static void bare_read_cmdline(void) {
+  int fd = open("/proc/cmdline", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    g_cmdline[0] = '\0';
+    return;
+  }
+  ssize_t n = read(fd, g_cmdline, sizeof(g_cmdline) - 1);
+  close(fd);
+  g_cmdline[n > 0 ? n : 0] = '\0';
+}
+
+static int bare_cmdline_has(const char *key) {
+  size_t len = strlen(key);
+  const char *p = g_cmdline;
+  while ((p = strstr(p, key)) != NULL) {
+    int before_ok = (p == g_cmdline || p[-1] == ' ');
+    char after = p[len];
+    if (before_ok && (after == '\0' || after == ' ' || after == '='))
+      return 1;
+    p += len;
+  }
+  return 0;
+}
+
+static int bare_cmdline_int(const char *key, int def) {
+  char pat[48];
+  snprintf(pat, sizeof(pat), "%s=", key);
+  const char *p = strstr(g_cmdline, pat);
+  if (!p)
+    return def;
+  return atoi(p + strlen(pat));
+}
+
+static void bare_mount_persist(void) {
+  const char *dev = NULL;
+  const char *kind = "cache";
+  if (strstr(g_cmdline, "kern_bare.persist=ramfs")) {
+    bare_log("persist=ramfs: /data is volatile rootfs");
+    return;
+  }
+  if (strstr(g_cmdline, "kern_bare.persist=userdata")) {
+    dev = "/dev/mmcblk0p28";
+    kind = "userdata";
+  } else {
+    dev = "/dev/mmcblk0p27"; /* cache: ext4, not FBE-encrypted, expendable */
+  }
+  mkdir("/data", 0755);
+  if (mount(dev, "/data", "ext4", 0, NULL) == 0) {
+    bare_log("mounted %s (%s) on /data (persistent)", dev, kind);
+  } else {
+    /* Never format: fall back to ramfs /data for this boot. */
+    bare_log("MOUNT FAILED %s on /data: %s (falling back to ramfs; not formatting)",
+             dev, strerror(errno));
+  }
+}
+
+static int vol_key_down(int fd) {
+  unsigned char state[16];
+  memset(state, 0, sizeof(state));
+  if (ioctl(fd, EVIOCGKEY(sizeof(state)), state) < 0)
+    return 0;
+  if (KEY_VOLUMEUP / 8 >= (int)sizeof(state))
+    return 0;
+  return (state[KEY_VOLUMEUP / 8] >> (KEY_VOLUMEUP % 8)) & 1;
+}
+
+/* Vol+ start gate (init-stub semantics): hold Vol+ during the window to
+ * start kern; otherwise reboot to the boot partition (Android when this
+ * image is installed in recovery).  Runs after the shell/fw children are
+ * forked, so serial is live during the window.  Fail-open on any error
+ * (no key device, restart syscall failure) so the phone never wedges. */
+static void bare_vol_gate(void) {
+  if (bare_cmdline_has("kern_bare.autostart")) {
+    bare_log("gate skipped (kern_bare.autostart); starting kern");
+    return;
+  }
+  int window_ms = bare_cmdline_int("kern_bare.gate_ms", 8000);
+  int fd = open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) {
+    bare_log("gate: no key device (%s); starting kern anyway", strerror(errno));
+    return;
+  }
+  bare_log("gate: hold Vol+ within %d ms to start kern (else reboot to Android)", window_ms);
+  int started = vol_key_down(fd);
+  int elapsed = 0;
+  while (!started && elapsed < window_ms) {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    if (poll(&pfd, 1, 200) > 0 && (pfd.revents & POLLIN)) {
+      struct input_event ev;
+      if (read(fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev) && ev.type == EV_KEY &&
+          ev.code == KEY_VOLUMEUP && ev.value != 0)
+        started = 1;
+    }
+    elapsed += 200;
+  }
+  close(fd);
+  if (started) {
+    bare_log("gate: Vol+ detected; starting kern");
+    return;
+  }
+  bare_log("gate: no Vol+ within %d ms; rebooting to Android (boot partition)", window_ms);
+  bare_fb_clear();
+  sync();
+  if (bare_restart(NULL) != 0) {
+    bare_log("gate: restart failed (%s); starting kern anyway", strerror(errno));
+    return;
+  }
+  /* bare_restart does not return on success. */
+  bare_log("gate: restart returned; starting kern anyway");
+}
+
 int bare_init_setup(void) {
   if (getpid() != 1)
     return 0;
@@ -744,6 +881,8 @@ int bare_init_setup(void) {
   bare_fb_clear();
 
   mkdir("/data", 0755);
+  bare_read_cmdline();
+  bare_mount_persist();
   /* camd (in-process child) publishes frames through /tmp/kern/frame and
    * keeps state files in /tmp/kern; it only ever mkdir()s that one level,
    * so /tmp itself must exist.  /data/local/tmp carries its log ring. */
@@ -775,6 +914,9 @@ int bare_init_setup(void) {
   } else {
     bare_log("serial shell forked (pid %d); kern continues to UI init", (int)shell);
   }
+
+  /* Vol+ gate last: serial + firmware servants are already running. */
+  bare_vol_gate();
 
   bare_log("PID 1 setup done; starting kern");
   return 0;

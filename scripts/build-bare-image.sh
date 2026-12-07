@@ -105,6 +105,15 @@ EOF
 
 # Pack with the template's header verbatim (load addresses, page size,
 # and its cmdline — which already carries console=ttyHSL0,115200,n8).
+# Experiment knobs ride along appended to that cmdline:
+#   KERN_BARE_AUTOSTART=1     skip the Vol+ gate (dev fastboot cycles)
+#   KERN_BARE_PERSIST=cache|userdata|ramfs   /data backing (default cache)
+#   KERN_BARE_GATE_MS=<n>     Vol+ window override (default 8000)
+BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
+[ "${KERN_BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.autostart=1"
+[ -n "${KERN_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$KERN_BARE_GATE_MS"
+echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
+EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE" \
 RAMDISK="$WORK/ramdisk.cpio.gz" \
     bash rootfs/make-boot-image.sh \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
