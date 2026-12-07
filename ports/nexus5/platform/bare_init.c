@@ -35,6 +35,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -133,6 +134,7 @@ static void shell_help(int fd) {
                   "  ls [path]            list a directory (default /dev)\r\n"
                   "  cat <path>           print a file (last 16 KiB if larger)\r\n"
                   "  shm                  dump camd frame header (/tmp/kern/frame)\r\n"
+                  "  sh                   busybox shell on this serial line\r\n"
                   "  ps                   list processes (pid, state, cmdline)\r\n"
                   "  stack                kernel stacks of all threads\r\n"
                   "  touch <path>         create an empty file\r\n"
@@ -330,6 +332,33 @@ static void shell_ps(int fd, int with_stacks) {
   closedir(d);
 }
 
+/* Fork+exec the static busybox shell embedded in the initramfs
+ * (/bin/sh) on this serial line, returning to the native CLI when it
+ * exits.  The native shell ignores SIGINT while busybox runs (both
+ * share the tty foreground): Ctrl-C must hit busybox's jobs, not us. */
+static void shell_busybox(int fd) {
+  pid_t pid = fork();
+  if (pid < 0) {
+    shell_print(fd, "sh: fork: %s\r\n", strerror(errno));
+    return;
+  }
+  if (pid == 0) {
+    dup2(fd, STDIN_FILENO);
+    dup2(fd, STDOUT_FILENO);
+    dup2(fd, STDERR_FILENO);
+    setenv("PATH", "/bin:/sbin", 1);
+    setenv("HOME", "/root", 1);
+    execl("/bin/sh", "sh", "-i", (char *)NULL);
+    _exit(127);
+  }
+  signal(SIGINT, SIG_IGN);
+  int st;
+  while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
+    ;
+  signal(SIGINT, SIG_DFL);
+  shell_print(fd, "[busybox sh exited]\r\n");
+}
+
 static void shell_dispatch(int fd, char *line) {
   /* Tokenise a copy: first word is the command, rest is its argument. */
   char *save = NULL;
@@ -357,6 +386,8 @@ static void shell_dispatch(int fd, char *line) {
     shell_ps(fd, 0);
   } else if (strcmp(cmd, "stack") == 0) {
     shell_ps(fd, 1);
+  } else if (strcmp(cmd, "sh") == 0) {
+    shell_busybox(fd);
   } else if (strcmp(cmd, "shm") == 0) {
     shell_shm(fd);
   } else if (strcmp(cmd, "cat") == 0) {
@@ -441,6 +472,9 @@ static int open_serial(void) {
 }
 
 int bare_shell_main(void) {
+  /* PID 1 installed SIGCHLD=SIG_IGN (auto-reap) before forking us;
+   * restore the default so our own forks (busybox sh) can be waited on. */
+  signal(SIGCHLD, SIG_DFL);
   for (;;) {
     int fd = open_serial();
     if (fd < 0) {

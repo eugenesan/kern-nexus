@@ -170,7 +170,22 @@ started kern from the installed recovery image, and UI power-off then
 took the full release path — `wipe: poweroff marker found`, 1500 MB
 wiped on the wipe boot, then power-off.  Gate timeout from the
 installed image also verified: no Vol+ → plain restart → Android
-boot partition.  Rollback from fastboot:
+boot partition.
+
+**2026-12-07 (latest) — busybox sub-shell.**  The native CLI remains
+the primary serial shell; its `sh` command forks+execs a static ARM
+busybox (`/bin/sh` in the initramfs, built by
+`scripts/build-busybox.sh` from busybox 1.36.1: seeded
+android_defconfig resolved in batch mode, `CONFIG_STATIC` forced on
+the resolved config, TC/SELINUX off) and returns to the native prompt
+on `exit`.  Verified on device: busybox prompt, `mount` (proc/sysfs/
+devtmpfs/cache-on-/data), `uname`, clean exit, reboot to fastboot.
+Build lessons: busybox's kconfig `conf` prompts for every NEW symbol
+in oldconfig/defconfig modes here (seed the KBUILD_DEFCONFIG file and
+it resolves in batch mode), `silentoldconfig` refuses redirected
+stdin, and a PATH ccache wrapper named as the cross compiler makes
+ccache recursively invoke itself — busybox builds uncached (~2 min);
+kern/kernel builds keep ccache.  Rollback from fastboot:
 `fastboot flash recovery artifacts/kern-nexus-release.img` (shipped
 TWRP+kern image) or the TWRP template
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The `boot`

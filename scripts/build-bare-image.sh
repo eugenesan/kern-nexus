@@ -114,6 +114,27 @@ dir /lib/firmware 755 0 0
 file /init $KERN_BIN_BARE 755 0 0
 file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0
 EOF
+# Static busybox (scripts/build-busybox.sh) as /bin/sh for the native
+# shell's `sh` command.  KERN_BARE_BUSYBOX=0 skips it entirely.
+BUSYBOX_BIN="$KERN_NEXUS_BUILD/busybox-armhf"
+if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
+    [ -x "$BUSYBOX_BIN" ] || bash scripts/build-busybox.sh
+    if [ -x "$BUSYBOX_BIN" ]; then
+        {
+            echo "dir /bin 755 0 0"
+            echo "dir /root 700 0 0"
+            echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
+            echo "slink /bin/sh busybox 777 0 0"
+            for app in ls cat echo mount umount mkdir rm cp mv touch chmod \
+                       dmesg ps free sync kill id uname sleep hexdump \
+                       md5sum base64 hostname reboot poweroff halt; do
+                echo "slink /bin/$app busybox 777 0 0"
+            done
+        } >> "$LIST"
+        echo "bare image: busybox included ($BUSYBOX_BIN)"
+    fi
+fi
+
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
 # Pack with the template's header verbatim (load addresses, page size,
