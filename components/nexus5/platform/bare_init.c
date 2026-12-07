@@ -928,6 +928,10 @@ int bare_init_setup(void) {
   bare_mount("proc", "/proc", "proc");
   bare_mount("sysfs", "/sys", "sysfs");
   bare_mount("devtmpfs", "/dev", "devtmpfs");
+  /* debugfs: clock/regulator state for the serial shell (e.g. proving
+   * the modem Q6 clocks stay gated in bare boots). */
+  mkdir("/sys/kernel/debug", 0755);
+  bare_mount("debugfs", "/sys/kernel/debug", "debugfs");
 
   /* The BSP opens /dev/graphics/fb0 (a ueventd symlink under TWRP);
    * devtmpfs provides /dev/fb0.  Bridge the path here. */

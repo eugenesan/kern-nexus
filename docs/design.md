@@ -326,7 +326,7 @@ bootloader (Volume Down + Power), select Recovery, or repair Android.
 
 The same tree also builds a bare image: experiment kernel + minimal
 initramfs whose `/init` is kern itself (in-process camd), no TWRP and
-no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs itself
+no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs/debugfs itself
 (`mount(2)` syscalls; the kernel is built with `CONFIG_DEVTMPFS=y`
 for this variant via a filtered keep-list copy — the shipped kernel
 keeps it off), bridges `/dev/graphics/fb0`, auto-reaps children, and
