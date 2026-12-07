@@ -278,6 +278,12 @@ static const struct camera *cam = &cam_rear;
  * heap -- on this 8974 the allocation fails with ENOENT. */
 static unsigned int ion_mask_override = 0;
 
+/* Whether the ISP-IF should be given both virtual channels. */
+static int two_cids = 0;
+/* Whether the ISP-IF's crop is enabled. */
+static int crop_enable = 1;
+static int send_capture_config = 1;
+
 /* the camera node's session id (the video node number), taken from the
  * events: 1 for the rear camera, 2 for the front */
 static unsigned int session_id = 1;
@@ -1040,7 +1046,6 @@ static unsigned char *latest_y = NULL;
  * copy for a QR retry without racing the capture thread, which only
  * ever writes the other one.
  */
-#endif
 
 static unsigned char *bounce_buf[2];
 static int bounce_pub = -1;
