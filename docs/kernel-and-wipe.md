@@ -152,7 +152,7 @@ or applies `tools/kernel/patches/kern-nexus-kernel.patch` to a `lineage-23.2`
 tree.  `KERNEL_OUT` selects another output directory.  The output must be
 on disk, not `/tmp` (tmpfs).
 
-The kernel and ramdisk are packed by `scripts/build-image.sh` using the
+The kernel and ramdisk are packed by `scripts/build-image-recovery.sh` using the
 TWRP template.  The image is gzip.
 
 ## 6. Verification

@@ -12,7 +12,7 @@
 wrapper.  `KEEPLISTS=` overrides the keep-lists (space-separated paths) —
 do not edit a tracked profile for a one-off diagnostic build.
 
-`check-airgap.py` is called by `scripts/build-image.sh` for the standard
+`check-airgap.py` is called by `scripts/build-image-recovery.sh` for the standard
 image:
 
 ```sh

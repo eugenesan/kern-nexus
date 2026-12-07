@@ -16,7 +16,7 @@ Build inputs that must live in the checkout.  Everything generated goes to
 Override the roots with `KERN_NEXUS_TMP`, `KERN_NEXUS_BUILD` or
 `KERN_NEXUS_DEPS`; see `scripts/env.sh`.
 
-`scripts/build-image.sh` writes the standard image to
+`scripts/build-image-recovery.sh` writes the standard image to
 `$KERN_NEXUS_BUILD/boot-kern-standard-release.img` (or `...-audit.img` with
 `KERN_SEAL=0`).  The image is flashed to the **recovery** partition
 (`mmcblk0p20`), never to `boot`.
@@ -27,28 +27,29 @@ point the roots at a persistent disk.
 
 ## Published images
 
-Final image pairs are published here (gitignored; this directory is the
-one exception to "generated files go to /tmp"):
+Final images are published here by the image builders (gitignored;
+this directory is the one exception to "generated files go to /tmp"):
 
 | path | what |
 |---|---|
-| `kern-nexus-dev.img` | latest **dev** image: standard audit build (`KERN_SEAL=0`, adb on; `fastboot boot` this) |
-| `kern-nexus-release.img` | latest **release** image: sealed standard build (flash to `recovery`) |
-| `<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` | previous pairs, rotated at publish time and named by their build time |
-
-Publish after a successful build (and smoke test):
+| `kern-nexus-dev.img` | latest **dev** image: recovery audit build (adb on; `fastboot boot` this) |
+| `kern-nexus-release.img` | latest **release** image: sealed recovery build (flash to `recovery`) |
+| `kern-nexus-bare-dev.img` | latest bare **dev** image: shell+busybox, no-wipe kernel (`fastboot boot` only) |
+| `kern-nexus-bare-release.img` | latest bare **release** image: no shell, wipe kernel (flash to `recovery`) |
+| `<YYYYMMDD-HHMMSS>/kern-nexus-*.img` | previous images, rotated at publish time and named by their build time |
 
 ```sh
-KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/publish-images.sh
-# or, at build time: KERN_PUBLISH_IMAGES=1 bash scripts/build-all.sh
+bash scripts/build-image-recovery.sh --dev       # publishes kern-nexus-dev.img
+bash scripts/build-image-recovery.sh --release   # publishes kern-nexus-release.img
+bash scripts/build-image-bare.sh --dev           # publishes kern-nexus-bare-dev.img
+bash scripts/build-image-bare.sh --release       # publishes kern-nexus-bare-release.img
+bash scripts/build-all.sh                        # recovery pair (both published)
 ```
 
-Publishing moves the previous pair, unchanged, into a dated directory
-and copies the fresh build outputs
-(`boot-kern-standard-release{-audit,}.img` under `$KERN_NEXUS_BUILD`)
-to the fixed names above.  Re-publishing an identical pair is a no-op.
-Older local folders (`local-YYYYMMDD/…`) were migrated into the dated
-layout on 2026-12-06.
+Publishing moves the previous file, unchanged, into a dated directory
+and copies the fresh build output to the fixed name above.
+Re-publishing an identical image is a no-op.  Older local folders
+(`local-YYYYMMDD/…`) were migrated into the dated layout on 2026-12-06.
 
 ## Boot-chain bootstrap
 

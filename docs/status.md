@@ -11,7 +11,7 @@ design, this document is what is true today.
 | linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
 | dev image | `artifacts/kern-nexus-dev.img` (published audit build; fresh build outputs land in `/tmp/kern-nexus/` first) |
 | release image | `artifacts/kern-nexus-release.img` (published sealed build) |
-| previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by `scripts/publish-images.sh`; see `artifacts/README.md`) |
+| previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by the builders' integrated publish step; see `artifacts/README.md`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
 
@@ -207,11 +207,12 @@ kernel-side (`CONFIG_MEMORY_WIPE*`), kern itself has no wipe toggle.
 Publish/ship only wipe-enabled images (the kernel build prints and
 verifies which mode it produced).
 
-**Publishing.**  After a verified build, run
-`KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/publish-images.sh`
-(or set `KERN_PUBLISH_IMAGES=1` for `build-all.sh`/`build-image.sh`):
-the previous `artifacts/kern-nexus-{dev,release}.img` pair rotates to
-`artifacts/<build stamp>/` and the fresh pair takes the fixed names.
+**Publishing.**  The image builders publish directly:
+`scripts/build-image-recovery.sh --dev|--release` (and
+`scripts/build-image-bare.sh --dev|--release` for the bare variants)
+copy the fresh image to `artifacts/kern-nexus-<name>.img`, rotating
+the previous file to `artifacts/<build stamp>/`.  `build-all.sh`
+publishes both recovery variants.  `--no-publish` skips the copy.
 
 Camera control socket (`/data/kern/camd-ctl.sock`, mode 0600) commands:
 `E` exposure+gain (4 bytes), `G` digital luma gain (1), `V` VMAX (2),

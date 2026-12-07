@@ -18,13 +18,11 @@ bash scripts/build-camd.sh
 # are skipped on a machine without host mbedTLS, with a message.
 bash scripts/test.sh
 
-bash scripts/build-image.sh standard
-KERN_SEAL=0 bash scripts/build-image.sh standard
-
-if [ "${KERN_PUBLISH_IMAGES:-0}" = "1" ]; then
-    bash scripts/publish-images.sh
-fi
+bash scripts/build-image-recovery.sh --release
+bash scripts/build-image-recovery.sh --dev
 
 echo "done:"
+echo "  artifacts/kern-nexus-release.img (published)"
+echo "  artifacts/kern-nexus-dev.img (published)"
 echo "  $KERN_NEXUS_BUILD/boot-kern-standard-release.img"
 echo "  $KERN_NEXUS_BUILD/boot-kern-standard-release-audit.img"

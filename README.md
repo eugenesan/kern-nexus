@@ -55,7 +55,7 @@ bash scripts/build-kernel.sh
 bash scripts/build-kern.sh
 
 # init stub, TWRP ramdisk and boot image
-bash scripts/build-image.sh
+bash scripts/build-image-recovery.sh --devmode
 
 # development: boot without writing a partition
 adb reboot bootloader
