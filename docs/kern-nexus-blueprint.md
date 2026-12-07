@@ -365,12 +365,10 @@ These need an explicit answer before the affected work is final:
     then ask for the card; every write attempt re-selects and re-logs in;
     `6E00`/`6D00` are a lost session.  The card page runs a flow cleanup
     before deleting its screen.
-13. **XBT / BLAKE2b** — `components/xbt` has BLAKE2b, the 164-byte v2
-    header and PoW with the five official vectors, but it is not linked
-    into kern.  A signer only needs the `0x20` sighash bit; chain
-    selection and block validation are coordinator/node work.  Remaining:
-    activation height/network constants if a chain selector is ever
-    required.
+13. **XBT / BLAKE2b** — a signer only needs the `0x20` sighash bit;
+    chain selection and block validation are coordinator/node work.
+    Remaining: activation height/network constants if a chain selector
+    is ever required.  (The unwired research component was dropped.)
 
 ## 12. Prompt for the coding agent
 

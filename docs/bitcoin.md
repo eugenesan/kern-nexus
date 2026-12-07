@@ -208,10 +208,10 @@ signature hash, which remains tagged SHA256.
 
 A signer does not validate blocks.  Kern's signing path therefore only
 needs to recognise the opt-in sighash byte; chain selection, block headers
-and PoW are coordinator/node concerns.  `components/xbt` contains a
-standalone BLAKE2b/v2-header implementation with the five official Knots
-vectors, but nothing links it into kern and it is not a prerequisite for
-signing.
+and PoW are coordinator/node concerns, not a prerequisite for signing.
+(An unwired standalone BLAKE2b/v2-header research component was dropped
+from the tree on 2026-12-06; the five Knots vectors are recorded in the
+git history.)
 
 The missing XBT facts are the activation height and the network/address
 parameters.  Until those are supplied, do not add a chain selector or
