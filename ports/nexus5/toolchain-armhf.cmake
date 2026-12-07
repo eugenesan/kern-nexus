@@ -4,6 +4,17 @@ set(CMAKE_SYSTEM_VERSION 3.2.0)
 
 set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)
 set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
+
+# Use ccache when available (the kernel build already does; kern builds
+# compile a large tree repeatedly, especially the in-process/bare
+# variants).  Set CCACHE_DISABLE=1 to bypass.
+if(NOT DEFINED ENV{CCACHE_DISABLE} OR NOT "$ENV{CCACHE_DISABLE}" STREQUAL "1")
+  find_program(CCACHE_PROGRAM ccache)
+  if(CCACHE_PROGRAM)
+    set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+  endif()
+endif()
 set(CMAKE_AR arm-linux-gnueabihf-ar)
 set(CMAKE_RANLIB arm-linux-gnueabihf-ranlib)
 set(CMAKE_STRIP arm-linux-gnueabihf-strip)
