@@ -92,9 +92,10 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 
 ## 2. Kernel
 
-The kernel is the hammerhead 3.4 CAF tree with the changes in
-`components/linux/patches/kern-nexus-kernel.patch` (camera/CPP, USB gadget, wipe).
-The patch is against `lineage-23.2`.
+The kernel is the hammerhead 3.4 CAF tree (`linux/` submodule, branch
+`airgap-cam-wipe` on `origin/lineage-23.2`: camera/CPP, wipe, USB and
+board commits), configured by `components/linux/config/` +
+`components/linux/profiles/` (see `components/linux/README.md`).
 
 ```sh
 KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh
@@ -116,7 +117,7 @@ KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh --no-wipe
 > build prints and verifies the mode; publish/ship only wipe-enabled
 > images.
 
-The wrapper:
+The script:
 
 1. uses `linux/` if it is a kernel tree; otherwise clones
    `eugenesan/android_kernel_lge_hammerhead` branch `airgap-cam-wipe`
@@ -140,7 +141,7 @@ The kernel features the port depends on:
   instrumentation build may override it through `KEEPLISTS`, never by
   editing the tracked profile).
 
-`linux/README.md` explains the patch and how to regenerate it.
+`components/linux/README.md` explains the patch and how to regenerate it.
 
 ## 3. kern (the C binary)
 

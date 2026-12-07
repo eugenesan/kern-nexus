@@ -9,8 +9,9 @@
 * head: `airgap-cam-wipe` topic commits on `origin/lineage-23.2` (`59eb6b5`)
   — exact current/backup tips and rollback commands: `status.md` §8
 * base for the patch series: `lineage-23.2`
-* source: `linux/` submodule, `components/linux/patches/kern-nexus-kernel.patch`,
-  profiles in `components/linux/profiles/`
+* source: `linux/` submodule, branch `airgap-cam-wipe` on
+  `origin/lineage-23.2` (five topic commits: camera, wipe, usb,
+  board, config); defconfig/profiles in `components/linux/`
 
 The patch series includes:
 
@@ -151,9 +152,9 @@ bash scripts/build-kernel.sh
 # -> /tmp/kern-nexus/artifacts/build/ko/arch/arm/boot/zImage-dtb
 ```
 
-The script uses `linux/` when present; otherwise it clones the fork branch
-or applies `components/linux/patches/kern-nexus-kernel.patch` to a `lineage-23.2`
-tree.  `KERNEL_OUT` selects another output directory.  The output must be
+The script requires the `linux/` submodule (branch `airgap-cam-wipe`);
+if it is missing it stops with the `git submodule update --init linux`
+hint.  `KERNEL_OUT` selects another output directory.  The output must be
 on disk, not `/tmp` (tmpfs).
 
 The kernel and ramdisk are packed by `scripts/build-image-recovery.sh` using the
