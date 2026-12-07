@@ -166,7 +166,7 @@ The CMake target compiles:
 It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.
 
 `scripts/build-camd.sh` builds the camera daemon (`components/camera/camd.c`)
-as a second static binary; `build-image.sh` bundles it as
+as a second static binary; `build-image-recovery.sh` bundles it as
 `/opt/kern/camd` next to kern and the CPP firmware.  `build-all.sh` runs
 kernel, mbedTLS, zlib, kern, camd, the host tests and both images in
 order, which is the way to prove the tree still builds from scratch.
@@ -211,8 +211,8 @@ cmake -S ports/nexus5 -B /tmp/kern-nexus/nexus5-inproc \
 cmake --build /tmp/kern-nexus/nexus5-inproc -j8
 ```
 
-`build-image.sh` then picks it up with `KERN_BIN=/tmp/kern-nexus/nexus5-inproc/kern-nexus`
-(dev/audit images only; `fastboot boot`, never flash `boot`).
+`build-image-recovery.sh` then picks it up with `KERN_BIN=/tmp/kern-nexus/nexus5-inproc/kern-nexus`
+(dev images only; `fastboot boot`, never flash `boot`).
 
 The in-process camera does not write to stdout (the recovery service
 redirects it to `/dev/null`); its lifecycle log is a bounded ring.
@@ -235,8 +235,9 @@ Stage 1 verification record: [archive/STAGE1-CAMERA-IN-PROCESS.md](archive/STAGE
 ## 4. Ramdisk and boot image
 
 ```sh
-bash scripts/build-image.sh            # standard + sealed, gzip
-KERN_SEAL=0 bash scripts/build-image.sh  # audit (adb on)
+bash scripts/build-image-recovery.sh --release   # sealed standard, gzip, published
+bash scripts/build-image-recovery.sh --dev       # dev (adb on), published
+bash scripts/build-image-recovery.sh --devmode   # kern-by-default dev image (not published)
 ```
 
 The script builds the init stub (into `/tmp/kern-nexus`, not
@@ -245,33 +246,28 @@ firmware, and then makes the boot image:
 
 ```
 $KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
-/tmp/kern-nexus/boot-kern-standard-release.img
-/tmp/kern-nexus/boot-kern-standard-release-audit.img  # KERN_SEAL=0
+/tmp/kern-nexus/boot-kern-recovery-release.img
+/tmp/kern-nexus/boot-kern-recovery-dev.img  # --dev
 ```
 
-**Publishing a verified pair.**  Build outputs stay in
-`$KERN_NEXUS_BUILD`; the checkout copies are managed by
-`scripts/publish-images.sh`:
+**Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the
+standard-mode builds above also publish to `artifacts/` (previous file
+rotated unchanged to `artifacts/<YYYYMMDD-HHMMSS>/`, named by its build
+time; re-publishing an identical image is a no-op):
 
 | published name | source build output |
 |---|---|
-| `artifacts/kern-nexus-dev.img` | `boot-kern-standard-release-audit.img` (`KERN_SEAL=0`) |
-| `artifacts/kern-nexus-release.img` | `boot-kern-standard-release.img` (sealed) |
+| `artifacts/kern-nexus-recovery-dev.img` | `boot-kern-recovery-dev.img` (`--dev`) |
+| `artifacts/kern-nexus-recovery-release.img` | `boot-kern-recovery-release.img` (`--release`) |
 
-```sh
-KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/publish-images.sh
-# or build+publish in one go:
-KERN_PUBLISH_IMAGES=1 KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-all.sh
-```
-
-Publishing rotates the previous pair, unchanged, to
-`artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (stamp =
-previous dev image's build time) and copies the fresh pair to the fixed
-names; re-publishing an identical pair is a no-op.  `artifacts/` is
-gitignored (except its README and the TWRP template), so these are local
-preserved copies, not tracked releases.  Scheme details:
-`artifacts/README.md`.  (Note: `kern-nexus-dev.img` is the standard-mode
-audit image above, not the separate `boot-kern-dev.img` dev-mode image.)
+`build-all.sh` builds and publishes both.  `--no-publish` skips the
+copy.  The bare variants follow the same scheme via
+`scripts/build-image-bare.sh` (`kern-nexus-bare-{dev,release}.img`).
+`artifacts/` is gitignored (except its README and the TWRP template),
+so these are local preserved copies, not tracked releases.  Scheme
+details: `artifacts/README.md`.  (Note: `kern-nexus-recovery-dev.img` is the
+standard-mode dev image above, not the separate `boot-kern-recovery-devmode.img`
+devmode image.)
 
 The template is
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The header (load
@@ -285,27 +281,27 @@ is not used (the hammerhead bootloader cannot unpack it).
 
 | mode | image | what starts | adb | use |
 |---|---|---|---|---|
-| **standard sealed** (default) | `boot-kern-standard-release.img` | TWRP; Vol+/`start-kern` starts kern | off | delivered |
-| **standard audit** | same with `KERN_SEAL=0` | TWRP; kern on request | on | on-device audit |
-| **development** | `boot-kern-dev.img` | kern by default; Vol+ TWRP | on | bench |
+| **standard sealed** (default) | `boot-kern-recovery-release.img` | TWRP; Vol+/`start-kern` starts kern | off | delivered |
+| **standard dev** | `boot-kern-recovery-dev.img` (same with `--dev`) | TWRP; kern on request | on | on-device testing |
+| **development** | `boot-kern-recovery-devmode.img` | kern by default; Vol+ TWRP | on | bench |
 
 The sealed stub renames `/sbin/adbd` to `/sbin/adbd.off` in every path.
 `start-adb` restores it; `start-serial` is the UART fallback.
 
 ## 6. Flash and boot
 
-Development/audit: boot without writing a partition:
+Development: boot without writing a partition:
 
 ```sh
 adb reboot bootloader
-fastboot boot /tmp/kern-nexus/boot-kern-dev.img
+fastboot boot /tmp/kern-nexus/boot-kern-recovery-devmode.img
 ```
 
 Delivered firmware: write **recovery only**:
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery /tmp/kern-nexus/boot-kern-standard-release.img
+fastboot flash recovery /tmp/kern-nexus/boot-kern-recovery-release.img
 ```
 
 Then choose **Recovery mode** in the bootloader.  **Never flash `boot`.**

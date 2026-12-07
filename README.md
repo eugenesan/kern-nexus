@@ -55,14 +55,14 @@ bash scripts/build-kernel.sh
 bash scripts/build-kern.sh
 
 # init stub, TWRP ramdisk and boot image
-bash scripts/build-image.sh
+bash scripts/build-image-recovery.sh --devmode
 
 # development: boot without writing a partition
 adb reboot bootloader
-fastboot boot /tmp/kern-nexus/boot-kern-dev.img
+fastboot boot /tmp/kern-nexus/boot-kern-recovery-devmode.img
 
 # delivered: recovery only; never flash boot
-fastboot flash recovery /tmp/kern-nexus/boot-kern-standard-release.img
+fastboot flash recovery /tmp/kern-nexus/boot-kern-recovery-release.img
 ```
 
 ## Layout

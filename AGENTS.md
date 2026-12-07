@@ -26,9 +26,10 @@ Hard rules:
 * Build products go under `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`), never
   into the checkout.  `kern/components/cUR` takes `BUILD=` for the same
   reason.  Exception: published final images live at
-  `artifacts/kern-nexus-{dev,release}.img` via
-  `scripts/publish-images.sh` (previous pairs rotate to
-  `artifacts/<YYYYMMDD-HHMMSS>/`).
+  `artifacts/kern-nexus-{dev,release}.img` (bare variants:
+  `kern-nexus-bare-{dev,release}.img`) via the integrated publish
+  step in `scripts/build-image-{recovery,bare}.sh` (previous images
+  rotate to `artifacts/<YYYYMMDD-HHMMSS>/`).
 * Heavy development: build the kernel with WIPE disabled
   (`scripts/build-kernel.sh --no-wipe` or `KERN_WIPE=0`) so test-loop
   reboots/power-off requests can't trigger the wipe power-off path.

@@ -22,7 +22,7 @@ case "$MODE" in
     adb shell 'chmod 755 /data/kern/kern-nexus; setprop ctl.restart kern || (setprop ctl.stop kern; sleep 1; setprop ctl.start kern)'
     ;;
   fastboot)
-    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-dev.img}"
+    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img}"
     [ -f "$IMG" ] || { echo "no image: $IMG" >&2; exit 1; }
     adb reboot bootloader 2>/dev/null || true
     sleep 3
@@ -30,7 +30,7 @@ case "$MODE" in
     fastboot boot "$IMG"
     ;;
   recovery)
-    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-standard-release.img}"
+    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-recovery-release.img}"
     [ -f "$IMG" ] || { echo "no image: $IMG" >&2; exit 1; }
     echo "This writes the recovery partition only: $IMG"
     printf "Type RECOVERY to continue: "

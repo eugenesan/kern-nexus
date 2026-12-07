@@ -1,28 +1,58 @@
 #!/usr/bin/env bash
-# Build the bare-init experiment boot image: kern (with in-process camd)
-# as /init in a minimal initramfs on an experiment kernel.  No TWRP, no
-# userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself and
-# serves a native shell on ttyHSL0 (see ports/nexus5/platform/bare_init.c
-# and docs/bare-init.md).
+# Build the bare-init boot image: kern (with in-process camd) as /init
+# in a minimal initramfs on an experiment kernel.  No TWRP, no
+# userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself
+# (see ports/nexus5/platform/bare_init.c and docs/bare-init.md).
 #
-#   KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-bare-image.sh
-#   SKIP_KERNEL=1  reuse $KERN_NEXUS_BUILD/ko-bare
-#   SKIP_KERN=1    reuse $KERN_NEXUS_BUILD/kern-nexus-bare
+#   bash scripts/build-image-bare.sh [--dev|--release] [--autostart]
+#                                    [--no-busybox] [--no-publish]
 #
-# Output: $KERN_NEXUS_BUILD/boot-kern-bare.img — boot it with
-# `fastboot boot` ONLY.  Never flash boot/recovery with the experiment
-# image.  This build is deliberately not part of the
-# artifacts/kern-nexus-{dev,release}.img publish rotation.
+#   --dev      shell + busybox, no-wipe kernel (default)
+#              -> artifacts/kern-nexus-bare-dev.img
+#   --release  no shell, no busybox, wipe-enabled kernel
+#              -> artifacts/kern-nexus-bare-release.img
+#   --autostart  skip the Vol+ gate (dev cycles only)
+#   --no-publish build only into $KERN_NEXUS_BUILD/boot-kern-bare.img
+#   -h|--help  this usage
+#
+# Env still honored: KERN_BARE_PERSIST, KERN_BARE_GATE_MS,
+# KERN_CAM_VERBOSE (dev), SKIP_KERNEL, SKIP_KERN, JOBS.  The dev
+# image is for `fastboot boot` testing; never flash it anywhere.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
 
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+VARIANT=dev
+PUBLISH=1
+for arg in "$@"; do
+    case "$arg" in
+        --dev) VARIANT=dev ;;
+        --release) VARIANT=release ;;
+        --autostart) KERN_BARE_AUTOSTART=1 ;;
+        --no-busybox) KERN_BARE_BUSYBOX=0 ;;
+        --no-publish) PUBLISH=0 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "build-image-bare: unknown argument '$arg'" >&2; usage >&2; exit 2 ;;
+    esac
+done
+if [ "$VARIANT" = "release" ]; then
+    if [ "${KERN_BARE_AUTOSTART:-0}" = "1" ]; then
+        echo "build-image-bare: --autostart conflicts with --release" >&2
+        usage >&2; exit 2
+    fi
+    export KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_CAM_VERBOSE=OFF
+else
+    export KERN_BARE_WIPE="${KERN_BARE_WIPE:-0}"
+    export KERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}"
+fi
+
 KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
 BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
 KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
-OUT="$KERN_NEXUS_BUILD/boot-kern-bare.img"
+OUT="$KERN_NEXUS_BUILD/boot-kern-bare-${VARIANT}.img"
 
 [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
 
@@ -156,6 +186,15 @@ RAMDISK="$WORK/ramdisk.cpio.gz" \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
     "$KERNEL_IMG" "$OUT"
 
-sha256sum "$OUT"
-echo "bare image: $OUT"
-echo "boot with:  fastboot boot $OUT   (never flash)"
+if [ "$PUBLISH" = "1" ]; then
+    source "$ROOT/scripts/publish-lib.sh"
+    publish_image "bare-$VARIANT" "$OUT"
+else
+    sha256sum "$OUT"
+    echo "bare image: $OUT"
+fi
+if [ "$VARIANT" = "release" ]; then
+    echo "install with: fastboot flash recovery $OUT   (or fastboot boot to test)"
+else
+    echo "boot with:  fastboot boot $OUT   (never flash)"
+fi

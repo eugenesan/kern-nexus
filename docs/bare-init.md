@@ -1,8 +1,9 @@
 # Bare-init experiment: kern as PID 1 (no TWRP, no userspace)
 
-**Status:** experiment on branches `exp-bare-init` (outer + kern) and
-`airgap-cam-wipe-exp-bare` (linux).  Not merged to `master`; shipped
-builds are unaffected (everything bare is behind `KERN_BARE_INIT=ON`).
+**Status:** merged to `master` 2026-12-07 (pre-merge stable tips kept
+as `master-20261207` in outer/kern, `airgap-cam-wipe-20261207` in
+linux).  Shipped builds are unaffected (everything bare is behind
+`KERN_BARE_INIT=ON`; see "Dual-variant builds" in Results).
 
 ## Idea
 
@@ -64,7 +65,7 @@ single-binary.
 - `CONFIG_DEVTMPFS=y` via the documented diagnostic pattern: a
   temporary copy of `hammerhead-keep.list` with its `CONFIG_DEVTMPFS=n`
   line removed, plus `hammerhead-exp-bare.list` forcing it on
-  (`scripts/build-bare-image.sh`; tracked profiles keep `=n` — TWRP's
+  (`scripts/build-image-bare.sh`; tracked profiles keep `=n` — TWRP's
   ueventd provides nodes in the shipped image).
 - Built `--no-wipe`: reboot-heavy test loops must not take the
   power-off wipe path.
@@ -83,9 +84,9 @@ Development image (serial shell + busybox, no-wipe kernel, verbose
 camd optional):
 
 ```sh
-KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-bare-image.sh
-# -> /tmp/kern-nexus/boot-kern-bare.img
-fastboot boot /tmp/kern-nexus/boot-kern-bare.img
+bash scripts/build-image-bare.sh --dev
+# -> artifacts/kern-nexus-bare-dev.img (and $KERN_NEXUS_BUILD/boot-kern-bare.img)
+fastboot boot artifacts/kern-nexus-bare-dev.img
 # serial (ttyUSB0, 115200 8N1): kern-nexus bare: … logs, then bare-sh>
 ```
 
@@ -94,15 +95,14 @@ no shell process forked and accepts no serial input; busybox is not
 embedded; wipe-enabled kernel, release-silent camd, gate active):
 
 ```sh
-KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_NEXUS_BUILD=/tmp/kern-nexus \
-    bash scripts/build-bare-image.sh
-fastboot flash recovery /tmp/kern-nexus/boot-kern-bare.img   # when installing
+bash scripts/build-image-bare.sh --release
+fastboot flash recovery artifacts/kern-nexus-bare-release.img   # when installing
 ```
 
-Knobs: `KERN_BARE_AUTOSTART=1` (skip gate), `KERN_BARE_GATE_MS=<n>`,
-`KERN_BARE_PERSIST=cache|userdata|ramfs`, `KERN_CAM_VERBOSE=1`
-(camd printf trace to serial), `KERN_BARE_BUSYBOX=0` (omit busybox
-only), `SKIP_KERNEL=1` / `SKIP_KERN=1` (reuse build products).
+Flags/env: `--autostart` (skip gate, dev only), `--no-busybox`,
+`--no-publish`; env `KERN_BARE_PERSIST=cache|userdata|ramfs`,
+`KERN_BARE_GATE_MS=<n>`, `KERN_CAM_VERBOSE=1` (camd printf trace to
+serial), `SKIP_KERNEL=1` / `SKIP_KERN=1` (reuse build products).
 Verified: `serial shell disabled (release build)` in the boot log,
 no `bare-sh>` prompt, gate + QR working, zero `bare-sh>`/busybox
 strings in the binary and no `/bin` in the ramdisk.
@@ -195,7 +195,7 @@ boot partition.
 
 **Dual-variant builds (2026-12-07).**  One tree builds both firmwares:
 the shipped TWRP-context image (`scripts/build-all.sh`, defaults) and
-the bare image (`scripts/build-bare-image.sh`, `KERN_BARE_INIT=ON` +
+the bare image (`scripts/build-image-bare.sh`, `KERN_BARE_INIT=ON` +
 in-process camd).  Everything bare-specific is compiled out by
 default — `bare_init.c` is wholly `#ifdef KERN_BARE_INIT`, the kern
 `esp_restart` override likewise, kernel differences are build-time
@@ -224,7 +224,7 @@ it resolves in batch mode), `silentoldconfig` refuses redirected
 stdin, and a PATH ccache wrapper named as the cross compiler makes
 ccache recursively invoke itself — busybox builds uncached (~2 min);
 kern/kernel builds keep ccache.  Rollback from fastboot:
-`fastboot flash recovery artifacts/kern-nexus-release.img` (shipped
+`fastboot flash recovery artifacts/kern-nexus-recovery-release.img` (shipped
 TWRP+kern image) or the TWRP template
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The `boot`
 partition (Android) is never touched by this experiment.

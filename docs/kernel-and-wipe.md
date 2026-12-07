@@ -125,7 +125,7 @@ implement.  In this document:
 Use the build flags for development instead of a separate wipe binary:
 
 * `KERN_RELEASE=0` — development logs/features;
-* `KERN_SEAL=0` — audit/dev image with adb;
+* `KERN_SEAL=0` — dev image with adb;
 * the delivered image uses `KERN_RELEASE=1`, `KERN_SEAL=1`.
 
 The kernel does not wipe reserved memory (framebuffer, ION/camera
@@ -152,7 +152,7 @@ or applies `tools/kernel/patches/kern-nexus-kernel.patch` to a `lineage-23.2`
 tree.  `KERNEL_OUT` selects another output directory.  The output must be
 on disk, not `/tmp` (tmpfs).
 
-The kernel and ramdisk are packed by `scripts/build-image.sh` using the
+The kernel and ramdisk are packed by `scripts/build-image-recovery.sh` using the
 TWRP template.  The image is gzip.
 
 ## 6. Verification
@@ -167,7 +167,7 @@ TWRP template.  The image is gzip.
 * `scripts/build-kernel.sh` prints the final config; check
   `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`, `CONFIG_NFC_BCM2079X=y`,
   `CONFIG_KERNEL_GZIP=y`, `# CONFIG_KEXEC is not set`, and the radios off.
-* Boot an audit image and run `dmesg | grep wipe`; a `wipe=test` image
+* Boot a dev image and run `dmesg | grep wipe`; a `wipe=test` image
   wipes ~1488 MB and continues.
 * The real test: use kern's Shutdown (or `reboot -p`), watch the serial
   trace for `wipe: marking RAM`, `restart reason = recovery`,

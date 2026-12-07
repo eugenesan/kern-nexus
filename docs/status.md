@@ -9,9 +9,9 @@ design, this document is what is true today.
 | outer tree | `master` (`git log -1`) |
 | kern subtree | `kern/master` on `odudex/master` (see `git -C kern log --oneline -1`) |
 | linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
-| dev image | `artifacts/kern-nexus-dev.img` (published audit build; fresh build outputs land in `/tmp/kern-nexus/` first) |
-| release image | `artifacts/kern-nexus-release.img` (published sealed build) |
-| previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by `scripts/publish-images.sh`; see `artifacts/README.md`) |
+| dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
+| release image | `artifacts/kern-nexus-recovery-release.img` (published sealed build) |
+| previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by the builders' integrated publish step; see `artifacts/README.md`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
 
@@ -101,10 +101,10 @@ is battery-sensitive, so don't leave a camera page open unattended.
   2026-12-06 (`camd 1280 720 … front 0 …`, stream/mode state 0).  The
   device dropped off USB and watchdog-rebooted (to Android, then
   fastboot); no front-camera log survived.  The rear path recovered
-  normally on the audit image afterwards, and the shipped launch argv is
+  normally on the dev image afterwards, and the shipped launch argv is
   `rear`, so the product path is unaffected.  Do not retry without an
   instrumented kernel, serial/kmsg logging that survives the crash, the
-  audit image ready for `fastboot boot`, and one variable changed at a
+  dev image ready for `fastboot boot`, and one variable changed at a
   time (see `hardware.md` §5.5).
 * **Logs go to `/dev/kmsg`**, including SeedKeeper secret labels/ids (no
   PIN/passphrase/mnemonic values were found in the log calls).  Metadata
@@ -175,7 +175,7 @@ bash scripts/build-cur-tests.sh           # cUR alone, built from a copy in /tmp
 bash scripts/build-all.sh
 
 # dev boot without writing a partition
-fastboot boot artifacts/kern-nexus-dev.img
+fastboot boot artifacts/kern-nexus-recovery-dev.img
 # then, from TWRP's adb:
 adb shell /sbin/start-kern
 
@@ -188,7 +188,7 @@ adb shell 'chmod 755 /opt/kern/kern-nexus /opt/kern/camd;
            /sbin/start-kern'
 ```
 
-Smoke tests (2026-12-06, audit images): full pass on the pre-squash build
+Smoke tests (2026-12-06, dev images): full pass on the pre-squash build
 (boot, main menu, QR scan/parse, SeedKeeper hub PIN screen, load PIN →
 progress → Cancel → back to load menu, New Mnemonic → From SeedKeeper →
 PIN → back — the return-callback bug this caught is fixed in kern); the
@@ -207,11 +207,12 @@ kernel-side (`CONFIG_MEMORY_WIPE*`), kern itself has no wipe toggle.
 Publish/ship only wipe-enabled images (the kernel build prints and
 verifies which mode it produced).
 
-**Publishing.**  After a verified build, run
-`KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/publish-images.sh`
-(or set `KERN_PUBLISH_IMAGES=1` for `build-all.sh`/`build-image.sh`):
-the previous `artifacts/kern-nexus-{dev,release}.img` pair rotates to
-`artifacts/<build stamp>/` and the fresh pair takes the fixed names.
+**Publishing.**  The image builders publish directly:
+`scripts/build-image-recovery.sh --dev|--release` (and
+`scripts/build-image-bare.sh --dev|--release` for the bare variants)
+copy the fresh image to `artifacts/kern-nexus-<name>.img`, rotating
+the previous file to `artifacts/<build stamp>/`.  `build-all.sh`
+publishes both recovery variants.  `--no-publish` skips the copy.
 
 Camera control socket (`/data/kern/camd-ctl.sock`, mode 0600) commands:
 `E` exposure+gain (4 bytes), `G` digital luma gain (1), `V` VMAX (2),
