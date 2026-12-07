@@ -116,7 +116,7 @@ KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh --no-wipe
 > build prints and verifies the mode; publish/ship only wipe-enabled
 > images.
 
-The wrapper:
+The script:
 
 1. uses `linux/` if it is a kernel tree; otherwise clones
    `eugenesan/android_kernel_lge_hammerhead` branch `airgap-cam-wipe`
@@ -140,7 +140,7 @@ The kernel features the port depends on:
   instrumentation build may override it through `KEEPLISTS`, never by
   editing the tracked profile).
 
-`linux/README.md` explains the patch and how to regenerate it.
+`components/linux/README.md` explains the patch and how to regenerate it.
 
 ## 3. kern (the C binary)
 
