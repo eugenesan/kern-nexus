@@ -18,6 +18,12 @@ option(KERN_CAMERA_IN_PROCESS
 option(KERN_BARE_INIT
        "Run kern as PID 1 on a bare kernel (experimental, default OFF)" OFF)
 
+# Experiment only: compile camd without KRUX_RELEASE so its printf trace
+# reaches stdout (the serial console in a bare boot) instead of being
+# compiled out.  Default OFF (release-silent, as shipped).
+option(KERN_CAM_VERBOSE
+       "Verbose camd printf trace (experimental, default OFF)" OFF)
+
 set(KERN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../kern")
 set(PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SIM_PLATFORM "${KERN_DIR}/simulator/platform")
@@ -138,9 +144,15 @@ if(KERN_CAMERA_IN_PROCESS)
   # Only rename main().  Do NOT define printf=kern_camera_log: GCC then
   # treats kern_camera_log as the printf builtin and optimizes the calls
   # away.  Lifecycle logging uses explicit kern_camera_log() calls.
-  set_source_files_properties(
-    "${PORT_DIR}/../../components/camera/camd.c"
-    PROPERTIES COMPILE_DEFINITIONS "main=camd_main;KRUX_RELEASE=1")
+  if(KERN_CAM_VERBOSE)
+    set_source_files_properties(
+      "${PORT_DIR}/../../components/camera/camd.c"
+      PROPERTIES COMPILE_DEFINITIONS "main=camd_main")
+  else()
+    set_source_files_properties(
+      "${PORT_DIR}/../../components/camera/camd.c"
+      PROPERTIES COMPILE_DEFINITIONS "main=camd_main;KRUX_RELEASE=1")
+  endif()
 endif()
 file(GLOB NFC_SOURCES "${PORT_DIR}/../../components/nfc/*.c")
 file(GLOB SEEDKEEPER_SOURCES "${PORT_DIR}/../../components/seedkeeper/*.c")

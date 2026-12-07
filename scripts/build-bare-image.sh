@@ -63,7 +63,8 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DMBEDTLS_ROOT="$MBEDTLS_ROOT" \
         -DZLIB_ROOT="$ZLIB_ROOT" \
         -DKERN_CAMERA_IN_PROCESS=ON \
-        -DKERN_BARE_INIT=ON
+        -DKERN_BARE_INIT=ON \
+        -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
 fi
@@ -91,6 +92,10 @@ nod /dev/urandom 666 0 0 c 1 9
 nod /dev/kmsg 666 0 0 c 1 11
 dir /data 755 0 0
 dir /data/kern 700 0 0
+dir /data/local 755 0 0
+dir /data/local/tmp 755 0 0
+dir /tmp 755 0 0
+dir /tmp/kern 700 0 0
 dir /lib 755 0 0
 dir /lib/firmware 755 0 0
 file /init $KERN_BIN_BARE 755 0 0

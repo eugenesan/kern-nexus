@@ -110,5 +110,38 @@ waits for carrier forever when no init set CLOCAL (this was the
 adapter receives nothing while another reader is attached (several
 "dead serial" red herrings traced to this).
 
-Next: operator QR-scan test on the bare UI (camera pipeline in bare
-boot), then Vol+ gating and persistence as later milestones.
+**2026-12-07 (later) — camera + QR work in bare boot.**  The first
+camera attempts failed with a ~30 s freeze then an empty preview.
+Verbose camd tracing (`KERN_CAM_VERBOSE=1`, experiment only) showed
+`VIDIOC_STREAMON` returning `ETIMEDOUT`: in a bare boot there is no
+ueventd, so the kernel's `request_firmware` for the CPP blob waits out
+its full 60 s uevent timeout before the fallback direct read — past
+camd's stream-on ACK deadline, so the camd child exited and no frame
+was ever published (`frame_seq=0`).  Fix: kern-as-PID1 now includes a
+**firmware servant** (forked beside the shell) that listens for kernel
+uevents, maps `FIRMWARE=` to the sysfs entry, and serves the blob from
+the initramfs `/lib/firmware` (`fw: served cpp_firmware_v1_2_0.fw ->
+fda04000.qcom,cpp (16384 bytes)`), with a sysfs-scan abort safety net
+for missed uevents.  (3.4 names sysfs entries by device, not file, so
+the FIRMWARE= env is the only source of the mapping.)  After this:
+live preview and QR scan work in bare boot (operator-verified), no
+freeze.  Two smaller bare-only gotchas fixed along the way: camd
+needs `/tmp/kern` to exist (its `mkdir` is single-level), and the
+serial shell must open the tty non-blocking + set `CLOCAL` itself.
+
+**Framebuffer hygiene.**  The bootloader's continuous splash shows
+the previous run's last frame until kern's first commit.  The
+framebuffer is now zeroed at PID1 setup, in `bsp_display_start()`
+(before LVGL creation), on serial-shell reboot/poweroff, in
+`bsp_pmic_power_off()` (the fbdev scrub was previously ESP-only and
+never ran on this port), and on the bare `esp_restart()` path in the
+kern stub (which otherwise `exit(0)`s — a kernel panic as PID1).
+Residual: a panic/watchdog warm reboot still shows the stale frame
+during the next kernel boot until PID1 clears it (~4.6 s); the release
+power-off RAM wipe does not cover this case (it triggers on the
+power-off path only, over free pages, and fbdev smem is a reserved
+carveout) — the explicit clears above are the layer for it.
+
+Next milestones: Vol+ start gating (design only so far), persistence
+(mount userdata/cache from PID1 instead of ramfs), busybox/toybox
+shell replacing the native CLI if ever needed.
