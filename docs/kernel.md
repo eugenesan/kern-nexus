@@ -103,6 +103,20 @@ turned off: it reserves the region.  The ram console itself is optional.
 7. The marker is cleared only at that final power-off, so a crash during
    the boot re-wipes.
 
+**Armed at every boot (dead man's switch).**  Independently of the
+power-off path above, `wipe_main()` *writes* the marker on every
+normal kern-kernel boot, and `arm_memblock_init()` reserves its page
+(`wipe_reserve_marker()`, independent of
+`CONFIG_ANDROID_RAM_CONSOLE`'s persistent-RAM reservation).  So any
+reset that bypasses the `POWER_OFF` syscall — `RESTART`/`RESTART2`,
+panic, watchdog, physical power-button — leaves the marker set, and
+the next kern-kernel boot wipes RAM at `mem_init()` before
+userspace.  The clean path is unchanged: `POWER_OFF` still converts
+to a wipe reboot in `sys.c`, and the wipe boot clears the marker in
+`wipe_poweroff()`.  (Linux `591ebb8` "wipe: arm the wipe marker at
+every boot"; the dev no-wipe kernel build disables the whole
+feature, see §6.)
+
 No NAND, no BCB, no userspace, no kexec, no second kernel.
 
 ### 3.3 Limits
@@ -125,7 +139,9 @@ implement.  In this document:
 
 * **`k_run`** is the live boot.  Its only wipe responsibility is the normal
   shutdown path (`reboot(LINUX_REBOOT_CMD_POWER_OFF)`), which the kernel
-  intercepts and turns into the marker/recovery boot.
+  intercepts and turns into the marker/recovery boot.  The marker is
+  also armed at every boot (§3.2), so an unexpected reset wipes on the
+  next kern boot instead of preserving RAM contents.
 * **`k_next`** is the next boot: `mem_init()` sees the marker, wipes free
   pages, and powers off before userspace.
 

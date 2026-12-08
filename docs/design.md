@@ -349,10 +349,12 @@ current state: [status.md](status.md).
 * **Persistence**: `/data` is the cache partition by default
   (`kern_bare.persist=cache|userdata|ramfs`; never auto-formats,
   falls back to ramfs).
-* **Shell**: dev builds carry the native serial CLI plus a busybox
-  sub-shell (`sh` command); release builds
-  (`KERN_BARE_SHELL=OFF`) have no shell at all and accept no serial
-  input.  Debugfs follows the shell: mounted only in shell builds
+* **Shell**: dev builds carry the native serial CLI (UART
+  `ttyHSL0`, plus USB ACM `ttyGS0` via the android gadget —
+  host `/dev/ttyACM*`, `kern_bare.acm=0` opts out; both
+  poll-multiplexed) and a busybox sub-shell (`sh` command);
+  release builds (`KERN_BARE_SHELL=OFF`) have no shell at all and
+  accept no serial input.  Debugfs follows the shell: mounted only in shell builds
   (`#ifdef KERN_BARE_SHELL` in PID1 setup).  The clock debugfs code
   stays compiled in (`CONFIG_DEBUG_FS`) in both variants — with no
   mount and no shell, it is simply unreachable in release.
@@ -365,6 +367,27 @@ current state: [status.md](status.md).
   as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
   touched by kern.  Full assessment:
   [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
+* **Signer unit vs dev platform**: most devices will run kern as a dev
+  platform with Android intact (the recovery variant is dev-only;
+  the bare variant boots alongside Android).  A *signer* unit --
+  one trusted with real funds -- should be a dedicated device:
+  bare release flashed to `recovery`, Android neutralized (empty
+  `boot` partition; see the hardening research), no seed backups in
+  `/data` (SeedKeeper card only).  Deviation from this is a
+  documented, accepted risk on dev units, not a supported signer
+  configuration.  (Automated neutralization may come later.)
+* **Trust limits**: hammerhead's bootloader cannot verify the
+  recovery image, and there is no hardware secret.  Consequences,
+  stated plainly: anti-phishing words (per-device HMAC secret) prove
+  only that the firmware knows this unit's secret -- useful against
+  casual impersonation in a restricted environment (e.g. another
+  household device), worthless against a swapped firmware on an
+  untrusted unit, which can read the same secret and show the
+  expected words.  Likewise the PIN failure counter cannot survive
+  an attacker who copies the whole `/data/kern` state.  External
+  checks (host-verified image hash at flash time, SeedKeeper pairing
+  latch) are the compensating controls; see
+  [research/kern-nexus-security-audit.md](research/kern-nexus-security-audit.md).
 * **Boot hygiene — start kern only from complete power-off**: power off
   fully and disconnect the USB cable, wait ~10 s, then power on (the
   cable matters: attaching USB while off boots Android's charge
@@ -378,7 +401,107 @@ current state: [status.md](status.md).
   the shutdown stops the modem — but cold power-off is the only entry
   with no prior OS state at all.
 
-## 11. Where the live state is
+## 11. PIN, device verification and card identification
+
+### PIN and storage (upstream model)
+
+Master follows upstream kern: the PIN is verified with
+PBKDF2-HMAC-SHA256 over a device salt derived via HMAC(KEY5)
+(eFuse on ESP32-P4 hardware; a per-device file-backed simulator
+secret on the Nexus 5 — weaker, see the trust limits in §10).
+Failures are pre-incremented and committed before the slow KDF,
+with exponential delay and a configurable wipe threshold
+(default 10).  Anti-phishing words are derived only from the PIN
+prefix and KEY5 — stable across firmware updates — and are
+skipped when no eFuse secret is available.
+
+NVS storage encryption (KEY4) requires consent at PIN setup:
+provisioning erases and re-creates the NVS partition encrypted;
+declining cancels PIN setup.  On the Nexus 5 the "encrypted"
+simulator mode does not actually encrypt the serialized files,
+so the PIN is a gate over plaintext local state, not
+hardware-backed encryption.  Wallet secrets live on SeedKeeper
+cards (tier 0) and never in local storage.
+
+A sealed-store design (Argon2d PIN-derived AES-GCM bundle with
+image-bound identity) and enforceable card pairing were built,
+reviewed, and parked on `feature/sealed-vault-pairing-20261208`
+(outer + kern) on 2026-12-08: without a hardware root of trust
+the image binding authenticated nothing, the words changed on
+every firmware update, and pairing required a card write (the
+`kern-pairing` secret) plus export of a reusable secret into
+device RAM.  The parked branch is the reference if a simpler
+PBE envelope is ever wanted.
+
+### Verify Device State
+
+Settings → Security → **Verify Device State** measures the
+flashed state on a worker task.  Partitions are located by name
+via the on-device GPT (the `aboot` partition is a raw LK segment
+image — the `BOOTLDR!` container magic exists only in the factory
+`bootloader-*.img` file, so content probing cannot find it).
+Shown, per item, as `Name: word word` (white name, green words)
+with a short hex id and the full SHA-256 below:
+
+* the whole-device **fingerprint** first — one stable value over
+  aboot, boot/recovery logical hashes, the kern-file manifest,
+  the ramdisk manifest trio, running source and lock flag
+  (raw cache/misc excluded: both change on normal boots);
+* `aboot`, `misc` (BCB) and raw `cache` partition hashes, with
+  the bootloader lock line under the aboot header;
+* logical Android boot-image hashes (header ‖ kernel ‖ ramdisk,
+  page-aligned) for `boot` and `recovery`;
+* a `/data/kern/{nvs,flash}` file-manifest hash (stable across
+  journal noise, unlike the raw cache hash);
+* which partition the running kern binary matches (manifest
+  kernel + executing kern binary);
+* the devinfo lock flag (informational only — the byte is
+  writable by root code).
+
+On an unlocked bootloader this is tamper-evidence for a human
+checker, not verification: trojan firmware can display anything.
+Compare against the hashes published with the release (or a
+pinned notebook record); on any mismatch, do not enter a PIN.
+
+**Pre-power-off fingerprint.**  Every explicit power-off (the
+power buttons on home/login/PIN-unlock) raises the usual
+confirmation dialog with the device fingerprint words added to
+its text (`Device Fingerprint: word word`, words in green),
+filled in asynchronously by a worker measuring the stable
+inputs.  The dialog is created with a same-shaped placeholder
+so the box and buttons never move.  Tapping **Yes** powers off
+immediately at any point — measurement never blocks emergency
+shutdown; **No** cancels.  The user notes the words and
+compares them on the next boot (full Verify Device State run)
+before entering a PIN.  The automatic session-expiry power-off
+is unchanged.
+
+### SeedKeeper cards: trusted, identified before the PIN
+
+Cards are trusted — there is no pairing enforcement and nothing
+is written to the card for identification.  Flow:
+
+1. Tap the card → select applet, read status.
+2. Plaintext-mode cards are refused (“Secure-channel card
+   required”): PIN and secret operations never run outside the
+   secure channel.
+3. The secure channel is established (INS 0x81) and the card’s
+   authentikey fingerprint is recovered.  On first contact this
+   runtime, two BIP39 words (22 bits of `SHA256(fingerprint)`)
+   plus a truncated hex id are shown, flagged **NEW CARD**;
+   later operations with the same card skip the dialog (volatile
+   RAM seen-set, cleared on reboot; nothing is persisted).
+4. Only after confirmation (or immediately, for a known card)
+   does the PIN field appear.  Login pins the identified
+   fingerprint: the secure channel must reproduce it before
+   VERIFY_PIN is sent, so a card swapped between identification
+   and PIN entry is refused without the PIN reaching it.
+
+Deferred flows (backup) identify right before the write, with
+the same dialog; the typed PIN is sent only after confirmation,
+on the identified secure channel.
+
+## 12. Where the live state is
 
 This document is the design.  What is done, what is still open, the
 session-start rules and the ordered next tasks live in

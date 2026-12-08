@@ -1,6 +1,6 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-12-06 (post-squash smoke test).  This is the short, current
+**Date:** 2026-12-08 (masters rebuilt: sealed-store/pairing parked; Verify Device State + trusted-card identification + pre-power-off fingerprint added; ACM dev console).  This is the short, current
 picture and the new-session entry point; [design.md](design.md) is the
 design, this document is what is true today.
 
@@ -10,7 +10,7 @@ design, this document is what is true today.
 | kern subtree | `kern/master` on `odudex/master` (see `git -C kern log --oneline -1`) |
 | linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
 | dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
-| release image | `artifacts/kern-nexus-recovery-release.img` (published sealed build) |
+| release image | `artifacts/kern-nexus-bare-release.img` (published sealed build; recovery is dev-only) |
 | previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by the builders' integrated publish step; see `artifacts/README.md`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
@@ -82,7 +82,10 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | bare variant | kern-as-PID1 on a bare kernel (merged): self-mounts proc/sysfs/devtmpfs, firmware servant, Vol+ gate, cache `/data`; dev shell+busybox / release shell-less; camera+QR verified (design §10) |
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
-| SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; PIN first, card asked for when the write is ready |
+| SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; cards trusted, identified read-only before the PIN (words + NEW flag, SC-only); card asked for when the write is ready |
+| Verify Device State | Settings → Security page: whole-device fingerprint + partition hashes (GPT-located aboot/boot/recovery/cache/misc), kern file manifest, lock flag, running-source match — white names, green words, short ids/full SHA-256 for external comparison (design §11) |
+| Power-off fingerprint | every explicit power-off confirm dialog shows the device fingerprint words (filled in async; Yes always powers off immediately) (design §11) |
+| ACM dev console | bare dev shell also on USB `/dev/ttyACM0` via the android gadget (`kern_bare.acm=0` opts out); poll-multiplexed with UART (design §10/build.md) |
 | unified sighash | digest in `kern/main/core`, PSBT signing (ECDSA + taproot key/script path), `UNIFIED\|ALL` gate + label, 166 vectors |
 | host tests | `scripts/test.sh` (sighash, SeedKeeper incl. applet-emulator flows, cUR out-of-tree, QR/k_quirc and kern suites) |
 
@@ -324,17 +327,30 @@ from it are the ones listed here.)
    a second copy on the card; decide whether to detect/merge by label.
 9. **XBT**: activation height/network constants (blocked; do not invent).
 10. **Push** the squashed masters (§8) when told to.
+11. **Cache wipe + remaining smoke tests**: delete the parked
+    sealed state via the dev CLI (UART or ACM), then confirm
+    clean first-boot; Verify Device State values vs host-computed
+    hashes.  Trusted-card flows, Verify page/dialog and ACM are
+    device-verified 2026-12-08 (design §11).
+12. **Parked feature branch** `feature/sealed-vault-pairing-20261208`
+    (outer + kern): sealed store + enforceable pairing, superseded
+    by the master model in design §11.  Revive only in redesigned
+    (simple PBE) form.
 
 ## 8. Branches, safe points and rollback (current)
 
-Current squashed lines, verified tree-identical to the 2026-12-06
-pre-squash backups (outer differs only by the kern gitlink):
+Squashed lines (2026-12-06), then the 2026-12-07 security-audit
+work re-based on 2026-12-08: sealed-store/pairing work parked on
+`feature/sealed-vault-pairing-20261208`; masters rebuilt from the
+pre-audit bases with only the independent audit fixes re-ported,
+plus trusted-card identification and Verify Device State.
 
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
-| outer | `master` — 4 topic commits (nexus5 port, components, linux fork, docs/kern pin) | `30e0485` | `master-20261206` (`16be8ad`) |
-| kern | `master` — 4 topic commits (build, psbt, camera, seedkeeper) | `odudex/master` `1363dfe` | `master-20261206` (`051a2f6`) |
-| linux | `airgap-cam-wipe` — 5 topic commits (camera, wipe, usb, board, config) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
+| outer | `master` — ahead 25 (`fbc41b3` ACM console + this docs refresh) | `184dfcd` (pre-audit) | `master-20261206` (`16be8ad`) |
+| kern | `master` — ahead 16 (`7650496` known-card dialog skip) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`) |
+| feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
+| linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
 
 Rollback to the pre-squash state:
 
