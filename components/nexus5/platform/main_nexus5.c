@@ -67,6 +67,13 @@ static void prepare_tmpfs_paths(void) {
                         "/run/kern/nvs/efuse_hmac.key");
     copy_bootstrap_file("/data/kern/nvs/urandom.seed",
                         "/run/kern/nvs/urandom.seed");
+    /* eFuse state + KEY4 material: nvs_secure_init at boot must see
+     * KEY4 as provisioned or the storage-upgrade migration re-fires
+     * on every unlock. */
+    copy_bootstrap_file("/data/kern/nvs/efuse.sim",
+                        "/run/kern/nvs/efuse.sim");
+    copy_bootstrap_file("/data/kern/nvs/efuse_hmac_key4.key",
+                        "/run/kern/nvs/efuse_hmac_key4.key");
     sim_nvs_set_data_dir("/run/kern/nvs");
     sim_flash_set_data_dir("/run/kern/flash");
     fprintf(stderr, "kern: sealed store active (state in /run until PIN unlock)\n");

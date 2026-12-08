@@ -726,13 +726,23 @@ static int reseal_now(void) {
   kern_image_identity(hdr + OFF_IMGID, NULL);
   rc = seal_with_key(g_key, hdr, b.data, b.len);
   if (rc == 0) {
-    /* Persist the pool seed refreshed in /run back to bootstrap. */
-    uint8_t seedbuf[32];
-    size_t slen = 0;
-    if (read_file(RUN_NVS "/urandom.seed", seedbuf, sizeof(seedbuf),
-                  &slen) == 0 &&
-        slen == 32)
-      write_file_atomic(SEED_PATH, seedbuf, slen);
+    /* Persist bootstrap files refreshed in /run (pool seed, eFuse
+     * flags, KEY4 material) back to the plaintext bootstrap dir so
+     * the next boot's early init sees the same state. */
+    static const char *const boot_names[] = {"urandom.seed", "efuse.sim",
+                                             "efuse_hmac_key4.key"};
+    for (size_t i = 0; i < sizeof(boot_names) / sizeof(boot_names[0]); i++) {
+      char src[300], dst[300];
+      uint8_t buf[8192];
+      size_t got = 0;
+      struct stat st;
+      snprintf(src, sizeof(src), "%s/%s", RUN_NVS, boot_names[i]);
+      snprintf(dst, sizeof(dst), "%s/%s", PLAIN_NVS, boot_names[i]);
+      if (stat(src, &st) == 0 && st.st_size > 0 &&
+          st.st_size <= (off_t)sizeof(buf) &&
+          read_file(src, buf, sizeof(buf), &got) == 0 && got == (size_t)st.st_size)
+        write_file_atomic(dst, buf, got);
+    }
   }
 done:
   scrub(b.data, b.len);
