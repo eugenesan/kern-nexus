@@ -2,7 +2,7 @@
  * app_video_* for the Nexus 5.
  *
  * Interim bridge: the Krux camd process owns the MSM/ISP/CPP pipeline and
- * publishes YUV420 frames over /data/kern/camd.sock.  This thread reads
+ * publishes YUV420 frames over /tmp/kern/camd.sock.  This thread reads
  * them, converts to RGB565 for kern's scanner/PPA path, and invokes the
  * scanner callback.  The camera daemon can later be folded into this
  * thread; the public app_video_* contract stays the same.
@@ -30,7 +30,7 @@
 #include "kern_camera.h"
 #endif
 
-#define CAMD_SOCK "/data/kern/camd.sock"
+#define CAMD_SOCK "/tmp/kern/camd.sock"
 /* Only the bundled daemon is ever executed.  A /data/kern/camd
  * override (the old dev convenience) would run Android-planted code
  * as root next to the loaded seed; it is gone, in dev builds too --
@@ -82,7 +82,7 @@ static int read_int_file(const char *path, int def, int lo, int hi) {
  * picture is too bright, and the exposure is the fine control, used last.
  * A manual override holds the exposure still.
  */
-#define CAMD_CTL_SOCK "/data/kern/camd-ctl.sock"
+#define CAMD_CTL_SOCK "/tmp/kern/camd-ctl.sock"
 #define AE_EXP_MIN 0x0100
 #define AE_EXP_MAX 0x09C8
 #define AE_EXP_DEFAULT 0x0400

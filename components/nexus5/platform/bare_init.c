@@ -19,6 +19,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <linux/input.h>
 #include <linux/netlink.h>
 #include <linux/reboot.h>
@@ -87,6 +88,9 @@ static void bare_fb_clear(void) {
   close(fd);
 }
 
+static char g_cmdline[512];
+static void bare_read_cmdline(void);
+
 /* Zero the bootloader control block (misc partition, mmcblk0p15 on
  * hammerhead) so a plain restart boots the boot partition (Android)
  * instead of re-entering recovery.  `adb reboot recovery` sets the
@@ -108,6 +112,131 @@ static void bare_clear_bcb(void) {
     bare_log("bcb clear write: %s", strerror(errno));
   }
   close(fd);
+}
+
+/* --- BCB --wipe_data: secure-wipe the persist partition ---------------
+ *
+ * The bootloader writes BCB "recovery\n--wipe_data" on lock AND on
+ * unlock (same set_device_unlock path on hammerhead), i.e. whenever
+ * the lock state transitions.  A signer therefore treats a BCB wipe
+ * request as mandatory factory reset of its persistent state: secure
+ * erase (BLKSECDISCARD) of the cache partition (our /data backing),
+ * falling back to a full zero-fill overwrite, then reformat so the
+ * mount in bare_mount_persist succeeds fresh.  This runs before the
+ * Vol+ gate and before /data is mounted, so even a gate timeout
+ * cannot skip it. */
+static int bare_bcb_wipe_requested(void) {
+  int fd = open("/dev/mmcblk0p15", O_RDONLY | O_CLOEXEC);
+  char buf[832]; /* command[32] + status[32] + recovery[768], trimmed */
+  ssize_t r;
+  if (fd < 0)
+    return 0;
+  r = pread(fd, buf, sizeof(buf), 0);
+  close(fd);
+  if (r < 32)
+    return 0;
+  for (ssize_t i = 0; i + 11 <= r; i++) {
+    if (memcmp(buf + i, "--wipe_data", 11) == 0 ||
+        memcmp(buf + i, "--wipe_cache", 12) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+static int bare_secure_wipe_partition(const char *dev) {
+  int fd = open(dev, O_RDWR | O_CLOEXEC);
+  uint64_t size = 0;
+  uint64_t range[2];
+  if (fd < 0) {
+    bare_log("wipe: cannot open %s: %s", dev, strerror(errno));
+    return -1;
+  }
+  if (ioctl(fd, BLKGETSIZE64, &size) != 0 || !size) {
+    bare_log("wipe: cannot size %s: %s", dev, strerror(errno));
+    close(fd);
+    return -1;
+  }
+  bare_log("wipe: secure-erasing %s (%llu MiB)", dev,
+           (unsigned long long)(size >> 20));
+  range[0] = 0;
+  range[1] = size;
+  if (ioctl(fd, BLKSECDISCARD, range) == 0) {
+    bare_log("wipe: BLKSECDISCARD done on %s", dev);
+  } else {
+    /* Fallback: full zero-fill overwrite (slower, still destroys the
+     * filesystem contents; eMMC FTL remanence is the residual). */
+    static char zeros[1 << 20];
+    uint64_t off = 0;
+    bare_log("wipe: discard unavailable (%s), zero-filling %s",
+             strerror(errno), dev);
+    while (off < size) {
+      size_t chunk = size - off > sizeof(zeros) ? sizeof(zeros)
+                                                 : (size_t)(size - off);
+      if (pwrite(fd, zeros, chunk, (off_t)off) != (ssize_t)chunk) {
+        bare_log("wipe: zero-fill failed at %llu: %s",
+                 (unsigned long long)off, strerror(errno));
+        close(fd);
+        return -1;
+      }
+      off += chunk;
+      if ((off & ((64 << 20) - 1)) == 0)
+        bare_log("wipe: %llu MiB wiped", (unsigned long long)(off >> 20));
+    }
+    fsync(fd);
+  }
+  close(fd);
+  return 0;
+}
+
+static int bare_format_partition(const char *dev) {
+  static const char *const mkfs_candidates[] = {
+      "/sbin/mkfs.ext2", "/bin/mkfs.ext2", "/sbin/mkfs.ext4",
+      "/bin/mkfs.ext4", NULL};
+  for (int i = 0; mkfs_candidates[i]; i++) {
+    pid_t pid;
+    int status;
+    if (access(mkfs_candidates[i], X_OK) != 0)
+      continue;
+    /* PID1 setup set SIGCHLD to SIG_IGN (auto-reap); restore default
+     * handling around the wait so the exit status is observable. */
+    signal(SIGCHLD, SIG_DFL);
+    pid = fork();
+    if (pid == 0) {
+      char *const argv[] = {(char *)mkfs_candidates[i], (char *)dev, NULL};
+      execv(mkfs_candidates[i], argv);
+      _exit(127);
+    }
+    if (pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+        WEXITSTATUS(status) == 0) {
+      signal(SIGCHLD, SIG_IGN);
+      bare_log("wipe: formatted %s with %s", dev, mkfs_candidates[i]);
+      return 0;
+    }
+    signal(SIGCHLD, SIG_IGN);
+    bare_log("wipe: %s failed for %s", mkfs_candidates[i], dev);
+  }
+  bare_log("wipe: no working mkfs for %s (will fall back to ramfs /data)",
+           dev);
+  return -1;
+}
+
+static void bare_handle_bcb_wipe(void) {
+  const char *devs[2];
+  int ndev = 0;
+  if (!bare_bcb_wipe_requested())
+    return;
+  bare_log("bcb: --wipe_data requested; secure-wiping persist partitions");
+  bare_clear_bcb();
+  sync();
+  devs[ndev++] = "/dev/mmcblk0p27"; /* cache: default /data backing */
+  bare_read_cmdline();
+  if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=userdata"))
+    devs[ndev++] = "/dev/mmcblk0p28";
+  for (int i = 0; i < ndev; i++) {
+    if (bare_secure_wipe_partition(devs[i]) == 0)
+      bare_format_partition(devs[i]);
+  }
+  sync();
 }
 
 static int bare_restart(const char *reason) {
@@ -928,11 +1057,16 @@ int bare_init_setup(void) {
   bare_mount("proc", "/proc", "proc");
   bare_mount("sysfs", "/sys", "sysfs");
   bare_mount("devtmpfs", "/dev", "devtmpfs");
+
+  /* BCB --wipe_data (bootloader lock/unlock transition): secure-wipe
+   * the persist partition before the gate and before /data mounts, so
+   * no boot path can skip it. */
+  bare_handle_bcb_wipe();
 #ifdef KERN_BARE_SHELL
   /* debugfs: clock/regulator state for the serial shell (e.g. proving
    * the modem Q6 clocks stay gated in bare boots).  Dev/shell builds
-   * only — release builds neither mount it nor compile it in (the
-   * --release kernel build forces CONFIG_DEBUG_FS=n). */
+   * only; release builds never mount it (the kernel keeps
+   * CONFIG_DEBUG_FS either way). */
   mkdir("/sys/kernel/debug", 0755);
   bare_mount("debugfs", "/sys/kernel/debug", "debugfs");
 #endif

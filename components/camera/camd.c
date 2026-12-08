@@ -3807,19 +3807,21 @@ static void *socket_thread(void *arg)
 	struct sockaddr_un addr;
 	char buf[1];
 
-	unlink("/data/kern/camd.sock");
-	mkdir("/data/kern", 0755);
+	/* Runtime sockets live in /tmp/kern (volatile), never on the
+	 * persistent /data partition the signer shares with Android. */
+	unlink("/tmp/kern/camd.sock");
+	mkdir("/tmp/kern", 0755);
 #ifdef KRUX_RELEASE
-	chmod("/data/kern", 0700);
+	chmod("/tmp/kern", 0700);
 #endif
 	sfd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (sfd < 0) { perror("socket"); return NULL; }
 	memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
-	strncpy(addr.sun_path, "/data/kern/camd.sock", sizeof(addr.sun_path) - 1);
+	strncpy(addr.sun_path, "/tmp/kern/camd.sock", sizeof(addr.sun_path) - 1);
 	if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { perror("bind"); return NULL; }
 	listen(sfd, 4);
-	chmod("/data/kern/camd.sock", 0600);
+	chmod("/tmp/kern/camd.sock", 0600);
 
 	for (;;) {
 		cfd = accept(sfd, NULL, NULL);
@@ -4127,8 +4129,8 @@ static void kern_camera_quiesce(void)
 	kern_camera_log_write("/data/local/tmp/kern-camera-child.log");
 	/* Make a quick re-open see a dead socket instead of connecting to a
 	 * child that is about to exit. */
-	unlink("/data/kern/camd.sock");
-	unlink("/data/kern/camd-ctl.sock");
+	unlink("/tmp/kern/camd.sock");
+	unlink("/tmp/kern/camd-ctl.sock");
 	_exit(0);
 }
 #endif
@@ -4139,10 +4141,10 @@ static void *ctl_thread(void *arg)
 	struct sockaddr_un addr;
 	char c;
 
-	unlink("/data/kern/camd-ctl.sock");
-	mkdir("/data/kern", 0755);
+	unlink("/tmp/kern/camd-ctl.sock");
+	mkdir("/tmp/kern", 0755);
 #ifdef KRUX_RELEASE
-	chmod("/data/kern", 0700);
+	chmod("/tmp/kern", 0700);
 #endif
 	sfd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (sfd < 0) {
@@ -4151,14 +4153,14 @@ static void *ctl_thread(void *arg)
 	}
 	memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
-	strncpy(addr.sun_path, "/data/kern/camd-ctl.sock",
+	strncpy(addr.sun_path, "/tmp/kern/camd-ctl.sock",
 		sizeof(addr.sun_path) - 1);
 	if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
 		perror("ctl bind");
 		return NULL;
 	}
 	listen(sfd, 4);
-	chmod("/data/kern/camd-ctl.sock", 0600);
+	chmod("/tmp/kern/camd-ctl.sock", 0600);
 	for (;;) {
 		cfd = accept(sfd, NULL, NULL);
 		if (cfd < 0)
