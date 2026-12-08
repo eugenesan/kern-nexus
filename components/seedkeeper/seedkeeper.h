@@ -205,6 +205,20 @@ int seedkeeper_generate_masterseed(kern_seedkeeper_t *sk, uint8_t seed_size,
  * external_entropy may be NULL; the card mixes it with its own randomness.
  * save_entropy asks the card to keep a proof that the external entropy was
  * used, which is how the SeedKeeper app proves a seed came from the phone. */
+/* Dedicated pairing secret (label below, TYPE_DATA, 32 bytes),
+ * created on the card on first use (INS A3 with device entropy mixed
+ * in) and exported thereafter only on a PIN-verified session.  The
+ * caller compares fingerprint_out (SHA256 of the secret) against the
+ * enrolled pairing record; secret_out is the raw secret (for store
+ * sealing later) and must be scrubbed by the caller.  Requires a
+ * PIN-verified session. */
+#define SEEDKEEPER_PAIRING_LABEL "kern-pairing"
+#define SEEDKEEPER_PAIRING_SECRET_LEN 32
+int seedkeeper_pairing_secret(kern_seedkeeper_t *sk,
+                              uint8_t secret_out[SEEDKEEPER_PAIRING_SECRET_LEN],
+                              uint8_t fingerprint_out[32],
+                              int *created_out);
+
 int seedkeeper_generate_random_secret(kern_seedkeeper_t *sk,
                                       uint8_t secret_size, const char *label,
                                       uint8_t export_rights, uint8_t type,

@@ -337,6 +337,71 @@ static void test_import(void) {
         SEEDKEEPER_ERR_FINGERPRINT);
 }
 
+static void test_pairing_secret(void) {
+  /* Create path: list (empty) -> A3 generate -> export. */
+  {
+    mock_t m;
+    kern_seedkeeper_t sk;
+    uint8_t secret[32], fp[32], expect_fp[32];
+    uint8_t h[32], data[128], resp[8];
+    int created = -1;
+    size_t i;
+    for (i = 0; i < sizeof(secret); i++)
+      secret[i] = (uint8_t)(0x50 + i);
+    mbedtls_sha256(secret, sizeof(secret), expect_fp, 0);
+
+    mock_reset(&m);
+    seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
+    mock_sw(&m, SEEDKEEPER_SW_NO_MORE_SECRETS); /* list: empty */
+    resp[0] = 0x00; resp[1] = 0x2A; /* generated id */
+    memcpy(resp + 2, expect_fp, 4);
+    mock_data(&m, resp, 6, 0x9000); /* A3 generate */
+    make_header(h, 0x002A, SEEDKEEPER_TYPE_DATA, 0x00, "kern-pairing");
+    memcpy(h + 8, expect_fp, 4);
+    mock_data(&m, h, 15 + strlen("kern-pairing"), 0x9000); /* export init */
+    data[0] = 0; data[1] = 32;
+    memcpy(data + 2, secret, 32);
+    data[34] = 0; data[35] = 0; /* sign_size=0: ends walk, no authentikey */
+    mock_data(&m, data, 36, 0x9000); /* export chunk */
+    {
+      uint8_t out[32];
+      CHECK(seedkeeper_pairing_secret(&sk, out, fp, &created) ==
+            SEEDKEEPER_OK);
+      CHECK(memcmp(out, secret, 32) == 0);
+    }
+    CHECK(created == 1);
+    CHECK(memcmp(fp, expect_fp, 32) == 0);
+  }
+  /* Read path: list finds the pairing secret, export returns it. */
+  {
+    mock_t m;
+    kern_seedkeeper_t sk;
+    uint8_t secret[32], out[32], fp[32], expect_fp[32];
+    uint8_t h[32], data[128];
+    int created = -1;
+    size_t i;
+    for (i = 0; i < sizeof(secret); i++)
+      secret[i] = (uint8_t)(0x50 + i);
+    mbedtls_sha256(secret, sizeof(secret), expect_fp, 0);
+
+    mock_reset(&m);
+    seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
+    make_header(h, 0x0007, SEEDKEEPER_TYPE_DATA, 0x00, "kern-pairing");
+    memcpy(h + 8, expect_fp, 4);
+    mock_data(&m, h, 15 + strlen("kern-pairing"), 0x9000); /* list P2=1 */
+    mock_sw(&m, SEEDKEEPER_SW_NO_MORE_SECRETS); /* list P2=2 */
+    mock_data(&m, h, 15 + strlen("kern-pairing"), 0x9000); /* export init */
+    data[0] = 0; data[1] = 32;
+    memcpy(data + 2, secret, 32);
+    data[34] = 0; data[35] = 0;
+    mock_data(&m, data, 36, 0x9000); /* export chunk */
+    CHECK(seedkeeper_pairing_secret(&sk, out, fp, &created) == SEEDKEEPER_OK);
+    CHECK(created == 0);
+    CHECK(memcmp(out, secret, 32) == 0);
+    CHECK(memcmp(fp, expect_fp, 32) == 0);
+  }
+}
+
 static void test_export(void) {
   mock_t m;
   kern_seedkeeper_t sk;
@@ -592,6 +657,7 @@ int main(void) {
   test_memory_status();
   test_list_headers();
   test_import();
+  test_pairing_secret();
   test_export();
   test_reset();
   test_bip39();

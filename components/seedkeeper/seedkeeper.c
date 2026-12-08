@@ -25,6 +25,10 @@
 
 #include <stdio.h>
 #include <string.h>
+#if !defined(ESP_PLATFORM)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include <mbedtls/sha256.h>
 
@@ -117,30 +121,12 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
   return SEEDKEEPER_OK;
 }
 
-#if SEEDKEEPER_SECURE_CHANNEL
-/* --- applet v0.1 secure channel --------------------------------------- */
-
-#define SK_INS_INIT_SC 0x81
-#define SK_INS_PROCESS_SC 0x82
-
 /* Compiler-proof scrub for secret-bearing stack buffers: a plain
  * memset on a dead buffer can be optimized away. */
 static void sk_scrub(void *p, size_t n) {
   volatile uint8_t *v = (volatile uint8_t *)p;
   while (n--)
     *v++ = 0;
-}
-
-static void sk_trace(const char *what, int value) {
-#if defined(ESP_PLATFORM)
-  ESP_LOGD("SEEDKEEPER", "%s %d", what, value);
-#else
-  int fd = open("/dev/kmsg", O_WRONLY);
-  if (fd >= 0) {
-    dprintf(fd, "kern-nexus sc: %s %d\n", what, value);
-    close(fd);
-  }
-#endif
 }
 
 static int sk_random(uint8_t *out, size_t len) {
@@ -155,6 +141,24 @@ static int sk_random(uint8_t *out, size_t len) {
   got = read(fd, out, len);
   close(fd);
   return got == (ssize_t)len ? 0 : -1;
+#endif
+}
+
+#if SEEDKEEPER_SECURE_CHANNEL
+/* --- applet v0.1 secure channel --------------------------------------- */
+
+#define SK_INS_INIT_SC 0x81
+#define SK_INS_PROCESS_SC 0x82
+
+static void sk_trace(const char *what, int value) {
+#if defined(ESP_PLATFORM)
+  ESP_LOGD("SEEDKEEPER", "%s %d", what, value);
+#else
+  int fd = open("/dev/kmsg", O_WRONLY);
+  if (fd >= 0) {
+    dprintf(fd, "kern-nexus sc: %s %d\n", what, value);
+    close(fd);
+  }
 #endif
 }
 
@@ -1209,6 +1213,63 @@ int seedkeeper_reset_secret(kern_seedkeeper_t *sk, uint16_t id) {
   if (sw == SEEDKEEPER_SW_SECRET_NOT_FOUND)
     return 1;
   return SEEDKEEPER_ERR_STATUS;
+}
+
+int seedkeeper_pairing_secret(kern_seedkeeper_t *sk,
+                              uint8_t secret_out[SEEDKEEPER_PAIRING_SECRET_LEN],
+                              uint8_t fingerprint_out[32],
+                              int *created_out) {
+  kern_seedkeeper_header_t headers[16];
+  size_t count = sizeof(headers) / sizeof(headers[0]);
+  uint8_t secret[64];
+  size_t secret_len = sizeof(secret);
+  uint16_t id = 0;
+  int found = 0;
+  int rc;
+
+  if (!sk || !secret_out || !fingerprint_out)
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (created_out)
+    *created_out = 0;
+  rc = seedkeeper_list_headers(sk, headers, &count);
+  if (rc != SEEDKEEPER_OK)
+    return rc;
+  for (size_t i = 0; i < count; i++) {
+    if (headers[i].label_valid &&
+        headers[i].type == SEEDKEEPER_TYPE_DATA &&
+        strcmp(headers[i].label, SEEDKEEPER_PAIRING_LABEL) == 0) {
+      id = headers[i].id;
+      found = 1;
+      break;
+    }
+  }
+  if (!found) {
+    uint8_t entropy[SEEDKEEPER_PAIRING_SECRET_LEN];
+    uint8_t fp4[SEEDKEEPER_FINGERPRINT_SIZE];
+    if (sk_random(entropy, sizeof(entropy)) != 0)
+      return SEEDKEEPER_ERR_IO;
+    rc = seedkeeper_generate_random_secret(
+        sk, SEEDKEEPER_PAIRING_SECRET_LEN, SEEDKEEPER_PAIRING_LABEL,
+        SEEDKEEPER_EXPORT_PLAINTEXT_ALLOWED, SEEDKEEPER_TYPE_DATA, 0x00,
+        entropy, sizeof(entropy), 0, &id, fp4);
+    sk_scrub(entropy, sizeof(entropy));
+    if (rc != SEEDKEEPER_OK)
+      return rc;
+    if (created_out)
+      *created_out = 1;
+  }
+  rc = seedkeeper_export_secret(sk, id, secret, &secret_len);
+  if (rc != SEEDKEEPER_OK)
+    return rc;
+  if (secret_len != SEEDKEEPER_PAIRING_SECRET_LEN) {
+    sk_scrub(secret, secret_len);
+    return SEEDKEEPER_ERR_PARSE;
+  }
+  memcpy(secret_out, secret, SEEDKEEPER_PAIRING_SECRET_LEN);
+  rc = seedkeeper_sha256(secret, SEEDKEEPER_PAIRING_SECRET_LEN,
+                         fingerprint_out);
+  sk_scrub(secret, sizeof(secret));
+  return rc == 0 ? SEEDKEEPER_OK : SEEDKEEPER_ERR_IO;
 }
 
 /* --- generation -------------------------------------------------------- */
