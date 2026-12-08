@@ -635,6 +635,10 @@ static int seal_with_key(const uint8_t key[32], uint8_t hdr[HDR_LEN],
   uint8_t tag[16];
   mbedtls_gcm_context gcm;
   int rc;
+  /* bundle_len is part of the AAD header: set it before tagging, not
+   * after (unlock recomputes over the stored header and would fail
+   * the tag check otherwise). */
+  put32(hdr + OFF_BUNDLE_LEN, (uint32_t)bundle_len);
   aad_from_header(hdr, aad);
   if (rand_bytes(nonce, sizeof(nonce)) != 0)
     return -1;
@@ -654,11 +658,12 @@ static int seal_with_key(const uint8_t key[32], uint8_t hdr[HDR_LEN],
   }
   memcpy(ct, nonce, sizeof(nonce));
   memcpy(ct + sizeof(nonce) + bundle_len, tag, sizeof(tag));
+  mkdir("/data/kern", 0700);
+  mkdir(SEALED_DIR, 0700);
   rc = write_file_atomic(KDB_PATH, ct, sizeof(nonce) + bundle_len + sizeof(tag));
   free(ct);
   if (rc != 0)
     return -1;
-  put32(hdr + OFF_BUNDLE_LEN, (uint32_t)bundle_len);
   return write_header(hdr);
 }
 
@@ -918,10 +923,13 @@ int kern_sealed_enroll(const char *pin, size_t pin_len) {
                  key) != 0)
     return -1;
   if (bundle_from_dirs(PLAIN_NVS, PLAIN_FLASH, &b) != 0) {
+    fprintf(stderr, "kern: seal enroll bundle failed\n");
     scrub(key, sizeof(key));
     return -1;
   }
+  fprintf(stderr, "kern: seal enroll bundle %zu bytes\n", b.len);
   rc = seal_with_key(key, hdr, b.data, b.len);
+  fprintf(stderr, "kern: seal enroll seal rc=%d\n", rc);
   scrub(b.data, b.len);
   free(b.data);
   scrub(key, sizeof(key));
