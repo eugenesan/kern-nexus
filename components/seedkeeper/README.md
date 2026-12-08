@@ -42,8 +42,39 @@ make test
 The mock transport tests cover select/PIN/status/list/import/export/reset,
 the BIP39 payload, malformed responses and lost-command retry.  They build
 with the secure channel off, so they need only mbedTLS; the firmware build
-compiles the secure path (mbedTLS + libwally's raw-ECDH helper).  No card
-test has run yet: the Nexus currently has no tag.
+compiles the secure path (mbedTLS + libwally's raw-ECDH helper).
+
+## Card authentikey (verified against hardware 2026-12-07)
+
+Host probing over a USB CCID reader (direct APDUs, no PC/SC daemon)
+against a real SeedKeeper card established the 0x81 response format:
+
+```
+len16 ‖ cardEphemeralX ‖ len16 ‖ sig1(DER) ‖ len16 ‖ sig2(DER) ‖ len16 ‖ authentikeyX
+```
+
+- `sig1`: ephemeral self-signature over `SHA256(0x0020‖cardX)`.
+- `sig2`: authentikey signature over `SHA256(transcript prefix)`
+  (everything before sig2), the same formula pysatochip verifies
+  against the registered authentikey.
+- Trailing field: the authentikey X coordinate in clear, constant
+  across sessions.  Our card: `79a5fb39162ff84e61c4c821a469cb59714f10be1176376d5fe4270d11753938`.
+
+`seedkeeper.c` recovers the authentikey from sig2, pins it by
+SHA256 fingerprint (TOFU enrollment at `/data/kern/seedkeeper_authfp`,
+enforced thereafter), and verifies export signatures (authentikey
+over `header‖secret`) plus the header fingerprint.  Applet secure-
+channel responses carry **no MAC** (body is `iv‖len‖ciphertext`
+only; verified on-card) — the unwrap verifies a MAC only if present
+and always checks the response counter's monotonicity.
+
+Per-card uniqueness of the authentikey is inferred (upstream PKI
+binds per-card certificates to the CPLC serial) but not yet directly
+observed on two initialized cards: a second, same-batch card turned
+out to be a blank JCOP with no applet installed.  CPLC serials read
+via GP GET DATA (`80 CA 9F 7F`) differ per chip (card 1 serial region
+`31553333353439`, card 2 `3235333333533438`); re-run the authentikey
+comparison once card 2 is personalized.
 
 The component has an `idf_component_register()` and can be built by
 ESP-IDF; the Nexus port links the same sources directly.
