@@ -41,6 +41,20 @@ Artifacts inspected:
    triggers a userdata wipe via the BCB and breaks the `fastboot boot`
    dev loop. A physical attacker can re-unlock from the fastboot menu
    (pre-FRP device, on-device confirmation only).
+
+   **Correction (2026-12-07, consultant review —
+   [kern-nexus-bootloader-locking.md](kern-nexus-bootloader-locking.md)):**
+   multiple owner reports show a locked hammerhead *does* refuse
+   `fastboot boot`/`flash`/`erase` ("not supported in locked device",
+   an LG-specific string our earlier strings pass missed), so locking
+   does buy fastboot lockdown. It still does not verify images, and
+   unlock-then-Vol-Down can skip the BCB wipe boot entirely, so
+   confidentiality must come from encryption with an off-device key
+   (SeedKeeper-sealed store), with locking/wipe as extra layers only.
+   The project has nevertheless decided against locking for now
+   (risk/inconvenience vs marginal gain without a sacrificial unit);
+   the BCB wipe handler and card-sealed store are the layers being
+   built instead.
 2. **The kernel modem strip is real, shipped, and sufficient for the
    kern payload — keep it as the primary control.** Both shipped kernel
    configs have `CONFIG_MSM_PIL_MSS_QDSP6V5` off (VERIFIED); with the
