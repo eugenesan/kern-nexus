@@ -60,6 +60,7 @@
 #define OFF_IMGID 56
 #define OFF_ATTEMPTS 88
 #define OFF_BUNDLE_LEN 92
+#define OFF_SPLIT_POS 96 /* reserved byte: PIN split position */
 
 #define SEALED_VERSION 1
 #define SEALED_MAX_ATTEMPTS 10
@@ -440,11 +441,25 @@ static int derive_key(const char *pin, size_t pin_len, const uint8_t *salt,
   }
   {
     mbedtls_sha256_context ctx;
+#ifdef KERN_DEV_FILES
+    uint8_t devsec_hash[32];
+    mbedtls_sha256(devsec, 32, devsec_hash, 0);
+    fprintf(stderr, "kern: sealed derive argon=");
+    for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", tmp[i]);
+    fprintf(stderr, " devsec_sha256=");
+    for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", devsec_hash[i]);
+    fprintf(stderr, " identity=");
+    for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", img_identity[i]);
+    fprintf(stderr, "\n");
     mbedtls_sha256_init(&ctx);
     mbedtls_sha256_update(&ctx, tmp, 32);
     mbedtls_sha256_update(&ctx, devsec, 32);
     mbedtls_sha256_update(&ctx, img_identity, 32);
     mbedtls_sha256_finish(&ctx, key);
+    fprintf(stderr, "kern: sealed derive key=");
+    for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", key[i]);
+    fprintf(stderr, "\n");
+#endif
   }
   scrub(tmp, sizeof(tmp));
   scrub(devsec, sizeof(devsec));
@@ -723,7 +738,6 @@ static int reseal_now(void) {
     return -1;
   if (read_header(hdr) != 0)
     goto done;
-  kern_image_identity(hdr + OFF_IMGID, NULL);
   rc = seal_with_key(g_key, hdr, b.data, b.len);
   if (rc == 0) {
     /* Persist bootstrap files refreshed in /run (pool seed, eFuse
@@ -892,6 +906,7 @@ int kern_sealed_unlock_pin(const char *pin, size_t pin_len) {
   scrub(key, sizeof(key));
   g_unlocked = 1;
   put32(hdr + OFF_ATTEMPTS, 0);
+  hdr[OFF_SPLIT_POS] = pin_len >= 4 ? 3 : 1;
   write_header(hdr);
   if (!g_thread_started) {
     if (pthread_create(&g_thread, NULL, reseal_thread, NULL) == 0)
@@ -900,12 +915,25 @@ int kern_sealed_unlock_pin(const char *pin, size_t pin_len) {
   } else {
     snapshot_take(g_snap, &g_snap_count);
   }
-  /* Migrate identity if firmware changed since sealing. */
+  /* Migrate identity if firmware changed since sealing: the image
+   * identity is an input to key derivation, so migration must
+   * re-derive under the new identity and re-encrypt with the new
+   * key (plain reseals keep the header identity untouched). */
   {
     uint8_t cur[32];
     kern_image_identity(cur, NULL);
-    if (memcmp(cur, hdr + OFF_IMGID, 32) != 0)
-      reseal_now();
+    if (memcmp(cur, hdr + OFF_IMGID, 32) != 0) {
+      uint8_t new_key[32];
+      if (derive_key(pin, pin_len, hdr + OFF_SALT,
+                     get32(hdr + OFF_MEM_KIB), get32(hdr + OFF_PASSES),
+                     get32(hdr + OFF_LANES), cur, new_key) == 0) {
+        memcpy(g_key, new_key, 32);
+        memcpy(hdr + OFF_IMGID, cur, 32);
+        write_header(hdr);
+        reseal_now();
+      }
+      scrub(new_key, sizeof(new_key));
+    }
   }
   return 0;
 }
@@ -928,6 +956,7 @@ int kern_sealed_enroll(const char *pin, size_t pin_len) {
     return -1;
   kern_image_identity(hdr + OFF_IMGID, NULL);
   put32(hdr + OFF_ATTEMPTS, 0);
+  hdr[OFF_SPLIT_POS] = pin_len >= 4 ? 3 : 1;
   if (derive_key(pin, pin_len, hdr + OFF_SALT, ARGON_DEFAULT_MEM_KIB,
                  ARGON_DEFAULT_PASSES, ARGON_DEFAULT_LANES, hdr + OFF_IMGID,
                  key) != 0)
@@ -977,4 +1006,11 @@ int kern_sealed_unenroll(const char *pin, size_t pin_len) {
     sync();
   }
   return rc;
+}
+
+int kern_sealed_split_pos(void) {
+  uint8_t hdr[HDR_LEN];
+  if (read_header(hdr) != 0)
+    return 1;
+  return hdr[OFF_SPLIT_POS] ? hdr[OFF_SPLIT_POS] : 1;
 }

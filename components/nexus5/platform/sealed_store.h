@@ -34,6 +34,7 @@ int kern_image_identity(uint8_t out32[32], int *source_out);
 /* Weak-hook getters used by kern's PIN/anti-phishing code. */
 int kern_sealed_store_active(void);
 int kern_sealed_salt32(uint8_t out32[32]);
+int kern_sealed_split_pos(void);
 int kern_sealed_image_identity32(uint8_t out32[32]);
 
 /* PIN-gated unlock: derive + AES-256-GCM decrypt the bundle into the
