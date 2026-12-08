@@ -659,50 +659,198 @@ static int open_serial(void) {
   return fd;
 }
 
+/* Dev option: USB ACM serial console (/dev/ttyGS0) via the android
+ * gadget, as an alternative CLI transport when no UART is available.
+ * Dev shell builds only (this whole shell is KERN_BARE_SHELL-gated);
+ * release builds have no shell at all.  Enable with the cmdline knob
+ * kern_bare.acm=0 to opt out.  The gadget comes up lazily on first
+ * shell start so a missing UDC never blocks boot. */
+static int g_acm_tried = 0;
+
+static int bare_acm_console_init(void) {
+  static const char *const paths[] = {
+      "/sys/class/android_usb/android0/acm_transports",
+      "/sys/class/android_usb/android0/functions",
+      "/sys/class/android_usb/android0/enable",
+      NULL,
+  };
+  char buf[64];
+  int fd;
+
+  if (g_acm_tried)
+    return access("/dev/ttyGS0", F_OK) == 0 ? 0 : -1;
+  g_acm_tried = 1;
+
+  if (bare_cmdline_int("kern_bare.acm", 1) == 0) {
+    bare_log("acm console disabled (kern_bare.acm=0)");
+    return -1;
+  }
+
+  bare_log("acm console: bringing up gadget");
+  /* acm_transports lives on the acm function device, created as
+   * f_acm under android0 (android.c: dev_name = "f_" + name). */
+  fd = open("/sys/class/android_usb/android0/acm_transports", O_WRONLY);
+  if (fd < 0)
+    fd = open("/sys/class/android_usb/android0/f_acm/acm_transports",
+              O_WRONLY);
+  if (fd < 0) {
+    /* Fall back: some builds expose it under the function dir. */
+    fd = open("/sys/class/android_usb/android0/acm/acm_transports",
+              O_WRONLY);
+  }
+  if (fd >= 0) {
+    ssize_t w = write(fd, "tty", 3);
+    (void)w;
+    close(fd);
+    bare_log("acm console: acm_transports=tty");
+  } else {
+    bare_log("acm console: acm_transports sysfs absent");
+  }
+
+  bare_log("acm console: writing functions=acm");
+  fd = open(paths[1], O_WRONLY);
+  if (fd < 0) {
+    bare_log("acm console: android gadget sysfs absent");
+    return -1;
+  }
+  ssize_t w = write(fd, "acm", 3);
+  close(fd);
+  if (w < 0) {
+    bare_log("acm console: functions write failed: %s", strerror(errno));
+    return -1;
+  }
+
+  bare_log("acm console: writing enable=1");
+  fd = open(paths[2], O_WRONLY);
+  if (fd < 0) {
+    bare_log("acm console: enable sysfs absent");
+    return -1;
+  }
+  w = write(fd, "1", 1);
+  close(fd);
+  if (w < 0) {
+    bare_log("acm console: enable failed: %s", strerror(errno));
+    return -1;
+  }
+  (void)buf;
+  bare_log("acm console: gadget enabled (acm)");
+  return 0;
+}
+
+/* Line state per transport.  Command output goes to the fd the
+ * line arrived on. */
+typedef struct {
+  int fd;
+  char line[160];
+  size_t len;
+  int announced;
+} shell_transport_t;
+
+static void shell_transport_feed(shell_transport_t *t, char c) {
+  if (c == '\n' || c == '\r') {
+    t->line[t->len] = '\0';
+    shell_dispatch(t->fd, t->line);
+    t->len = 0;
+    shell_write_all(t->fd, "bare-sh> ");
+  } else if (c == 0x7f || c == '\b') {
+    if (t->len > 0)
+      t->len--;
+  } else if (t->len + 1 < sizeof(t->line)) {
+    t->line[t->len++] = c;
+  }
+}
+
+static void shell_transport_open(shell_transport_t *t, int fd,
+                                 const char *name) {
+  t->fd = fd;
+  t->len = 0;
+  t->announced = 1;
+  bare_log("serial shell starting on %s (pid %d)", name, (int)getpid());
+  shell_write_all(fd, "\r\nkern-nexus bare shell — type 'help'\r\n");
+  shell_write_all(fd, "bare-sh> ");
+}
+
 int bare_shell_main(void) {
   /* PID 1 installed SIGCHLD=SIG_IGN (auto-reap) before forking us;
    * restore the default so our own forks (busybox sh) can be waited on. */
   signal(SIGCHLD, SIG_DFL);
+  bare_read_cmdline();
+  bare_acm_console_init();
   for (;;) {
-    int fd = open_serial();
-    if (fd < 0) {
-      sleep(2);
-      continue;
-    }
-    bare_log("serial shell starting on ttyHSL0 (pid %d)", (int)getpid());
-    shell_write_all(fd, "\r\nkern-nexus bare shell — type 'help'\r\n");
+    /* Multiplex UART + ACM console with poll(): whichever
+     * transport gets input is served; neither starves the other.
+     * (Sequential blocking serve made ACM unreachable while the
+     * UART sat open.) */
+    shell_transport_t transports[2];
+    struct pollfd pfds[2];
+    int nfd = 0;
+    int timeout_ms = 2000;
 
-    char line[160];
-    size_t len = 0;
-    int dead = 0;
-    shell_write_all(fd, "bare-sh> ");
-    while (!dead) {
-      char c;
-      ssize_t n = read(fd, &c, 1);
-      if (n < 0) {
-        if (errno == EINTR)
+    memset(transports, 0, sizeof(transports));
+    transports[0].fd = open_serial();
+    transports[1].fd = -1;
+
+    for (;;) {
+      /* (Re)open ACM lazily once the gadget has enumerated. */
+      if (transports[1].fd < 0) {
+        int afd = open("/dev/ttyGS0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
+        if (afd >= 0) {
+          (void)bare_acm_console_init();
+          shell_transport_open(&transports[1], afd, "ttyGS0");
+        }
+      }
+      if (transports[0].fd < 0) {
+        int ufd = open_serial();
+        if (ufd >= 0)
+          shell_transport_open(&transports[0], ufd, "ttyHSL0");
+      }
+
+      nfd = 0;
+      for (int i = 0; i < 2; i++) {
+        pfds[i].fd = transports[i].fd;
+        pfds[i].events = transports[i].fd >= 0 ? POLLIN : 0;
+        pfds[i].revents = 0;
+        if (transports[i].fd >= 0)
+          nfd++;
+      }
+      if (nfd == 0) {
+        sleep(1);
+        continue;
+      }
+      int pr = poll(pfds, 2, timeout_ms);
+      if (pr < 0 && errno != EINTR) {
+        bare_log("serial shell poll failed: %s", strerror(errno));
+        sleep(1);
+        continue;
+      }
+      if (pr < 0)
+        continue;
+      if (pr == 0) {
+        /* Timed out: retry ACM open (host may enumerate later). */
+        continue;
+      }
+      for (int i = 0; i < 2; i++) {
+        if (transports[i].fd < 0 || !pfds[i].revents)
           continue;
-        dead = 1;
-        break;
-      }
-      if (n == 0) { /* EOF: serial went away; reopen after a pause. */
-        dead = 1;
-        break;
-      }
-      if (c == '\n' || c == '\r') {
-        line[len] = '\0';
-        shell_dispatch(fd, line);
-        len = 0;
-        shell_write_all(fd, "bare-sh> ");
-      } else if (c == 0x7f || c == '\b') {
-        if (len > 0)
-          len--;
-      } else if (len + 1 < sizeof(line)) {
-        line[len++] = c;
+        if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+          char buf[64];
+          ssize_t n = read(transports[i].fd, buf, sizeof(buf));
+          if (n > 0) {
+            for (ssize_t k = 0; k < n; k++)
+              shell_transport_feed(&transports[i], buf[k]);
+          } else if (n == 0 || (n < 0 && errno != EINTR)) {
+            bare_log("serial shell transport %d ended", i);
+            close(transports[i].fd);
+            transports[i].fd = -1;
+            transports[i].announced = 0;
+          }
+        } else {
+          close(transports[i].fd);
+          transports[i].fd = -1;
+          transports[i].announced = 0;
+        }
       }
     }
-    close(fd);
-    sleep(1);
   }
   return 0;
 }
@@ -955,6 +1103,8 @@ int bare_fw_main(void) {
  * kern_bare.autostart=1        skip the Vol+ gate (dev/fastboot cycles)
  * kern_bare.gate_ms=<n>        Vol+ window in ms (default 8000)
  * kern_bare.persist=cache|userdata|ramfs   /data backing (default cache)
+ * kern_bare.acm=0              do not bring up the USB ACM serial console
+ *                              (dev builds only; see bare_acm_console_init)
  */
 static char g_cmdline[512];
 
