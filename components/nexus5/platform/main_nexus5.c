@@ -67,9 +67,10 @@ static void prepare_tmpfs_paths(void) {
                         "/run/kern/nvs/efuse_hmac.key");
     copy_bootstrap_file("/data/kern/nvs/urandom.seed",
                         "/run/kern/nvs/urandom.seed");
-    /* eFuse state + KEY4 material: nvs_secure_init at boot must see
-     * KEY4 as provisioned or the storage-upgrade migration re-fires
-     * on every unlock. */
+    /* eFuse state + KEY4 material: keep the simulator's burned-block
+     * state identical inside the bundle and after a future unenroll.
+     * (The sealed bundle, not KEY4, is the encryption layer while
+     * sealed; session_lock skips the plaintext-NVS migration.) */
     copy_bootstrap_file("/data/kern/nvs/efuse.sim",
                         "/run/kern/nvs/efuse.sim");
     copy_bootstrap_file("/data/kern/nvs/efuse_hmac_key4.key",
