@@ -384,7 +384,7 @@ current state: [status.md](status.md).
   expected words.  Likewise the PIN failure counter cannot survive
   an attacker who copies the whole `/data/kern` state.  External
   checks (host-verified image hash at flash time, SeedKeeper pairing
-  latch) are the compensating controls; see
+  (§11)) are the compensating controls; see
   [research/kern-nexus-security-audit.md](research/kern-nexus-security-audit.md).
 * **Boot hygiene — start kern only from complete power-off**: power off
   fully and disconnect the USB cable, wait ~10 s, then power on (the
@@ -399,7 +399,157 @@ current state: [status.md](status.md).
   the shutdown stops the modem — but cold power-off is the only entry
   with no prior OS state at all.
 
-## 11. Where the live state is
+## 11. Sealed data store, PIN and card pairing
+
+Optional PIN-sealed encryption of kern's persistent state, plus the
+multi-card SeedKeeper pairing model.  Implementation:
+`components/nexus5/platform/sealed_store.{c,h}` (outer),
+`components/argon2d/` (KDF), PIN integration in
+`kern/main/core/pin.c`, pairing in
+`kern/main/pages/seedkeeper/seedkeeper_page.c` and
+`components/seedkeeper/`.
+
+### Sealed store
+
+When enrolled, kern state (the simulator NVS and flash dirs) is
+stored as one AES-256-GCM bundle in `/data/kern/sealed/store.kdb`
+with a 128-byte plaintext header `store.hdr`: version, Argon2d
+parameters, per-install salt, boot-image identity at seal time,
+attempt counter, bundle length and PIN split position.  Every
+header field except the attempt counter is GCM AAD, so the counter
+can be incremented without the key; tampering with any other field
+fails the tag check at unlock.
+
+Key derivation (enrollment defaults: 512 MiB, 3 passes, 4 lanes,
+measured ~7-8 s per unlock on the Nexus 5):
+
+```
+key = SHA256( Argon2d(PIN, salt) || device_secret || image_identity )
+```
+
+* `device_secret` is the per-device random `efuse_hmac.key` (KEY5
+  simulator slot) -- bootstrap plaintext, below.
+* `image_identity` binds the store to the flashed image kern booted
+  from: SHA256 over the Android header page || kernel || ramdisk
+  (page-aligned sections) of the matching boot (p18/p19) or recovery
+  (p20) partition, matched against the ramdisk `/kern_manifest`
+  (kernel, kern-binary and firmware hashes; the executing kern
+  binary must also match the manifest, so a same-kernel trojan
+  ramdisk changes the identity).  A `boot-recovery` BCB breaks ties
+  between partitions.  Temp boots (`fastboot boot`) fall back to
+  SHA256(manifest triple || own-executable hash), source TEMP.
+* **Release builds refuse sealed unlock from a TEMP source**
+  (`#ifndef KERN_DEV_FILES`): the running code is not the flashed
+  image.  Dev builds allow TEMP so the fastboot-boot loop works.
+
+Boot flow: if a store exists, the state dirs redirect to volatile
+`/run/kern/{nvs,flash}` and only bootstrap files are copied in
+pre-unlock.  PIN entry derives the key from the header salt,
+parameters and identity; PIN correctness *is* the GCM tag check --
+there is no separate verifier in sealed mode.  Each failed attempt
+increments the header counter; at 10 the store crypto-erases
+(sealed files deleted, BCB `--wipe_data` armed for next boot).  A
+reseal thread re-encrypts changed state every 10 s (snapshot by
+mtime/size) under the session key, and syncs refreshed bootstrap
+files back to the plaintext dir; plain reseals keep the header
+identity untouched.  On unlock under a *different* current image
+identity (firmware update, or dev-enroll then flashed release) the
+bundle is first opened under the header identity, then the key is
+re-derived under the current identity and the bundle resealed --
+identity migration, no re-enrollment needed.
+
+Bootstrap plaintext (never sealed, mode 0600 under
+`/data/kern/nvs/`): `efuse_hmac.key` (device secret -- derivation
+and words input) and `urandom.seed` (entropy pool seed) are excluded
+from the bundle; `efuse.sim` and `efuse_hmac_key4.key` (simulator
+burned-block state) are inside the bundle and additionally synced
+back to the plaintext dir at reseal (boot copies them
+`/data -> /run` when present, so early init sees the same state a
+future unenroll would restore).  Enrollment zero-wipes the
+plaintext dirs except `efuse_hmac.key`/`urandom.seed`.
+
+Enrollment is a **bare dev-shell** operation (release builds have
+no shell -- enroll dev-side first; the flashed release migrates
+identity at first unlock):
+
+```
+bare-sh> sealstore      # echo-off PIN prompt; seals, wipes plaintext
+bare-sh> unsealstore    # dev recovery: restores plaintext dirs, removes store
+```
+
+`unsealstore` applies neither the release/TEMP refusal nor the
+attempt limit (it is a shell-only recovery path) -- treat the dev
+shell as trusted.  Actual wallet secrets never enter the bundle:
+they stay on the SeedKeeper card behind its own PIN (tier 0); the
+bundle carries PIN verifiers, settings, pairing records and the
+like.
+
+### PIN and anti-phishing words (sealed mode)
+
+Split-PIN (Coldcard-style): after the first 3 digits (fixed split
+for PINs of 4+ chars, stored in the header) the PIN page shows two
+BIP39 words plus an identicon derived as
+`HMAC(KEY5, SHA256(prefix) || image_identity || seal_salt)`
+(first 22 bits = two 11-bit BIP39 indices).  The words bind the
+device secret, the sealed install salt, the *current* boot image
+and the entered prefix, so they change across a firmware update
+(the first unlock migrates the store, § above) and on a swapped
+unit.  Trust limits are unchanged (§10): they prove only that this
+firmware knows this unit's bootstrap secret -- useful against a
+casual impersonator in a restricted household setting, worthless
+against a swapped firmware on an untrusted unit, which can read the
+same secret.  Residuals specific to the sealed store: restoring a
+whole `/data/kern` snapshot rolls the attempt counter back with the
+bundle, and a temp-boot trojan is undetectable in principle (the
+release TEMP refusal plus cold-start discipline are the controls).
+
+While sealed, the storage-encryption upgrade migration is skipped
+(the bundle is the encryption layer; `session_lock.c`), and Change
+PIN / Disable PIN in PIN Settings are refused with an error -- the
+generic flows would erase the live sealed-session partition during
+NVS-encryption provisioning or drop the verifier while the sealed
+store still demands the PIN.  A proper in-UI sealed PIN change
+(verify old PIN, re-derive and reseal under the new PIN/split) is
+not implemented yet (status.md §7); today the path is shell
+`unsealstore`, change PIN in plaintext mode, `sealstore`.
+
+### SeedKeeper pairing (multi-card)
+
+Pairing binds this device to specific SeedKeeper cards so a swapped
+or fake card cannot silently take over backup/restore.  It is a
+*list* of records, not a single card -- one device may serve
+several cards/wallets.
+
+* One record per card in `<nvs>/seedkeeper_cards` (inside the sealed
+  bundle when sealed; max 8 lines
+  `"<authfp_hex|-> <pairfp_hex|->"`): the authentikey fingerprint
+  `SHA256(authentikey)` and the pairing-secret fingerprint
+  `SHA256(secret)`.
+* The pairing secret is card-resident and vendor-independent
+  (unlike the Satochip authentikey): label `kern-pairing`,
+  `TYPE_DATA`, 32 bytes, created on the card with INS A3 mixing in
+  device entropy, exported only on a PIN-verified secure-channel
+  session (`seedkeeper_pairing_secret()`).
+* Login with records present tries each record's authentikey
+  fingerprint first: on mismatch the library returns
+  `SEEDKEEPER_ERR_AUTHFP` *before* the card PIN is sent, so the page
+  layer can retry the next record without burning card PIN tries;
+  the pairing-secret fingerprint must then match the matched
+  record.  With no records, the first PIN-verified card enrolls
+  (TOFU) and creates its pairing secret.
+* Additional cards enroll only via the hub **Pair Card** ceremony:
+  an enroll-mode login stashes the fingerprints, a confirm dialog
+  shows truncated fingerprints, and only on confirm is the record
+  appended -- a card can never enroll itself during a
+  backup/restore login.
+* Legacy single-card files (`seedkeeper_authfp`/`seedkeeper_pairfp`
+  in `<nvs>/` or `/data/kern/`) migrate into the first record on
+  load.
+* Downgrade latch: once a secure-channel card has been used, the
+  `sc_required` setting refuses plaintext-mode cards for PIN/secret
+  operations.
+
+## 12. Where the live state is
 
 This document is the design.  What is done, what is still open, the
 session-start rules and the ordered next tasks live in

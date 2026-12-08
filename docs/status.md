@@ -1,6 +1,6 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-12-06 (post-squash smoke test).  This is the short, current
+**Date:** 2026-12-07 (sealed-store cycle verified on device).  This is the short, current
 picture and the new-session entry point; [design.md](design.md) is the
 design, this document is what is true today.
 
@@ -82,7 +82,8 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | bare variant | kern-as-PID1 on a bare kernel (merged): self-mounts proc/sysfs/devtmpfs, firmware servant, Vol+ gate, cache `/data`; dev shell+busybox / release shell-less; camera+QR verified (design §10) |
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
-| SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; PIN first, card asked for when the write is ready |
+| SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; PIN first, card asked for when the write is ready; multi-card pairing records + Pair Card ceremony (design §11) |
+| sealed store | PIN-sealed AES-GCM state bundle (Argon2d, image-bound), split-PIN anti-phishing words, 10-attempt crypto-erase; enroll/unenroll via bare dev shell; verified on device 2026-12-07 (design §11) |
 | unified sighash | digest in `kern/main/core`, PSBT signing (ECDSA + taproot key/script path), `UNIFIED\|ALL` gate + label, 166 vectors |
 | host tests | `scripts/test.sh` (sighash, SeedKeeper incl. applet-emulator flows, cUR out-of-tree, QR/k_quirc and kern suites) |
 
@@ -324,6 +325,15 @@ from it are the ones listed here.)
    a second copy on the card; decide whether to detect/merge by label.
 9. **XBT**: activation height/network constants (blocked; do not invent).
 10. **Push** the squashed masters (§8) when told to.
+11. **Live verification still open**: SeedKeeper multi-card pairing
+    (Pair Card ceremony, second-card login) and the BCB `--wipe_data`
+    path end-to-end (secure-erase + reformat; destructive to cache
+    state — coordinate).  Implemented and host-tested; not yet
+    exercised on device (design §11).
+12. **Sealed PIN change in the UI**: today Change/Disable PIN are
+    refused while sealed; interim path is shell `unsealstore` →
+    change → `sealstore`.  Proper flow: verify old PIN (unlock),
+    re-derive and reseal under the new PIN/split (design §11).
 
 ## 8. Branches, safe points and rollback (current)
 
@@ -333,8 +343,8 @@ Nothing pushed yet except the outer squash (origin has `184dfcd`).
 
 | repo | current tip | base | backups |
 |---|---|---|---|
-| outer | `master` (`04e5232` sealed store; ahead 8) | `def85d3` | `master-20261207-presquash2`, `master-20261206` (`16be8ad`) |
-| kern | `master` (`5cc715c` pin wiring; ahead 5) | `odudex/master` `1363dfe` | `master-20261206` (`051a2f6`) |
+| outer | `master` (`4903dbf` sealed fixes + this docs refresh; ahead 19) | `def85d3` | `master-20261207-presquash2`, `master-20261206` (`16be8ad`) |
+| kern | `master` (`a1f8f17` PIN-settings sealed guard; ahead 11) | `odudex/master` `1363dfe` | `master-20261206` (`051a2f6`) |
 | linux | `airgap-cam-wipe` (`591ebb8` wipe arm; ahead 1 / behind 5) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261207-presquash2` (`7302b51`), `airgap-cam-wipe-20261207` |
 
 Rollback to the pre-cleanup state:

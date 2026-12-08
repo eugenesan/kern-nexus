@@ -294,6 +294,14 @@ source by `scripts/build-busybox.sh` (seeded android_defconfig,
 batch resolved; no ccache wrapper — a PATH wrapper named as the cross
 compiler sends ccache into recursive self-invocation).
 
+Sealed-store enrollment is a **dev-shell** operation (`sealstore` /
+`unsealstore` at the bare serial prompt; release builds have no
+shell): enroll with the dev image booted (`sealstore`, PIN prompt
+echo-off), then flash/boot the release image — the first PIN unlock
+migrates the store's image identity to the release image.
+`unsealstore` is the dev recovery path back to plaintext state.
+Design and semantics: [design.md](design.md) §11.
+
 The template is
 `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The header (load
 addresses, page size, cmdline) is copied from it; do not invent those

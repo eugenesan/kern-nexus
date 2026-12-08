@@ -61,8 +61,9 @@ len16 ‖ cardEphemeralX ‖ len16 ‖ sig1(DER) ‖ len16 ‖ sig2(DER) ‖ len
   across sessions.  Our card: `79a5fb39162ff84e61c4c821a469cb59714f10be1176376d5fe4270d11753938`.
 
 `seedkeeper.c` recovers the authentikey from sig2, pins it by
-SHA256 fingerprint (TOFU enrollment at `/data/kern/seedkeeper_authfp`,
-enforced thereafter), and verifies export signatures (authentikey
+SHA256 fingerprint in the multi-card pairing records
+(`<nvs-dir>/seedkeeper_cards`, one record per card; see "Pairing"
+below), and verifies export signatures (authentikey
 over `header‖secret`) plus the header fingerprint.  Applet secure-
 channel responses carry **no MAC** (body is `iv‖len‖ciphertext`
 only; verified on-card) — the unwrap verifies a MAC only if present
@@ -75,6 +76,31 @@ out to be a blank JCOP with no applet installed.  CPLC serials read
 via GP GET DATA (`80 CA 9F 7F`) differ per chip (card 1 serial region
 `31553333353439`, card 2 `3235333333533438`); re-run the authentikey
 comparison once card 2 is personalized.
+
+## Pairing (multi-card, verified against hardware 2026-12-07)
+
+`seedkeeper_pairing_secret()` read-or-creates a dedicated card
+secret (label `kern-pairing`, `TYPE_DATA`, 32 bytes; INS A3 creation
+mixes in device entropy; export requires a PIN-verified
+secure-channel session).  Its SHA256 fingerprint, together with the
+authentikey fingerprint above, forms one pairing record in
+`<nvs-dir>/seedkeeper_cards` (`"<authfp_hex|-> <pairfp_hex|->"`, max
+8 records, inside the sealed bundle when a sealed store is active;
+legacy single-card `seedkeeper_authfp`/`seedkeeper_pairfp` files
+migrate into the first record).  This layer is vendor-independent --
+it does not rely on Satochip's authentikey PKI.
+
+Login tries each record's authentikey fingerprint first: on mismatch
+the library returns `SEEDKEEPER_ERR_AUTHFP` *before* the card PIN is
+sent, so the page layer can retry the next record without burning
+card PIN attempts; the pairing-secret fingerprint must then match
+the matched record.  With no records, the first PIN-verified card
+enrolls TOFU-style.  Additional cards enroll only through the hub
+Pair Card ceremony (fingerprint confirm dialog) -- never implicitly
+during a backup/restore login.  A downgrade latch
+(`seedkeeper_require_secure_channel`) refuses plaintext-mode cards
+once a secure-channel card has been used.  Design-level view:
+[../../docs/design.md](../../docs/design.md) §11.
 
 The component has an `idf_component_register()` and can be built by
 ESP-IDF; the Nexus port links the same sources directly.
