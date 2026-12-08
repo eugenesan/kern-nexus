@@ -259,12 +259,20 @@ static int try_partition(const char *dev, const uint8_t manifest32[32],
     return 0;
   if (memcmp(kcls, manifest32, 32) != 0)
     return 0;
-  /* Identity: SHA256(header page || kernel || ramdisk) as stored. */
+  /* Identity: SHA256(header page || kernel || ramdisk) as stored.
+   * Android boot-image sections are page-aligned, so the ramdisk
+   * starts at the next page boundary after the kernel, not at
+   * psize+ksize.  (Stores enrolled under the old unaligned hash
+   * migrate at unlock: derivation uses the header identity first,
+   * then re-derives and reseals under the current one.) */
   {
     mbedtls_sha256_context ctx;
+    uint32_t kpages = (ksize + psize - 1) / psize;
     struct {
       uint64_t off, len;
-    } parts[3] = {{0, psize}, {psize, ksize}, {psize + ksize, rsize}};
+    } parts[3] = {{0, psize},
+                  {psize, ksize},
+                  {psize + (uint64_t)kpages * psize, rsize}};
     mbedtls_sha256_init(&ctx);
     for (int i = 0; i < 3; i++) {
       if (hash_part(&ctx, dev, parts[i].off, parts[i].len) != 0)
@@ -441,6 +449,11 @@ static int derive_key(const char *pin, size_t pin_len, const uint8_t *salt,
   }
   {
     mbedtls_sha256_context ctx;
+    mbedtls_sha256_init(&ctx);
+    mbedtls_sha256_update(&ctx, tmp, 32);
+    mbedtls_sha256_update(&ctx, devsec, 32);
+    mbedtls_sha256_update(&ctx, img_identity, 32);
+    mbedtls_sha256_finish(&ctx, key);
 #ifdef KERN_DEV_FILES
     uint8_t devsec_hash[32];
     mbedtls_sha256(devsec, 32, devsec_hash, 0);
@@ -451,11 +464,6 @@ static int derive_key(const char *pin, size_t pin_len, const uint8_t *salt,
     fprintf(stderr, " identity=");
     for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", img_identity[i]);
     fprintf(stderr, "\n");
-    mbedtls_sha256_init(&ctx);
-    mbedtls_sha256_update(&ctx, tmp, 32);
-    mbedtls_sha256_update(&ctx, devsec, 32);
-    mbedtls_sha256_update(&ctx, img_identity, 32);
-    mbedtls_sha256_finish(&ctx, key);
     fprintf(stderr, "kern: sealed derive key=");
     for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", key[i]);
     fprintf(stderr, "\n");
