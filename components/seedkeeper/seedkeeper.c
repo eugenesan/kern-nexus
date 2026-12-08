@@ -56,6 +56,49 @@ void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transpor
   sk->pin[0] = '\0';
 }
 
+void seedkeeper_require_secure_channel(kern_seedkeeper_t *sk, int required) {
+  if (sk)
+    sk->sc_required = required != 0;
+}
+
+void seedkeeper_set_expected_authentikey_fp(kern_seedkeeper_t *sk,
+                                            const uint8_t fp[32]) {
+  if (!sk)
+    return;
+  if (fp) {
+    memcpy(sk->expected_authfp, fp, sizeof(sk->expected_authfp));
+    sk->expected_authfp_set = 1;
+  } else {
+    sk->expected_authfp_set = 0;
+  }
+}
+
+int seedkeeper_authentikey_fingerprint(kern_seedkeeper_t *sk,
+                                       uint8_t out[32]) {
+  if (!sk || !out || !sk->authentikey_ready)
+    return -1;
+  mbedtls_sha256(sk->authentikey, sizeof(sk->authentikey), out, 0);
+  return 0;
+}
+
+#if SEEDKEEPER_SECURE_CHANNEL
+static int sk_sc_init(kern_seedkeeper_t *sk);
+#endif
+
+int seedkeeper_sc_identify(kern_seedkeeper_t *sk) {
+  if (!sk)
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (!sk->needs_secure_channel)
+    return SEEDKEEPER_ERR_DOWNGRADE;
+#if SEEDKEEPER_SECURE_CHANNEL
+  if (!sk->secure_ready && sk_sc_init(sk) != 0)
+    return sk->auth_failed ? SEEDKEEPER_ERR_AUTHFP : SEEDKEEPER_ERR_IO;
+  return SEEDKEEPER_OK;
+#else
+  return SEEDKEEPER_ERR_DOWNGRADE;
+#endif
+}
+
 /* One APDU, no status interpretation.  Returns 0 even for a non-9000 card
  * answer; the caller decides whether that is an error. */
 static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
@@ -97,6 +140,14 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
 
 #define SK_INS_INIT_SC 0x81
 #define SK_INS_PROCESS_SC 0x82
+
+/* Compiler-proof scrub for secret-bearing stack buffers: a plain
+ * memset on a dead buffer can be optimized away. */
+static void sk_scrub(void *p, size_t n) {
+  volatile uint8_t *v = (volatile uint8_t *)p;
+  while (n--)
+    *v++ = 0;
+}
 
 static void sk_trace(const char *what, int value) {
 #if defined(ESP_PLATFORM)
@@ -218,7 +269,67 @@ static int sk_recover_peer(kern_seedkeeper_t *sk, const uint8_t *resp,
   return -1;
 }
 
+/* Recover the card authentikey from the second 0x81 signature.
+ * Response layout: len16||X || len16||sig1(DER) || len16||sig2(DER)
+ * || len16||authentikey_X.  sig2 is signed by the card's long-term
+ * authentikey over SHA256(everything before sig2).  Stores the
+ * compressed authentikey in sk.  Returns 0 on success, -1 if the
+ * signature tail is absent/malformed; the caller decides whether
+ * absence is fatal (it is when an expected fingerprint is pinned). */
+static int sk_recover_authentikey(kern_seedkeeper_t *sk,
+                                  const uint8_t *resp, size_t resp_len) {
+  size_t x_len, off, sig_len, off2, sig2_len;
+  const uint8_t *coordx;
+  uint8_t hash[32];
+  uint8_t compact[64];
+  uint8_t pub33[33];
+
+  if (resp_len < 6)
+    return -1;
+  x_len = ((size_t)resp[0] << 8) | resp[1];
+  if (x_len != 32)
+    return -1;
+  off = 2 + x_len;
+  if (resp_len < off + 2)
+    return -1;
+  sig_len = ((size_t)resp[off] << 8) | resp[off + 1];
+  off2 = off + 2 + sig_len;
+  if (resp_len < off2 + 2)
+    return -1;
+  sig2_len = ((size_t)resp[off2] << 8) | resp[off2 + 1];
+  if (!sig2_len || resp_len < off2 + 2 + sig2_len + 2)
+    return -1;
+  {
+    size_t tail = off2 + 2 + sig2_len;
+    size_t coordx_len = ((size_t)resp[tail] << 8) | resp[tail + 1];
+    if (coordx_len != 32 || resp_len < tail + 2 + coordx_len)
+      return -1;
+    coordx = resp + tail + 2;
+  }
+  mbedtls_sha256(resp, off2, hash, 0);
+  if (sig2_len == 64)
+    memcpy(compact, resp + off2 + 2, 64);
+  else if (wally_ec_sig_from_der(resp + off2 + 2, sig2_len, compact,
+                                 sizeof(compact)) != WALLY_OK)
+    return -1;
+  for (int recid = 0; recid < 4; recid++) {
+    uint8_t recsig[65];
+    recsig[0] = (uint8_t)(27 + recid);
+    memcpy(recsig + 1, compact, sizeof(compact));
+    if (wally_ec_sig_to_public_key(hash, sizeof(hash), recsig, sizeof(recsig),
+                                   pub33, sizeof(pub33)) != WALLY_OK)
+      continue;
+    if (memcmp(pub33 + 1, coordx, 32) != 0)
+      continue;
+    memcpy(sk->authentikey, pub33, sizeof(sk->authentikey));
+    sk->authentikey_ready = 1;
+    return 0;
+  }
+  return -1;
+}
+
 static int sk_sc_init(kern_seedkeeper_t *sk) {
+  sk->auth_failed = 0;
   uint8_t apdu[5 + 65];
   uint8_t resp[256];
   uint8_t peer[65];
@@ -292,6 +403,23 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
     sk_trace("recover", 0);
     return -1;
   }
+  /* Authentikey: verify the second signature now, before deriving
+   * session keys.  Absence is fatal only when a fingerprint is pinned. */
+  if (sk_recover_authentikey(sk, resp, resp_len) == 0) {
+    if (sk->expected_authfp_set) {
+      uint8_t fp[32];
+      mbedtls_sha256(sk->authentikey, sizeof(sk->authentikey), fp, 0);
+      if (memcmp(fp, sk->expected_authfp, sizeof(fp)) != 0) {
+        sk_trace("authfp mismatch", 0);
+        sk->auth_failed = 1;
+        return -1;
+      }
+    }
+  } else if (sk->expected_authfp_set) {
+    sk_trace("authentikey missing", 0);
+    sk->auth_failed = 1;
+    return -1;
+  }
   if (sk_keepalive(sk) != 0)
     return -1;
   /* libwally's ECDH takes a compressed public key. */
@@ -313,6 +441,7 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
                    sk->sc_mac_key) != 0)
     return -1;
   sk->sc_counter = 1;
+  sk->sc_resp_counter = 0;
   sk->secure_ready = 1;
   memset(shared, 0, sizeof(shared));
   memset(key_material, 0, sizeof(key_material));
@@ -384,6 +513,9 @@ static int sk_sc_wrap(kern_seedkeeper_t *sk, const uint8_t *apdu,
     p += mac_len;
     *out_len = p;
   }
+  sk_scrub(padded, sizeof(padded));
+  sk_scrub(cipher, sizeof(cipher));
+  sk_scrub(mac, sizeof(mac));
   return 0;
 }
 
@@ -409,6 +541,39 @@ static int sk_sc_unwrap(kern_seedkeeper_t *sk, const uint8_t *data,
   sk_trace("cipher size", (int)size);
   if (!size || size > sizeof(plain) || data_len < 18 + size || size % 16)
     return -1;
+  /* The applet's responses carry NO MAC (verified against a real
+   * card: body is exactly iv || len16 || ciphertext; pysatochip
+   * documents the same).  If a trailing MAC block is present, verify
+   * it; absence is the applet's normal format.  The IV's last word is
+   * the sender's counter; require it to increase (replay check). */
+  {
+    size_t mac_off = 18 + size;
+    uint32_t counter;
+
+    if (data_len > mac_off) {
+      size_t mac_len;
+      uint8_t expect[20];
+      uint8_t mac_data[18 + 256];
+      if (data_len < mac_off + 2)
+        return -1;
+      mac_len = ((size_t)data[mac_off] << 8) | data[mac_off + 1];
+      if (mac_len != sizeof(expect) || data_len < mac_off + 2 + mac_len)
+        return -1;
+      memcpy(mac_data, data, 18);
+      memcpy(mac_data + 18, data + 18, size);
+      if (sk_hmac_sha1(sk->sc_mac_key, sizeof(sk->sc_mac_key), mac_data,
+                       18 + size, expect) != 0)
+        return -1;
+      if (memcmp(expect, data + mac_off + 2, mac_len) != 0)
+        return -1;
+      sk_scrub(expect, sizeof(expect));
+    }
+    counter = ((uint32_t)iv[12] << 24) | ((uint32_t)iv[13] << 16) |
+              ((uint32_t)iv[14] << 8) | iv[15];
+    if (counter <= sk->sc_resp_counter)
+      return -1;
+    sk->sc_resp_counter = counter;
+  }
   if (sk_aes_cbc(sk->sc_session_key, iv, data + 18, size, plain, 1) != 0)
     return -1;
   pad = plain[size - 1];
@@ -434,6 +599,19 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
                               size_t *resp_len, uint16_t *sw) {
   uint8_t apdu[5 + 255];
 
+  /* Downgrade refusal: once a secure-channel card has been paired
+   * (sc_required latched by the caller or by a needs_secure_channel
+   * status), sensitive commands never run against a card in plaintext
+   * mode -- a fake card claiming needs_secure_channel=0 must not
+   * receive the PIN or secrets in clear. */
+  if (sk->sc_required && !sk->needs_secure_channel &&
+      (ins == SEEDKEEPER_INS_VERIFY_PIN ||
+       ins == SEEDKEEPER_INS_IMPORT_SECRET ||
+       ins == SEEDKEEPER_INS_EXPORT_SECRET ||
+       ins == SEEDKEEPER_INS_GENERATE_MASTERSEED ||
+       ins == SEEDKEEPER_INS_GENERATE_RANDOM_SECRET ||
+       ins == SEEDKEEPER_INS_RESET_SECRET))
+    return SEEDKEEPER_ERR_DOWNGRADE;
   if (data_len > 255)
     return SEEDKEEPER_ERR_LENGTH;
   apdu[0] = SEEDKEEPER_CLA;
@@ -460,7 +638,7 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
     int rc;
 
     if (!sk->secure_ready && sk_sc_init(sk) != 0)
-      return SEEDKEEPER_ERR_IO;
+      return sk->auth_failed ? SEEDKEEPER_ERR_AUTHFP : SEEDKEEPER_ERR_IO;
     if (sk_sc_wrap(sk, apdu, 5 + data_len, wrapped, sizeof(wrapped),
                    &wrapped_len) != 0)
       return SEEDKEEPER_ERR_IO;
@@ -479,11 +657,16 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
       return SEEDKEEPER_ERR_IO;
     }
     if (resp && resp_len) {
-      if (*resp_len < plain_len)
+      if (*resp_len < plain_len) {
+        sk_scrub(plain, sizeof(plain));
         return SEEDKEEPER_ERR_LENGTH;
+      }
       memcpy(resp, plain, plain_len);
       *resp_len = plain_len;
     }
+    sk_scrub(plain, sizeof(plain));
+    sk_scrub(wrapped, sizeof(wrapped));
+    sk_scrub(reply, sizeof(reply));
     if (sw)
       *sw = SEEDKEEPER_SW_OK;
     sk->last_sw = SEEDKEEPER_SW_OK;
@@ -726,6 +909,8 @@ int seedkeeper_card_status(kern_seedkeeper_t *sk,
   out->setup_done = len > 10 ? data[10] != 0 : 1;
   out->needs_secure_channel = len > 11 ? data[11] != 0 : 0;
   sk->needs_secure_channel = out->needs_secure_channel;
+  if (out->needs_secure_channel)
+    sk->sc_required = 1; /* latch: never fall back to plaintext */
   return SEEDKEEPER_OK;
 }
 
@@ -906,10 +1091,49 @@ int seedkeeper_import_secret(kern_seedkeeper_t *sk, uint8_t type,
   return SEEDKEEPER_OK;
 }
 
+#if SEEDKEEPER_SECURE_CHANNEL
+/* Verify the authentikey ECDSA signature appended to the last export
+ * chunk: signer must recover to the authentikey pinned/established
+ * at SC init.  Message is SHA256(header_raw || secret). */
+static int sk_verify_export_sig(kern_seedkeeper_t *sk,
+                                const uint8_t *header_raw, size_t header_len,
+                                const uint8_t *secret, size_t secret_len,
+                                const uint8_t *der, size_t der_len) {
+  uint8_t full[640];
+  uint8_t hash[32];
+  uint8_t compact[64];
+  uint8_t pub33[33];
+  if (header_len + secret_len > sizeof(full))
+    return -1;
+  memcpy(full, header_raw, header_len);
+  memcpy(full + header_len, secret, secret_len);
+  mbedtls_sha256(full, header_len + secret_len, hash, 0);
+  sk_scrub(full, header_len + secret_len);
+  if (der_len == 64)
+    memcpy(compact, der, 64);
+  else if (wally_ec_sig_from_der(der, der_len, compact, sizeof(compact)) !=
+           WALLY_OK)
+    return -1;
+  for (int recid = 0; recid < 4; recid++) {
+    uint8_t recsig[65];
+    recsig[0] = (uint8_t)(27 + recid);
+    memcpy(recsig + 1, compact, sizeof(compact));
+    if (wally_ec_sig_to_public_key(hash, sizeof(hash), recsig, sizeof(recsig),
+                                   pub33, sizeof(pub33)) != WALLY_OK)
+      continue;
+    if (memcmp(pub33, sk->authentikey, sizeof(sk->authentikey)) == 0)
+      return 0;
+  }
+  return -1;
+}
+#endif
+
 int seedkeeper_export_secret(kern_seedkeeper_t *sk, uint16_t id, uint8_t *out,
                              size_t *out_len) {
   uint8_t id_data[2];
   uint8_t data[512];
+  uint8_t header_raw[512];
+  size_t header_len = 0;
   kern_seedkeeper_header_t header;
   uint8_t *dst;
   size_t cap;
@@ -932,6 +1156,9 @@ int seedkeeper_export_secret(kern_seedkeeper_t *sk, uint16_t id, uint8_t *out,
   rc = seedkeeper_parse_header(data, len, &header);
   if (rc != SEEDKEEPER_OK)
     return rc;
+  /* retained for the authentikey signature check below */
+  header_len = len;
+  memcpy(header_raw, data, header_len);
 
   for (;;) {
     size_t chunk_len;
@@ -949,12 +1176,37 @@ int seedkeeper_export_secret(kern_seedkeeper_t *sk, uint16_t id, uint8_t *out,
       return SEEDKEEPER_ERR_SPACE;
     memcpy(dst + written, data + 2, chunk_len);
     written += chunk_len;
-    /* The applet appends its ECDSA signature to the last chunk only, which
-     * is how the walk knows it is done.  The signature is not verified: the
-     * plaintext transport has already given the caller the bytes, and the
-     * card's key is not part of this protocol. */
-    if (len > 2 + chunk_len)
+    /* The applet appends its ECDSA signature (authentikey) to the last
+     * chunk only, which is how the walk knows it is done.  Verify it
+     * over header||secret whenever an authentikey was recovered at
+     * SC init; a card that cannot produce it fails the export. */
+    if (len > 2 + chunk_len) {
+#if SEEDKEEPER_SECURE_CHANNEL
+      if (sk->authentikey_ready) {
+        size_t soff = 2 + chunk_len;
+        size_t sign_len;
+        if (len < soff + 2)
+          return SEEDKEEPER_ERR_PARSE;
+        sign_len = ((size_t)data[soff] << 8) | data[soff + 1];
+        if (!sign_len || len < soff + 2 + sign_len)
+          return SEEDKEEPER_ERR_PARSE;
+        if (sk_verify_export_sig(sk, header_raw, header_len, dst, written,
+                                 data + soff + 2, sign_len) != 0)
+          return SEEDKEEPER_ERR_SIGNATURE;
+      }
+#endif
       break;
+    }
+  }
+  /* Fingerprint: first 4 bytes of SHA256(secret) must match the
+   * header the card stored -- catches transit tampering/corruption
+   * even on plaintext transports without an authentikey. */
+  {
+    uint8_t digest[32];
+    if (seedkeeper_sha256(dst, written, digest) != 0 ||
+        memcmp(digest, header.fingerprint,
+               SEEDKEEPER_FINGERPRINT_SIZE) != 0)
+      return SEEDKEEPER_ERR_FINGERPRINT;
   }
   *out_len = written;
   return SEEDKEEPER_OK;

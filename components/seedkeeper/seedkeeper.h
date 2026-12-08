@@ -72,6 +72,9 @@
 #define SEEDKEEPER_ERR_PARSE (-5)
 #define SEEDKEEPER_ERR_FINGERPRINT (-6)
 #define SEEDKEEPER_ERR_SPACE (-7)
+#define SEEDKEEPER_ERR_DOWNGRADE (-8)
+#define SEEDKEEPER_ERR_SIGNATURE (-9)
+#define SEEDKEEPER_ERR_AUTHFP (-10) /* authentikey fingerprint mismatch (local, PIN not sent) */
 
 typedef struct {
   uint16_t id;
@@ -124,10 +127,52 @@ typedef struct {
   uint8_t sc_session_key[16];
   uint8_t sc_mac_key[20];
   uint32_t sc_counter;
+  uint32_t sc_resp_counter;
+  /* Downgrade latch: once set (by the caller after pairing with a
+   * secure-channel card, or when a card reports
+   * needs_secure_channel), sensitive commands are refused against a
+   * card that reports plaintext mode. */
+  int sc_required;
+  /* Card authentikey (recovered from the second 0x81 signature; its
+   * X coordinate is also sent in clear as the third 0x81 field).
+   * expected_authfp, when set by the caller at pairing time, must
+   * match SHA256(authentikey) or the handshake fails. */
+  uint8_t authentikey[33];
+  int authentikey_ready;
+  int auth_failed; /* set by SC init on authentikey mismatch */
+  uint8_t expected_authfp[32];
+  int expected_authfp_set;
 } kern_seedkeeper_t;
 
 void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transport,
                      void *ctx);
+
+/* Require the secure channel for sensitive commands (PIN verify,
+ * import/export, generation): with the latch set, they are refused
+ * against a card that reports plaintext mode.  Callers set this once
+ * the user has paired with a secure-channel card. */
+void seedkeeper_require_secure_channel(kern_seedkeeper_t *sk, int required);
+
+/* Pin the expected card authentikey fingerprint (SHA256 of the
+ * compressed authentikey pubkey, 32 bytes; NULL clears).  When set,
+ * secure-channel init fails unless the card's second 0x81 signature
+ * recovers to a key with exactly this fingerprint. */
+void seedkeeper_set_expected_authentikey_fp(kern_seedkeeper_t *sk,
+                                            const uint8_t fp[32]);
+
+/* Fingerprint (SHA256 of compressed authentikey) recovered during
+ * the last secure-channel init.  Returns 0 on success, -1 if no
+ * authentikey has been recovered this session. */
+int seedkeeper_authentikey_fingerprint(kern_seedkeeper_t *sk,
+                                       uint8_t out[32]);
+
+/* Establish the secure channel now (INS 0x81), before any PIN is
+ * involved, so the caller can read the card's authentikey
+ * fingerprint for display/identification.  The same session is then
+ * reused for the wrapped commands that follow.  Returns
+ * SEEDKEEPER_OK, SEEDKEEPER_ERR_DOWNGRADE when the card does not
+ * require a secure channel, or another SEEDKEEPER_ERR_*. */
+int seedkeeper_sc_identify(kern_seedkeeper_t *sk);
 
 /* Select the applet.  refresh() retries a lost first command on the
  * ISO-DEP link, as nfc.py does. */

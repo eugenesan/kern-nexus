@@ -351,6 +351,12 @@ static void test_export(void) {
     secret[i] = (uint8_t)(0xA0 + (i & 0x0F));
   make_header(h, 0x0042, SEEDKEEPER_TYPE_BIP39_MNEMONIC,
               SEEDKEEPER_SUBTYPE_BIP39, "seed");
+  /* Export verifies header fingerprint == SHA256(secret)[0:4]. */
+  {
+    uint8_t digest[32];
+    mbedtls_sha256(secret, sizeof(secret), digest, 0);
+    memcpy(h + 8, digest, 4);
+  }
 
   mock_reset(&m);
   seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit}, &m);
