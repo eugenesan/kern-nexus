@@ -22,19 +22,58 @@
 #include "esp_lvgl_port.h"
 #include "esp_log.h"
 #include "lvgl.h"
+#include "sealed_store.h"
 #include "sim_flash.h"
 #include "sim_nvs.h"
 #include "sim_sdcard.h"
 
 void app_main(void);
 
+static void copy_bootstrap_file(const char *src, const char *dst) {
+  FILE *in = fopen(src, "rb");
+  FILE *out;
+  uint8_t buf[8192];
+  size_t n;
+  if (!in)
+    return;
+  out = fopen(dst, "wb");
+  if (!out) {
+    fclose(in);
+    return;
+  }
+  while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+    fwrite(buf, 1, n, out);
+  fclose(out);
+  fclose(in);
+  chmod(dst, 0600);
+}
+
 static void prepare_tmpfs_paths(void) {
   mkdir("/data/kern", 0700);
   mkdir("/data/kern/nvs", 0700);
   mkdir("/data/kern/flash", 0700);
   mkdir("/data/kern/sd", 0700);
-  sim_nvs_set_data_dir("/data/kern/nvs");
-  sim_flash_set_data_dir("/data/kern/flash");
+  /* Boot-image identity eagerly (words derivation + sealed store). */
+  kern_image_identity(NULL, NULL);
+  if (kern_sealed_store_active()) {
+    /* Sealed store: live state in volatile /run until PIN unlock
+     * populates it; bootstrap files copied so derivation inputs are
+     * stable across the redirect. */
+    mkdir("/run", 0755);
+    mkdir("/run/kern", 0700);
+    mkdir("/run/kern/nvs", 0700);
+    mkdir("/run/kern/flash", 0700);
+    copy_bootstrap_file("/data/kern/nvs/efuse_hmac.key",
+                        "/run/kern/nvs/efuse_hmac.key");
+    copy_bootstrap_file("/data/kern/nvs/urandom.seed",
+                        "/run/kern/nvs/urandom.seed");
+    sim_nvs_set_data_dir("/run/kern/nvs");
+    sim_flash_set_data_dir("/run/kern/flash");
+    fprintf(stderr, "kern: sealed store active (state in /run until PIN unlock)\n");
+  } else {
+    sim_nvs_set_data_dir("/data/kern/nvs");
+    sim_flash_set_data_dir("/data/kern/flash");
+  }
   sim_sdcard_set_data_dir("/data/kern/sd");
 }
 

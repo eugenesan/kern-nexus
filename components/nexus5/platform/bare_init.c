@@ -15,6 +15,7 @@
 #define _DEFAULT_SOURCE 1
 
 #include "bare_init.h"
+#include "sealed_store.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -125,6 +126,14 @@ static void bare_clear_bcb(void) {
  * mount in bare_mount_persist succeeds fresh.  This runs before the
  * Vol+ gate and before /data is mounted, so even a gate timeout
  * cannot skip it. */
+static int g_bcb_was_recovery = 0;
+
+/* Boot-source hint captured before the BCB is cleared: the "command"
+ * field says "boot-recovery" when LK booted the recovery partition via
+ * the restart-reason path.  Used only as a tie-breaker for image
+ * identity (partition hashes are the actual evidence). */
+int kern_bcb_was_recovery(void) { return g_bcb_was_recovery; }
+
 static int bare_bcb_wipe_requested(void) {
   int fd = open("/dev/mmcblk0p15", O_RDONLY | O_CLOEXEC);
   char buf[832]; /* command[32] + status[32] + recovery[768], trimmed */
@@ -135,6 +144,8 @@ static int bare_bcb_wipe_requested(void) {
   close(fd);
   if (r < 32)
     return 0;
+  if (memcmp(buf, "boot-recovery", 13) == 0)
+    g_bcb_was_recovery = 1;
   for (ssize_t i = 0; i + 11 <= r; i++) {
     if (memcmp(buf + i, "--wipe_data", 11) == 0 ||
         memcmp(buf + i, "--wipe_cache", 12) == 0)
@@ -327,6 +338,9 @@ static void shell_help(int fd) {
                   "                       restart (default: bootloader)\r\n"
                   "  poweroff             power off (no-wipe kernels only;\r\n"
                   "                       a wipe kernel takes the wipe path)\r\n"
+                  "  sealstore            enroll sealed store (PIN prompt;\r\n"
+                  "                       reboot to activate)\r\n"
+                  "  unsealstore          remove sealed store (PIN prompt)\r\n"
                   "  exit                 refused: this shell must not die\r\n");
 }
 
@@ -613,6 +627,52 @@ static void shell_dispatch(int fd, char *line) {
     sync();
     if (bare_restart(reason) != 0)
       shell_print(fd, "reboot failed: %s (kern continues)\r\n", strerror(errno));
+  } else if (strcmp(cmd, "sealstore") == 0 ||
+             strcmp(cmd, "unsealstore") == 0) {
+    char pin[64];
+    struct termios oldt, newt;
+    size_t n = 0;
+    int enroll = strcmp(cmd, "sealstore") == 0;
+    if (tcgetattr(fd, &oldt) == 0) {
+      newt = oldt;
+      newt.c_lflag &= ~(tcflag_t)ECHO;
+      tcsetattr(fd, TCSANOW, &newt);
+    }
+    shell_write_all(fd, "Device PIN: ");
+    while (n + 1 < sizeof(pin)) {
+      char ch;
+      ssize_t r = read(fd, &ch, 1);
+      if (r <= 0)
+        break;
+      if (ch == '\n' || ch == '\r')
+        break;
+      if ((ch == 127 || ch == 8) && n > 0) {
+        n--;
+        continue;
+      }
+      pin[n++] = ch;
+    }
+    pin[n] = '\0';
+    if (tcgetattr(fd, &oldt) == 0)
+      tcsetattr(fd, TCSANOW, &oldt);
+    shell_write_all(fd, "\r\n");
+    if (n == 0) {
+      shell_write_all(fd, "sealstore: PIN required\r\n");
+    } else {
+      int rc = enroll ? kern_sealed_enroll(pin, n)
+                      : kern_sealed_unenroll(pin, n);
+      if (rc == 0)
+        shell_write_all(fd, enroll
+                                  ? "sealed store enrolled; reboot to activate\r\n"
+                                  : "sealed store removed\r\n");
+      else
+        shell_print(fd, "%s failed (rc=%d)\r\n", cmd, rc);
+    }
+    {
+      volatile char *p = pin;
+      for (size_t i = 0; i < sizeof(pin); i++)
+        p[i] = 0;
+    }
   } else if (strcmp(cmd, "poweroff") == 0) {
     bare_fb_clear();
     shell_write_all(fd, "powering off...\r\n");

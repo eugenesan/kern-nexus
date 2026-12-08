@@ -170,6 +170,7 @@ if(KERN_CAMERA_IN_PROCESS)
 endif()
 file(GLOB NFC_SOURCES "${PORT_DIR}/../../components/nfc/*.c")
 file(GLOB SEEDKEEPER_SOURCES "${PORT_DIR}/../../components/seedkeeper/*.c")
+file(GLOB ARGON2D_SOURCES "${PORT_DIR}/../../components/argon2d/*.c")
 
 set(SIM_STUB_SOURCES
     "${SIM_PLATFORM}/esp_idf_stubs/stubs.c"
@@ -211,8 +212,12 @@ add_executable(kern-nexus
     ${CAMERA_SOURCES}
     ${NFC_SOURCES}
     ${SEEDKEEPER_SOURCES}
+    ${ARGON2D_SOURCES}
     ${SIM_STUB_SOURCES}
 )
+
+find_package(Threads REQUIRED)
+target_link_libraries(kern-nexus PRIVATE Threads::Threads)
 
 target_include_directories(kern-nexus PRIVATE
     "${PORT_DIR}/include"
@@ -228,6 +233,7 @@ target_include_directories(kern-nexus PRIVATE
     "${KERN_DIR}/components/libwally-core"
     "${KERN_DIR}/components/libwally-core/upstream"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../components/seedkeeper"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../components/argon2d"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../components/nfc"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../components/camera"
     "${KERN_DIR}/components/libwally-core/upstream/include"

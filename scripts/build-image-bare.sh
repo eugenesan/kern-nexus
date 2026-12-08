@@ -194,6 +194,20 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
     fi
 fi
 
+# Boot-image manifest: SHA256s of kernel blob, kern binary (/init) and
+# CPP firmware, stamped into the ramdisk so kern can identify which
+# flashed partition it booted from (sealed-store image identity).
+# Kernel-only matching is not enough (a temp-booted trojan ramdisk can
+# wrap the genuine kernel); runtime also requires the executing kern
+# binary to match this manifest before a partition counts as the
+# boot source.
+{
+  sha256sum "$KERNEL_IMG" | cut -d' ' -f1 | tr -d '\n'; echo
+  sha256sum "$KERN_BIN_BARE" | cut -d' ' -f1 | tr -d '\n'; echo
+  sha256sum "$FW_SRC" | cut -d' ' -f1
+} > "$WORK/kern_manifest"
+echo "file /kern_manifest $WORK/kern_manifest 644 0 0" >> "$LIST"
+
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
 # Pack with the template's header verbatim (load addresses, page size,
