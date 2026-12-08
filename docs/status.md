@@ -327,22 +327,23 @@ from it are the ones listed here.)
 
 ## 8. Branches, safe points and rollback (current)
 
-Current squashed lines, verified tree-identical to the 2026-12-06
-pre-squash backups (outer differs only by the kern gitlink):
+Squashed lines (outer 12 topic commits on `def85d3`, linux 6 topics
+on `59eb6b5`), plus the Dec 7 security-audit/sealed-store work on top.
+Nothing pushed yet except the outer squash (origin has `184dfcd`).
 
-| repo | current | base | backup (pre-squash) |
+| repo | current tip | base | backups |
 |---|---|---|---|
-| outer | `master` — 4 topic commits (nexus5 port, components, linux fork, docs/kern pin) | `30e0485` | `master-20261206` (`16be8ad`) |
-| kern | `master` — 4 topic commits (build, psbt, camera, seedkeeper) | `odudex/master` `1363dfe` | `master-20261206` (`051a2f6`) |
-| linux | `airgap-cam-wipe` — 5 topic commits (camera, wipe, usb, board, config) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
+| outer | `master` (`04e5232` sealed store; ahead 8) | `def85d3` | `master-20261207-presquash2`, `master-20261206` (`16be8ad`) |
+| kern | `master` (`5cc715c` pin wiring; ahead 5) | `odudex/master` `1363dfe` | `master-20261206` (`051a2f6`) |
+| linux | `airgap-cam-wipe` (`591ebb8` wipe arm; ahead 1 / behind 5) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261207-presquash2` (`7302b51`), `airgap-cam-wipe-20261207` |
 
-Rollback to the pre-squash state:
+Rollback to the pre-cleanup state:
 
 ```sh
 cd /home/user/Develop/src/kern-nexus
-git checkout master-20261206 && git submodule update --init kern
+git checkout master-20261207-presquash2 && git submodule update --init kern linux
 git -C kern checkout master-20261206
-# linux needs no move: its backup is the current tip
+git -C linux checkout airgap-cam-wipe-20261207-presquash2
 ```
 
 Older safe points (pre-camd-integration snapshot `1292199`, the

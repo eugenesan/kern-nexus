@@ -423,9 +423,17 @@ static int derive_key(const char *pin, size_t pin_len, const uint8_t *salt,
                       const uint8_t img_identity[32], uint8_t key[32]) {
   uint8_t tmp[32];
   uint8_t devsec[32];
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
   if (argon2d_hash((const uint8_t *)pin, pin_len, salt, 32, mem_kib, passes,
                    lanes, tmp, 32) != 0)
     return -1;
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  fprintf(stderr,
+          "kern: sealed derive mem=%uKiB passes=%u lanes=%u in %lld ms\n",
+          mem_kib, passes, lanes,
+          (long long)((t1.tv_sec - t0.tv_sec) * 1000 +
+                      (t1.tv_nsec - t0.tv_nsec) / 1000000));
   if (read_device_secret(devsec) != 0) {
     scrub(tmp, sizeof(tmp));
     return -1;
