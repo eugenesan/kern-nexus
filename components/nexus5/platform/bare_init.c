@@ -220,13 +220,30 @@ static int bare_format_partition(const char *dev) {
   return -1;
 }
 
+/* Re-assert the wipe request in the BCB (boot-recovery + --wipe_data)
+ * so a power loss mid-wipe restarts the wipe on the next boot instead
+ * of silently dropping it.  Cleared only after the wipe completes. */
+static void bare_bcb_reassert_wipe(void) {
+  int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
+  char page[2048];
+  if (fd < 0)
+    return;
+  memset(page, 0, sizeof(page));
+  memcpy(page, "boot-recovery", 13);
+  memcpy(page + 64, "--wipe_data", 11);
+  if (pwrite(fd, page, sizeof(page), 0) == (ssize_t)sizeof(page))
+    fsync(fd);
+  close(fd);
+}
+
 static void bare_handle_bcb_wipe(void) {
   const char *devs[2];
   int ndev = 0;
+  int failed = 0;
   if (!bare_bcb_wipe_requested())
     return;
   bare_log("bcb: --wipe_data requested; secure-wiping persist partitions");
-  bare_clear_bcb();
+  bare_bcb_reassert_wipe();
   sync();
   devs[ndev++] = "/dev/mmcblk0p27"; /* cache: default /data backing */
   bare_read_cmdline();
@@ -235,8 +252,20 @@ static void bare_handle_bcb_wipe(void) {
   for (int i = 0; i < ndev; i++) {
     if (bare_secure_wipe_partition(devs[i]) == 0)
       bare_format_partition(devs[i]);
+    else
+      failed = 1;
   }
   sync();
+  if (failed) {
+    /* Fail closed: never boot kern on top of an unwiped store.  The
+     * BCB request stays asserted, so the next boot retries. */
+    bare_log("bcb: wipe FAILED; powering off (request retained)");
+    syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+            LINUX_REBOOT_CMD_POWER_OFF, NULL);
+    for (;;)
+      pause();
+  }
+  bare_clear_bcb();
 }
 
 static int bare_restart(const char *reason) {
