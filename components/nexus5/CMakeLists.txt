@@ -31,6 +31,13 @@ option(KERN_BARE_SHELL
 option(KERN_CAM_VERBOSE
        "Verbose camd printf trace (experimental, default OFF)" OFF)
 
+# /data/kern diagnostic file inputs (dev_no_sleep, camera tunables,
+# cppmsg.bin, ispcfg).  ON for dev builds; release builds set OFF so a
+# signer never executes or loads behavior-changing files from /data
+# (which Android shares).  Default ON keeps recovery-dev unchanged.
+option(KERN_DEV_FILES
+       "/data/kern diagnostic file inputs (default ON; OFF for release)" ON)
+
 set(KERN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../kern")
 set(PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SIM_PLATFORM "${KERN_DIR}/simulator/platform")
@@ -210,6 +217,7 @@ add_executable(kern-nexus
 target_include_directories(kern-nexus PRIVATE
     "${PORT_DIR}/include"
     "${PORT_DIR}"
+    "${PORT_DIR}/platform"
     "${SIM_PLATFORM}/esp_idf_stubs/include"
     "${SIM_PLATFORM}/bsp_sim/include"
     "${SIM_PLATFORM}/video_sim/include"
@@ -257,6 +265,7 @@ target_compile_definitions(kern-nexus PRIVATE
     WALLY_ABI_NO_ELEMENTS
     BUILD_MINIMAL=1
     BUILD_STANDARD_SECP=1
+    $<$<BOOL:${KERN_DEV_FILES}>:KERN_DEV_FILES=1>
     $<$<BOOL:${KERN_CAMERA_IN_PROCESS}>:KERN_CAMERA_IN_PROCESS=1>
     $<$<BOOL:${KERN_BARE_INIT}>:KERN_BARE_INIT=1>
     $<$<AND:$<BOOL:${KERN_BARE_INIT}>,$<BOOL:${KERN_BARE_SHELL}>>:KERN_BARE_SHELL=1>

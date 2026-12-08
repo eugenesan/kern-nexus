@@ -44,9 +44,11 @@ if [ "$VARIANT" = "release" ]; then
         usage >&2; exit 2
     fi
     export KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_CAM_VERBOSE=OFF
+    export KERN_DEV_FILES=OFF
 else
     export KERN_BARE_WIPE="${KERN_BARE_WIPE:-0}"
     export KERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}"
+    export KERN_DEV_FILES="${KERN_DEV_FILES:-ON}"
     # Dev builds autostart by default (no button press needed to boot);
     # --no-autostart or KERN_BARE_AUTOSTART=0 re-enables the gate.
     export KERN_BARE_AUTOSTART="${KERN_BARE_AUTOSTART:-1}"
@@ -117,6 +119,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DKERN_CAMERA_IN_PROCESS=ON \
         -DKERN_BARE_INIT=ON \
         -DKERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}" \
+        -DKERN_DEV_FILES="${KERN_DEV_FILES:-ON}" \
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
@@ -155,28 +158,39 @@ file /init $KERN_BIN_BARE 755 0 0
 file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0
 EOF
 # Static busybox (scripts/build-busybox.sh) as /bin/sh for the native
-# shell's `sh` command.  Only meaningful with the shell compiled in:
-# KERN_BARE_SHELL=OFF (release) skips it entirely, as does
-# KERN_BARE_BUSYBOX=0.
+# shell's `sh` command (dev/shell builds).  Release (KERN_BARE_SHELL=OFF)
+# ships no shell and no /bin applets -- only /sbin/busybox with the
+# mkfs.ext2 symlink, invoked by PID1 with fixed argv after a BCB
+# --wipe_data secure erase reformats the persist partition.  There is
+# no exec path to it from kern's UI or serial (release has neither).
 BUSYBOX_BIN="$KERN_NEXUS_BUILD/busybox-armhf"
-if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ] && [ "${KERN_BARE_SHELL:-ON}" != "OFF" ]; then
+if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
     [ -x "$BUSYBOX_BIN" ] || bash scripts/build-busybox.sh
     if [ -x "$BUSYBOX_BIN" ]; then
-        {
-            echo "dir /bin 755 0 0"
-            echo "dir /root 700 0 0"
-            echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
-            echo "slink /bin/sh busybox 777 0 0"
-            for app in ls cat echo mount umount mkdir rm cp mv ln touch chmod \
-                       dmesg ps free sync kill killall pidof id uname sleep \
-                       hexdump md5sum sha256sum base64 hostname reboot poweroff halt \
-                       grep dd head tail od sed awk xargs find stat du df wc \
-                       timeout truncate uptime sysctl top vi tar gunzip unzip \
-                       cpio hexedit i2cget i2cset devmem setsid seq yes; do
-                echo "slink /bin/$app busybox 777 0 0"
-            done
-        } >> "$LIST"
-        echo "bare image: busybox included ($BUSYBOX_BIN)"
+        if [ "${KERN_BARE_SHELL:-ON}" != "OFF" ]; then
+            {
+                echo "dir /bin 755 0 0"
+                echo "dir /root 700 0 0"
+                echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
+                echo "slink /bin/sh busybox 777 0 0"
+                for app in ls cat echo mount umount mkdir rm cp mv ln touch chmod \
+                           dmesg ps free sync kill killall pidof id uname sleep \
+                           hexdump md5sum sha256sum base64 hostname reboot poweroff halt \
+                           grep dd head tail od sed awk xargs find stat du df wc \
+                           timeout truncate uptime sysctl top vi tar gunzip unzip \
+                           cpio hexedit i2cget i2cset devmem setsid seq yes mkfs.ext2; do
+                    echo "slink /bin/$app busybox 777 0 0"
+                done
+            } >> "$LIST"
+            echo "bare image: busybox included ($BUSYBOX_BIN)"
+        else
+            {
+                echo "dir /sbin 755 0 0"
+                echo "file /sbin/busybox $BUSYBOX_BIN 755 0 0"
+                echo "slink /sbin/mkfs.ext2 busybox 777 0 0"
+            } >> "$LIST"
+            echo "bare image: busybox mkfs-only included (BCB wipe reformat)"
+        fi
     fi
 fi
 

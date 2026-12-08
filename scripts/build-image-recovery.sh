@@ -3,11 +3,12 @@
 #
 #   bash scripts/build-image-recovery.sh [--dev|--release] [--no-publish]
 #
-#   --release  sealed standard image (default) -> artifacts/kern-nexus-recovery-release.img
-#              wipe-enabled kernel ($KERN_NEXUS_BUILD/ko)
-#   --dev      dev standard image (adb on)     -> artifacts/kern-nexus-recovery-dev.img
+#   --dev      dev standard image (adb on, default) -> artifacts/kern-nexus-recovery-dev.img
 #              no-wipe kernel ($KERN_NEXUS_BUILD/ko-dev), so reboot-heavy
 #              test loops cannot take the wipe power-off path
+#   --release  NOT SUPPORTED: the recovery variant is dev-only (TWRP UI +
+#              Android userdata can never be part of a release signer;
+#              use the bare release image).  Kept as an explicit error.
 #   --devmode  kern-by-default dev image -> $KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img
 #              (not published; TWRP on volume-up, /data/kern over adb; no-wipe kernel)
 #   --no-publish  build only into $KERN_NEXUS_BUILD, skip artifacts/
@@ -30,13 +31,16 @@ source "$ROOT/scripts/env.sh"
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 MODE=standard
-VARIANT=release
+VARIANT=dev
 PUBLISH=1
 [ "${KERN_PUBLISH_IMAGES:-1}" = "0" ] && PUBLISH=0
 for arg in "$@"; do
     case "$arg" in
         --dev) VARIANT=dev ;;
-        --release) VARIANT=release ;;
+        --release)
+            echo "build-image-recovery: the recovery variant is dev-only;" >&2
+            echo "  a release signer is the bare variant (scripts/build-image-bare.sh --release)" >&2
+            exit 2 ;;
         --devmode) MODE=dev ;;
         --no-publish) PUBLISH=0 ;;
         standard) MODE=standard ;;
@@ -91,16 +95,15 @@ fi
 export CAMD_BIN
 
 export KERN_RELEASE=1
-if [ -z "${KERN_SEAL:-}" ]; then
-    if [ "$VARIANT" = "dev" ]; then KERN_SEAL=0; else KERN_SEAL=1; fi
-fi
+# Dev-only variant: unsealed by default (KERN_SEAL env still honored for
+# stub experimentation, but the published name stays recovery-dev).
+if [ -z "${KERN_SEAL:-}" ]; then KERN_SEAL=0; fi
 export KERN_SEAL
 export KERN_BIN
 
 case "$MODE" in
   standard)
-    name=recovery
-    [ "$KERN_SEAL" = "1" ] && name=recovery-release || name=recovery-dev
+    name=recovery-dev
     OUT="$KERN_NEXUS_BUILD/ramdisk-kern-bundled" \
       bash components/init-stub/build-stub-ramdisk.sh --standard --bundle --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern-bundled"

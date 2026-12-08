@@ -401,8 +401,16 @@ Feature decisions to keep explicit:
   buffers before power-off.
 * Never write seeds or plaintext secrets to `/data` or eMMC.  Settings and
   the PIN verifier live under `/data/kern`; secret buffers are never
-  persisted.  The Nexus 5 has no eFuse HMAC: replace the simulator's fixed
-  HMAC key with a per-device random salt stored under `/data/kern`.
+  persisted.  The Nexus 5 has no eFuse HMAC: the simulator stub now
+  keeps a per-device random HMAC secret (`efuse_hmac.key` under
+  `/data/kern`, 0600) instead of the fixed simulator key.  This binds
+  the PIN salt and anti-phishing words to the unit, but it is *not*
+  hardware protection: anyone who copies the whole state (secret +
+  PIN hash + counter) can brute-force offline and forge the words.
+  Anti-phishing therefore only helps against casual impersonation in
+  a restricted environment; on an untrusted unit it proves nothing.
+  Encrypted seed backups in `/data` are a dev-tool convenience only --
+  the supported secure backup is the SeedKeeper card.
 * The only external I/O is NFC, camera, display/touch/keys and optional
   adb/UART.  No network stack, no USB network, no SD menu in the delivered
   image.

@@ -36,6 +36,17 @@ EXTRA_CMDLINE=${EXTRA_CMDLINE:-}
 WORK=${WORK:-/tmp/opencode/kern-boot}
 
 [ -f "$TEMPLATE" ] || { echo "no template boot image at $TEMPLATE" >&2; exit 1; }
+# Pin the template: only its header fields (addresses, page size,
+# cmdline, id) survive into our images, but they are load-bearing, and
+# the recovery ramdisk is derived from this image.  Refuse a different
+# file silently substituting different values.
+TEMPLATE_SHA256="2155608b80db716de9722a607de61c2acf192c23d5e5092f42134da8af2f8a46"
+if [ "${SKIP_TEMPLATE_CHECK:-0}" != "1" ]; then
+    actual=$(sha256sum "$TEMPLATE" | cut -d' ' -f1)
+    [ "$actual" = "$TEMPLATE_SHA256" ] || {
+        echo "!! template $TEMPLATE sha256 $actual != pinned $TEMPLATE_SHA256" >&2
+        echo "   (SKIP_TEMPLATE_CHECK=1 to override deliberately)" >&2; exit 1; }
+fi
 [ -f "$KERNEL" ]    || { echo "no kernel at $KERNEL" >&2; exit 1; }
 [ -f "$RAMDISK" ]   || { echo "no stub ramdisk at $RAMDISK (run build-stub-ramdisk.sh)" >&2; exit 1; }
 

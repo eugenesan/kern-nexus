@@ -147,9 +147,13 @@ static const uint8_t DISCOVER_MAP_PARAMS[] = {
     0x02, 0x04, 0x03, 0x02, 0x05, 0x03, 0x03,
 };
 
+/* Poll configurations only.  The vendor set's (0x01,0x80) entry is
+ * NFC-A passive listen -- the phone acting as a card -- which a signer
+ * must never enable (an attacker could talk to the chip without the
+ * user's polling intent); removed, count adjusted 7 -> 6. */
 static const uint8_t DISCOVER_PARAMS[] = {
-    0x07, 0x00, 0x01, 0x01, 0x01, 0x02, 0x01,
-    0x80, 0x01, 0x06, 0x01, 0x74, 0x01, 0x77, 0x01,
+    0x06, 0x00, 0x01, 0x01, 0x01, 0x01, 0x02,
+    0x01, 0x06, 0x01, 0x74, 0x01, 0x77,
 };
 
 static const uint8_t SELECT_PARAMS[] = {
@@ -883,6 +887,6 @@ _Static_assert(sizeof(SET_CLK) == 2, "SET_CLK must match nfc.py");
 _Static_assert(sizeof(RF_ROUTING) == 22, "RF_ROUTING must match nfc.py");
 _Static_assert(sizeof(DISCOVER_MAP_PARAMS) == 7,
                "DISCOVER_MAP_PARAMS must match nfc.py");
-_Static_assert(sizeof(DISCOVER_PARAMS) == 15,
-               "DISCOVER_PARAMS must match nfc.py");
+_Static_assert(sizeof(DISCOVER_PARAMS) == 13,
+               "DISCOVER_PARAMS (listen entry removed deliberately)");
 _Static_assert(sizeof(SELECT_PARAMS) == 3, "SELECT_PARAMS must match nfc.py");

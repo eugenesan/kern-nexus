@@ -4,7 +4,7 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 BIN="${KERN_BIN:-$KERN_NEXUS_BUILD/kern-nexus}"
-IMG="${1:-$KERN_NEXUS_BUILD/boot-kern-recovery-release.img}"
+IMG="${1:-$KERN_NEXUS_BUILD/boot-kern-bare-release.img}"
 fail=0
 say() { echo "security-check: $*"; }
 bad() { echo "  !! $*" >&2; fail=1; }

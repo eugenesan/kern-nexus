@@ -30,7 +30,7 @@ case "$MODE" in
     fastboot boot "$IMG"
     ;;
   recovery)
-    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-recovery-release.img}"
+    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-bare-release.img}"
     [ -f "$IMG" ] || { echo "no image: $IMG" >&2; exit 1; }
     echo "This writes the recovery partition only: $IMG"
     printf "Type RECOVERY to continue: "
