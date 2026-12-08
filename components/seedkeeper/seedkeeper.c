@@ -315,6 +315,7 @@ static int sk_recover_authentikey(kern_seedkeeper_t *sk,
 }
 
 static int sk_sc_init(kern_seedkeeper_t *sk) {
+  sk->auth_failed = 0;
   uint8_t apdu[5 + 65];
   uint8_t resp[256];
   uint8_t peer[65];
@@ -396,11 +397,13 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
       mbedtls_sha256(sk->authentikey, sizeof(sk->authentikey), fp, 0);
       if (memcmp(fp, sk->expected_authfp, sizeof(fp)) != 0) {
         sk_trace("authfp mismatch", 0);
+        sk->auth_failed = 1;
         return -1;
       }
     }
   } else if (sk->expected_authfp_set) {
     sk_trace("authentikey missing", 0);
+    sk->auth_failed = 1;
     return -1;
   }
   if (sk_keepalive(sk) != 0)
@@ -621,7 +624,7 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
     int rc;
 
     if (!sk->secure_ready && sk_sc_init(sk) != 0)
-      return SEEDKEEPER_ERR_IO;
+      return sk->auth_failed ? SEEDKEEPER_ERR_AUTHFP : SEEDKEEPER_ERR_IO;
     if (sk_sc_wrap(sk, apdu, 5 + data_len, wrapped, sizeof(wrapped),
                    &wrapped_len) != 0)
       return SEEDKEEPER_ERR_IO;

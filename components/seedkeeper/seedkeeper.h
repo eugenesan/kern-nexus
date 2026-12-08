@@ -74,6 +74,7 @@
 #define SEEDKEEPER_ERR_SPACE (-7)
 #define SEEDKEEPER_ERR_DOWNGRADE (-8)
 #define SEEDKEEPER_ERR_SIGNATURE (-9)
+#define SEEDKEEPER_ERR_AUTHFP (-10) /* authentikey fingerprint mismatch (local, PIN not sent) */
 
 typedef struct {
   uint16_t id;
@@ -138,6 +139,7 @@ typedef struct {
    * match SHA256(authentikey) or the handshake fails. */
   uint8_t authentikey[33];
   int authentikey_ready;
+  int auth_failed; /* set by SC init on authentikey mismatch */
   uint8_t expected_authfp[32];
   int expected_authfp_set;
 } kern_seedkeeper_t;
