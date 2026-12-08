@@ -504,14 +504,29 @@ bundle, and a temp-boot trojan is undetectable in principle (the
 release TEMP refusal plus cold-start discipline are the controls).
 
 While sealed, the storage-encryption upgrade migration is skipped
-(the bundle is the encryption layer; `session_lock.c`), and Change
-PIN / Disable PIN in PIN Settings are refused with an error -- the
-generic flows would erase the live sealed-session partition during
-NVS-encryption provisioning or drop the verifier while the sealed
-store still demands the PIN.  A proper in-UI sealed PIN change
-(verify old PIN, re-derive and reseal under the new PIN/split) is
-not implemented yet (status.md §7); today the path is shell
-`unsealstore`, change PIN in plaintext mode, `sealstore`.
+(the bundle is the encryption layer; `session_lock.c`), and Disable
+PIN in PIN Settings is refused with an error (erasing the verifier
+would falsely claim the PIN is gone while the sealed store still
+demands it).  PIN lifecycle while sealed:
+
+* **Change PIN** (PIN Settings; previous PIN was proven by the
+  session unlock): the setup wizard runs sealed-aware -- the
+  NVS-encryption consent is skipped (provisioning would erase the
+  live sealed-session partition), the save updates the in-bundle
+  verifier, then the salt rotates, the key is re-derived under the
+  new PIN and the bundle resealed (`kern_sealed_change_pin`).  The
+  split position chosen in the wizard persists in the header.
+* **Forgot-PIN reset** (unlock page `Reset sealed store` button, or
+  dev shell `resetstore`): deletes the sealed files without the
+  PIN; the next boot is plaintext mode with no PIN configured
+  (fresh setup).  Card secrets are unaffected (card PIN, tier 0).
+  This is voluntary and holder-explicit (danger confirm); the
+  automatic 10-attempt path instead also arms the BCB partition
+  wipe.
+* **Enrollment PIN rules**: `sealstore` accepts only 6-16 character
+  PINs, matching the kern PIN rules (the touchscreen PIN prompt is
+  a full keyboard -- letters, digits and symbols all allowed; a
+  PIN longer than 16 could never be entered there).
 
 ### SeedKeeper pairing (multi-card)
 
@@ -542,6 +557,15 @@ several cards/wallets.
   shows truncated fingerprints, and only on confirm is the record
   appended -- a card can never enroll itself during a
   backup/restore login.
+* Runtime optionality: the hub **Pairing Required** toggle
+  (`sk_pair_req`, default on) turns enforcement off without deleting
+  records -- login is then legacy (card PIN + secure channel only,
+  nothing pinned and nothing read/written on the card); turning it
+  back on resumes checking the kept records.  **Remove Pairings**
+  deletes all records with no card present (records file truncated,
+  legacy fp files deleted so they cannot resurrect on load).  With
+  enforcement on and no records, the next login re-enrolls
+  TOFU-style.
 * Legacy single-card files (`seedkeeper_authfp`/`seedkeeper_pairfp`
   in `<nvs>/` or `/data/kern/`) migrate into the first record on
   load.

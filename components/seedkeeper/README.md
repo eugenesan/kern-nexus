@@ -97,7 +97,12 @@ card PIN attempts; the pairing-secret fingerprint must then match
 the matched record.  With no records, the first PIN-verified card
 enrolls TOFU-style.  Additional cards enroll only through the hub
 Pair Card ceremony (fingerprint confirm dialog) -- never implicitly
-during a backup/restore login.  A downgrade latch
+during a backup/restore login.  Both are runtime-optional: the
+`sk_pair_req` setting (hub "Pairing Required", default on) disables
+enforcement without deleting records (legacy login: card PIN +
+secure channel only, no pinning, no pairing-secret access), and
+"Remove Pairings" deletes all records with no card present.  A
+downgrade latch
 (`seedkeeper_require_secure_channel`) refuses plaintext-mode cards
 once a secure-channel card has been used.  Design-level view:
 [../../docs/design.md](../../docs/design.md) §11.

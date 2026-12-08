@@ -295,10 +295,11 @@ batch resolved; no ccache wrapper — a PATH wrapper named as the cross
 compiler sends ccache into recursive self-invocation).
 
 Sealed-store enrollment is a **dev-shell** operation (`sealstore` /
-`unsealstore` at the bare serial prompt; release builds have no
-shell): enroll with the dev image booted (`sealstore`, PIN prompt
-echo-off), then flash/boot the release image — the first PIN unlock
-migrates the store's image identity to the release image.
+`unsealstore` / `resetstore` at the bare serial prompt; release
+builds have no shell): enroll with the dev image booted
+(`sealstore`, PIN prompt echo-off, 6-16 characters), then flash/boot
+the release image — the first PIN unlock migrates the store's image
+identity to the release image.
 `unsealstore` is the dev recovery path back to plaintext state.
 Design and semantics: [design.md](design.md) §11.
 
