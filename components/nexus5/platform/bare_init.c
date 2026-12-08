@@ -633,10 +633,17 @@ static void shell_dispatch(int fd, char *line) {
     struct termios oldt, newt;
     size_t n = 0;
     int enroll = strcmp(cmd, "sealstore") == 0;
-    if (tcgetattr(fd, &oldt) == 0) {
+    int have_old = tcgetattr(fd, &oldt) == 0;
+    if (have_old) {
       newt = oldt;
-      newt.c_lflag &= ~(tcflag_t)ECHO;
+      newt.c_lflag &= ~(tcflag_t)(ECHO | ICANON);
+      newt.c_cc[VMIN] = 1;
+      newt.c_cc[VTIME] = 0;
       tcsetattr(fd, TCSANOW, &newt);
+      /* Discard any leftover newline from the command line (CRLF
+       * input can queue an empty line that would otherwise be read
+       * as an empty PIN before the operator types anything). */
+      tcflush(fd, TCIFLUSH);
     }
     shell_write_all(fd, "Device PIN: ");
     while (n + 1 < sizeof(pin)) {
@@ -653,7 +660,7 @@ static void shell_dispatch(int fd, char *line) {
       pin[n++] = ch;
     }
     pin[n] = '\0';
-    if (tcgetattr(fd, &oldt) == 0)
+    if (have_old)
       tcsetattr(fd, TCSANOW, &oldt);
     shell_write_all(fd, "\r\n");
     if (n == 0) {
