@@ -642,6 +642,10 @@ static void wipe_plain_dirs(void) {
 
 static uint8_t g_key[32];
 static int g_unlocked = 0;
+/* Serializes reseal_now (reseal thread) against change-pin/reset
+ * (UI thread): bundle snapshot + seal + key swap must be atomic
+ * w.r.t. each other so the on-disk bundle always matches g_key. */
+static pthread_mutex_t g_seal_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_thread;
 static int g_thread_started = 0;
 
@@ -742,8 +746,11 @@ static int reseal_now(void) {
   int rc = -1;
   if (!g_unlocked)
     return -1;
-  if (bundle_from_dirs(RUN_NVS, RUN_FLASH, &b) != 0)
+  pthread_mutex_lock(&g_seal_lock);
+  if (bundle_from_dirs(RUN_NVS, RUN_FLASH, &b) != 0) {
+    pthread_mutex_unlock(&g_seal_lock);
     return -1;
+  }
   if (read_header(hdr) != 0)
     goto done;
   rc = seal_with_key(g_key, hdr, b.data, b.len);
@@ -769,6 +776,7 @@ static int reseal_now(void) {
 done:
   scrub(b.data, b.len);
   free(b.data);
+  pthread_mutex_unlock(&g_seal_lock);
   return rc;
 }
 
@@ -914,7 +922,8 @@ int kern_sealed_unlock_pin(const char *pin, size_t pin_len) {
   scrub(key, sizeof(key));
   g_unlocked = 1;
   put32(hdr + OFF_ATTEMPTS, 0);
-  hdr[OFF_SPLIT_POS] = pin_len >= 4 ? 3 : 1;
+  /* Split position persists from enroll/change-pin; do not recompute
+   * it from the just-entered PIN length. */
   write_header(hdr);
   if (!g_thread_started) {
     if (pthread_create(&g_thread, NULL, reseal_thread, NULL) == 0)
@@ -1014,6 +1023,58 @@ int kern_sealed_unenroll(const char *pin, size_t pin_len) {
     sync();
   }
   return rc;
+}
+
+int kern_sealed_change_pin(const char *new_pin, size_t pin_len,
+                           int split_pos) {
+  uint8_t hdr[HDR_LEN];
+  uint8_t new_key[32];
+  struct bundle b;
+  int rc = -1;
+
+  if (!new_pin || pin_len == 0 || pin_len > 64 || split_pos < 1)
+    return -1;
+  pthread_mutex_lock(&g_seal_lock);
+  if (!g_unlocked)
+    goto done;
+  if (read_header(hdr) != 0)
+    goto done;
+  if (rand_bytes(hdr + OFF_SALT, 32) != 0)
+    goto done;
+  /* ~seconds of Argon2d under the lock: the reseal thread waits. */
+  if (derive_key(new_pin, pin_len, hdr + OFF_SALT, get32(hdr + OFF_MEM_KIB),
+                 get32(hdr + OFF_PASSES), get32(hdr + OFF_LANES),
+                 hdr + OFF_IMGID, new_key) != 0)
+    goto done;
+  if (bundle_from_dirs(RUN_NVS, RUN_FLASH, &b) != 0) {
+    scrub(new_key, sizeof(new_key));
+    goto done;
+  }
+  hdr[OFF_SPLIT_POS] = (uint8_t)split_pos;
+  put32(hdr + OFF_ATTEMPTS, 0);
+  rc = seal_with_key(new_key, hdr, b.data, b.len);
+  scrub(b.data, b.len);
+  free(b.data);
+  if (rc == 0) {
+    scrub(g_key, sizeof(g_key));
+    memcpy(g_key, new_key, sizeof(g_key));
+    snapshot_take(g_snap, &g_snap_count);
+  }
+  scrub(new_key, sizeof(new_key));
+done:
+  pthread_mutex_unlock(&g_seal_lock);
+  return rc;
+}
+
+int kern_sealed_reset(void) {
+  pthread_mutex_lock(&g_seal_lock);
+  g_unlocked = 0;
+  scrub(g_key, sizeof(g_key));
+  unlink(KDB_PATH);
+  unlink(HDR_PATH);
+  sync();
+  pthread_mutex_unlock(&g_seal_lock);
+  return access(HDR_PATH, F_OK) != 0 ? 0 : -1;
 }
 
 int kern_sealed_split_pos(void) {

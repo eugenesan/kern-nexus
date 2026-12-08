@@ -341,6 +341,8 @@ static void shell_help(int fd) {
                   "  sealstore            enroll sealed store (PIN prompt;\r\n"
                   "                       reboot to activate)\r\n"
                   "  unsealstore          remove sealed store (PIN prompt)\r\n"
+                  "  resetstore           delete sealed store without PIN\r\n"
+                  "                       (forgot-PIN reset; reboot after)\r\n"
                   "  exit                 refused: this shell must not die\r\n");
 }
 
@@ -627,6 +629,13 @@ static void shell_dispatch(int fd, char *line) {
     sync();
     if (bare_restart(reason) != 0)
       shell_print(fd, "reboot failed: %s (kern continues)\r\n", strerror(errno));
+  } else if (strcmp(cmd, "resetstore") == 0) {
+    int rc = kern_sealed_reset();
+    if (rc == 0)
+      shell_write_all(fd, "sealed store reset; reboot to activate "
+                          "plaintext mode\r\n");
+    else
+      shell_print(fd, "resetstore failed (rc=%d)\r\n", rc);
   } else if (strcmp(cmd, "sealstore") == 0 ||
              strcmp(cmd, "unsealstore") == 0) {
     char pin[64];
@@ -665,6 +674,12 @@ static void shell_dispatch(int fd, char *line) {
     shell_write_all(fd, "\r\n");
     if (n == 0) {
       shell_write_all(fd, "sealstore: PIN required\r\n");
+    } else if (enroll && (n < 6 || n > 16)) {
+      /* Match the kern PIN rules (6..16 chars): a longer PIN could
+       * never be entered at the touchscreen PIN prompt, a shorter
+       * one would sidestep the minimum.  Unenroll accepts any length
+       * so stores enrolled before this check stay removable. */
+      shell_write_all(fd, "sealstore: PIN must be 6 to 16 characters\r\n");
     } else {
       int rc = enroll ? kern_sealed_enroll(pin, n)
                       : kern_sealed_unenroll(pin, n);

@@ -50,3 +50,18 @@ int kern_sealed_enroll(const char *pin, size_t pin_len);
 /* Dev recovery: PIN-unlock the bundle back into the plaintext /data
  * dirs and remove the sealed files.  Returns 0 on success. */
 int kern_sealed_unenroll(const char *pin, size_t pin_len);
+
+/* Change the sealed PIN in an unlocked session (previous PIN already
+ * proven by the unlock): rotate the salt, re-derive under new_pin,
+ * reseal the current /run state and swap the session key.  The
+ * caller (kern pin_setup) must already have updated the in-bundle
+ * verifier/split so the bundle sealed here is self-consistent.
+ * Returns 0 on success, -1 if not unlocked or on error. */
+int kern_sealed_change_pin(const char *new_pin, size_t pin_len,
+                           int split_pos);
+
+/* Reset without the PIN ("forgot PIN"): delete the sealed files and
+ * abandon the session state; the next boot is plaintext mode with no
+ * PIN configured.  Card-resident secrets are unaffected (they are
+ * behind the card PIN, tier 0).  Returns 0 on success. */
+int kern_sealed_reset(void);
