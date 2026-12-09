@@ -56,15 +56,9 @@ class AcmShell:
                     out += d
         return out.decode("utf-8", "replace")
 
-    def run_until_prompt(self, cmd, timeout, expect=None, expect_re=None):
+    def run_until_prompt(self, cmd, timeout, expect=None):
         import os
 
-        # The shell emits a spare prompt after each command; drain
-        # it first, and only accept completion when the prompt
-        # follows the expected marker line (the echoed command
-        # contains the marker text mid-line, so a bare substring
-        # or prompt check races both).
-        self._pump(0.5)
         os.write(self.fd, cmd.encode() + b"\r\n")
         end = time.time() + timeout
         out = b""
@@ -78,11 +72,8 @@ class AcmShell:
                     d = b""
                 if d:
                     out += d
-                    done = out.rstrip().endswith(b"/ #") and (
-                        expect is None or expect in out)
-                    if expect_re is not None and re.search(expect_re, out):
-                        done = True
-                    if done:
+                    if out.rstrip().endswith(b"/ #") and (
+                            expect is None or expect in out):
                         break
                     if time.time() - last_report >= 10:
                         print(f"  ... {len(out)} bytes received",
@@ -141,7 +132,7 @@ def main():
                f"busybox gzip -9 | busybox base64; echo ENDP{page}")
         t0 = time.time()
         txt = sh.run_until_prompt(cmd, args.timeout,
-                                  expect_re=rb"ENDP\d+\r\n/ #")
+                                  expect=f"ENDP{page}".encode())
         m = re.search(rf"{marker}\r\n(.*?)\r\nENDP{page}\r\n", txt, re.S)
         if not m:
             print(f"page {page}: no marker (transfer failed/short)")
