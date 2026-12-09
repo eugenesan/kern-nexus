@@ -217,6 +217,13 @@ lv_display_t *bsp_display_start(void) {
       var.blue.msb_right = 0;
       var.green.msb_right = 0;
       var.red.msb_right = 0;
+      /* The kernel advertises yres_virtual=5760 (3 pages) but smem
+       * only holds 2 (16 MiB); its set_var length check rejects any
+       * FBIOPUT whose virtual size exceeds smem_len.  Clamp to the
+       * two real pages (visible height unchanged) so the PUT --
+       * and with it the pixel format -- is accepted. */
+      if (var.yres_virtual > 3840)
+        var.yres_virtual = 3840;
       if (ioctl(s_fb_fd, FBIOPUT_VSCREENINFO, &var) < 0) {
         int k = open("/dev/kmsg", O_WRONLY);
         if (k >= 0) {
