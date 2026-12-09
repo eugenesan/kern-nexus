@@ -299,7 +299,12 @@ compiler sends ccache into recursive self-invocation).
 android gadget, host side `/dev/ttyACM*`) — poll-multiplexed, so
 either works when the other is absent.  Opt out with the kernel
 cmdline knob `kern_bare.acm=0`.  Release builds have no shell and
-no ACM console.  To compare a Verify Device State reading against
+no ACM console.  Framebuffer screenshots over ACM:
+`python3 scripts/screen-grab.py` (device-side `dd|gzip|base64`,
+host-side PNG conversion; one PNG per fb page — run it while the
+screen of interest is displayed).  Dev builds never power off on
+session expiry (lock only), so idle devices stay reachable.
+To compare a Verify Device State reading against
 host-computed hashes, note that partitions are located via the
 on-device GPT by name (design §11); the device fingerprint covers
 stable inputs only (raw cache/misc excluded).
