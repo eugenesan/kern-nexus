@@ -171,7 +171,13 @@ def transfer(s, local_path, remote_gz, dev):
         except OSError:
             pass
     s.reopen()
-    s.expect(rb"/ # ", 60)
+    try:
+        s.expect(rb"/ # ", 60)
+    except TimeoutError:
+        # Reopening the tty dropped DTR and the busybox shell took
+        # the hangup (EOF exit); we are back at the native prompt.
+        # Re-enter busybox for the install steps.
+        s.enter_busybox()
     return md5
 
 
