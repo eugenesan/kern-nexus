@@ -411,20 +411,33 @@ int kern_nfc_nci_is_terminal_error(const uint8_t *pkt, size_t len) {
 /*
  * One whole NCI packet.  Returns 1 with *len set, 0 on timeout or a malformed
  * packet (nfc.py ignores short packets), and -1 on a transport error.
+ * Reads are sliced to <=200 ms so a cancel request is honored
+ * promptly instead of after the full APDU timeout.
  */
 static int nci_read_packet(kern_nfc_t *nfc, uint8_t *pkt, size_t cap,
                            int timeout_ms, size_t *len) {
-  int n = bcm2079x_read(nfc, pkt, cap, timeout_ms);
+  int64_t deadline = nci_now_ms() + timeout_ms;
 
-  if (n < 0)
-    return -1;
-  if (n == 0)
-    return 0;
-  if (kern_nfc_nci_validate_packet(pkt, (size_t)n) != 0)
-    return 0;
-  if (len)
-    *len = (size_t)n;
-  return 1;
+  for (;;) {
+    int left = nci_timeout_left(deadline);
+    int slice = left > 200 ? 200 : left;
+    int n;
+
+    if (g_cancel)
+      return -1;
+    if (left == 0)
+      return 0;
+    n = bcm2079x_read(nfc, pkt, cap, slice);
+    if (n < 0)
+      return -1;
+    if (n == 0)
+      continue;
+    if (kern_nfc_nci_validate_packet(pkt, (size_t)n) != 0)
+      continue;
+    if (len)
+      *len = (size_t)n;
+    return 1;
+  }
 }
 
 /* Wait for MT_RSP|gid / oid, queueing every other packet as a notification. */
@@ -802,9 +815,17 @@ int bcm2079x_bring_up(kern_nfc_t *nfc) {
     if (r < 0)
       return -1;
     if (r > 0) {
-      /* No card in this poll window: power down and start a clean cycle. */
-      (void)bcm2079x_power(nfc, 0);
+      /* No card in this poll window.  Krux recovers by closing the
+       * chip entirely (power 0 + close fd) and reopening -- a bare
+       * power toggle leaves stale RF state that makes the next
+       * cycle miss ("first scan fails, second succeeds"). */
+      bcm2079x_close(nfc);
       st->connected = 0;
+      if (nci_timeout_left(deadline) == 0 || g_cancel)
+        return -1;
+      if (bcm2079x_open(nfc) != 0)
+        return -1;
+      nci_bind(st, nfc->fd);
       continue;
     }
 

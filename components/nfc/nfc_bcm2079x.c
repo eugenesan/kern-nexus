@@ -36,6 +36,10 @@ int bcm2079x_open(kern_nfc_t *nfc) {
 
 void bcm2079x_close(kern_nfc_t *nfc) {
   if (nfc && nfc->fd >= 0) {
+    /* Power the chip down first (krux Chip.close): leaving it
+     * powered with stale RF state makes the next bring-up's first
+     * poll miss a card that a cold reopen would see. */
+    (void)ioctl(nfc->fd, BCMNFC_POWER_CTL, 0);
     close(nfc->fd);
     nfc->fd = -1;
   }
