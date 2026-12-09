@@ -197,6 +197,14 @@ lv_display_t *bsp_display_start(void) {
   s_display = lv_linux_fbdev_create();
   if (s_display) {
     lv_linux_fbdev_set_file(s_display, FB_NODE);
+    /* The MDP pipe reads framebuffer memory as RGBX8888 (first byte
+     * = red), while LVGL's fbdev driver assumes XRGB8888 for any
+     * 32bpp fb and writes BGRX bytes -- every color with R != B was
+     * channel-swapped on the panel (orange #ff6600 rendered blue,
+     * cyan #00e5ff rendered yellow; measured in fb memory:
+     * 00 66 ff 00 for the orange border).  Render in RGB8888 byte
+     * order instead so memory layout matches the pipe. */
+    lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB8888);
     lv_display_add_event_cb(s_display, display_render_ready_cb,
                             LV_EVENT_RENDER_READY, NULL);
   }

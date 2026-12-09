@@ -118,6 +118,8 @@ def main():
     ap.add_argument("--outdir", default="/tmp/opencode")
     ap.add_argument("--full", action="store_true",
                     help="keep native resolution instead of halving")
+    ap.add_argument("--raw", action="store_true",
+                    help="save raw framebuffer pages instead of PNG")
     ap.add_argument("--timeout", type=int, default=120,
                     help="per-page transfer timeout seconds")
     args = ap.parse_args()
@@ -175,9 +177,17 @@ def main():
         if len(raw) < expected:
             print(f"page {page}: short read {len(raw)}/{expected} (EOF)")
             continue
+        if args.raw:
+            out = os.path.join(args.outdir, f"screen-page{page}.raw")
+            open(out, "wb").write(raw[:expected])
+            print(f"page {page}: {len(raw)} bytes in {time.time()-t0:.1f}s "
+                  f"md5={hashlib.md5(raw).hexdigest()} -> {out}")
+            continue
         arr = np.frombuffer(raw[:expected], dtype=np.uint8)
         arr = arr.reshape(page_h, stride)[:, : width * 4]
-        arr = arr.reshape(page_h, width, 4)[:, :, [2, 1, 0]]  # XRGB -> RGB
+        # fb memory is RGBX byte order on this kernel/panel path
+        # (see bsp_nexus5.c color-format note).
+        arr = arr.reshape(page_h, width, 4)[:, :, [0, 1, 2]]
         img = Image.fromarray(np.ascontiguousarray(arr), "RGB")
         if not args.full:
             img = img.resize((width // 2, page_h // 2), Image.LANCZOS)
