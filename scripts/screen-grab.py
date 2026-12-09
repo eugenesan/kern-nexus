@@ -185,9 +185,10 @@ def main():
             continue
         arr = np.frombuffer(raw[:expected], dtype=np.uint8)
         arr = arr.reshape(page_h, stride)[:, : width * 4]
-        # fb memory is RGBX byte order on this kernel/panel path
-        # (see bsp_nexus5.c color-format note).
-        arr = arr.reshape(page_h, width, 4)[:, :, [0, 1, 2]]
+        # fb memory is XRGB8888 byte order (B,G,R,X per pixel in
+        # little-endian memory); the MDP pipe now reads it as such
+        # (see bsp_nexus5.c pixfmt note), so un-swap for PNG.
+        arr = arr.reshape(page_h, width, 4)[:, :, [2, 1, 0]]
         img = Image.fromarray(np.ascontiguousarray(arr), "RGB")
         if not args.full:
             img = img.resize((width // 2, page_h // 2), Image.LANCZOS)

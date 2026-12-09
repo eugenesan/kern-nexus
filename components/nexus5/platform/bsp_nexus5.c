@@ -194,17 +194,42 @@ lv_display_t *bsp_display_start(void) {
     msync(s_fb_map, s_fb_size, MS_SYNC);
     panel_commit();
   }
+  /* The MDP pipe reads framebuffer memory as RGBA8888 by default
+   * (first byte = red), while LVGL renders XRGB8888 (first byte =
+   * blue): every R!=B color was channel-swapped on the panel
+   * (orange #ff6600 rendered blue; measured in fb memory as
+   * 00 66 ff 00 for the orange border).  Switch the fb pixel
+   * format to ARGB8888 (transp at bits 24..31) so the kernel picks
+   * the ARGB pipe matching LVGL's word layout.  Best effort: on
+   * failure colors stay swapped but the display still works. */
+  if (s_fb_fd >= 0) {
+    struct fb_var_screeninfo var;
+
+    if (ioctl(s_fb_fd, FBIOGET_VSCREENINFO, &var) == 0) {
+      var.blue.offset = 0;
+      var.green.offset = 8;
+      var.red.offset = 16;
+      var.transp.offset = 24;
+      var.blue.length = 8;
+      var.green.length = 8;
+      var.red.length = 8;
+      var.transp.length = 8;
+      var.blue.msb_right = 0;
+      var.green.msb_right = 0;
+      var.red.msb_right = 0;
+      if (ioctl(s_fb_fd, FBIOPUT_VSCREENINFO, &var) < 0) {
+        int k = open("/dev/kmsg", O_WRONLY);
+        if (k >= 0) {
+          dprintf(k, "kern-nexus: fb pixfmt ARGB8888 set failed: %s\n",
+                  strerror(errno));
+          close(k);
+        }
+      }
+    }
+  }
   s_display = lv_linux_fbdev_create();
   if (s_display) {
     lv_linux_fbdev_set_file(s_display, FB_NODE);
-    /* The MDP pipe reads framebuffer memory as RGBX8888 (first byte
-     * = red), while LVGL's fbdev driver assumes XRGB8888 for any
-     * 32bpp fb and writes BGRX bytes -- every color with R != B was
-     * channel-swapped on the panel (orange #ff6600 rendered blue,
-     * cyan #00e5ff rendered yellow; measured in fb memory:
-     * 00 66 ff 00 for the orange border).  Render in RGB8888 byte
-     * order instead so memory layout matches the pipe. */
-    lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB8888);
     lv_display_add_event_cb(s_display, display_render_ready_cb,
                             LV_EVENT_RENDER_READY, NULL);
   }
