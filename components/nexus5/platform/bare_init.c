@@ -334,6 +334,8 @@ static void shell_help(int fd) {
                   "  ps                   list processes (pid, state, cmdline)\r\n"
                   "  stack                kernel stacks of all threads\r\n"
                   "  touch <path>         create an empty file\r\n"
+                  "  relaunch [path]      exec the pushed kern binary in place\r\n"
+                  "                       (default /data/kern-nexus.new)\r\n"
                   "  reboot [bootloader|recovery|android]\r\n"
                   "                       restart (default: bootloader)\r\n"
                   "  poweroff             power off (no-wipe kernels only;\r\n"
@@ -631,6 +633,32 @@ static void shell_dispatch(int fd, char *line) {
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
                 LINUX_REBOOT_CMD_POWER_OFF, NULL) != 0)
       shell_print(fd, "poweroff failed: %s (kern continues)\r\n", strerror(errno));
+  } else if (strcmp(cmd, "relaunch") == 0) {
+    const char *path = (arg && *arg) ? arg : "/data/kern-nexus.new";
+    struct stat st;
+    unsigned char magic[4] = {0};
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = f >= 0 ? read(f, magic, sizeof(magic)) : -1;
+    int is_x = f >= 0 && fstat(f, &st) == 0 && (st.st_mode & 0111);
+
+    if (f >= 0)
+      close(f);
+    if (n != (ssize_t)sizeof(magic) || magic[0] != 0x7f || magic[1] != 'E' ||
+        magic[2] != 'L' || magic[3] != 'F' || !is_x) {
+      shell_print(fd, "relaunch: %s is not an executable ELF (kern continues)\r\n",
+                  path);
+      return;
+    }
+    shell_print(fd, "relaunching kern from %s...\r\n", path);
+    bare_fb_clear();
+    sync();
+    {
+      char *const argv[] = {"/init", NULL};
+      char *const envp[] = {"PATH=/bin:/sbin", "HOME=/root", NULL};
+      execve(path, argv, envp);
+    }
+    shell_print(fd, "relaunch: execve failed: %s (kern continues)\r\n",
+                strerror(errno));
   } else if (strcmp(cmd, "exit") == 0 || strcmp(cmd, "quit") == 0) {
     shell_write_all(fd, "exit refused: the bare shell must stay alive; use reboot/poweroff\r\n");
   } else {
