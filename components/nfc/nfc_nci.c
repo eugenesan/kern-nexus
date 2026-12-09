@@ -203,6 +203,7 @@ static const uint8_t SELECT_PARAMS[] = {
 typedef struct {
   int fd;
   int connected;
+  int prepared; /* chip_setup done, field polling, no card yet */
   uint8_t q_pkt[NTF_QUEUE_DEPTH][KERN_NFC_MAX_PACKET];
   size_t q_len[NTF_QUEUE_DEPTH];
   unsigned q_head;
@@ -555,6 +556,7 @@ static int nci_chip_setup(kern_nfc_t *nfc, nci_state_t *st) {
     return -1;
 
   st->connected = 0;
+  st->prepared = 0;
   nci_queue_clear(st);
 
   /* The chip announces itself, then needs a moment for field calibration. */
@@ -627,6 +629,7 @@ static int nci_chip_setup(kern_nfc_t *nfc, nci_state_t *st) {
 
   /* nfc.py discards whatever arrived during the command sequence. */
   nci_queue_clear(st);
+  st->prepared = 1;
   return 0;
 }
 
@@ -645,16 +648,22 @@ static int nci_discover(kern_nfc_t *nfc, nci_state_t *st, int timeout_ms,
     int left = nci_timeout_left(deadline);
     int r;
 
-    if (g_cancel)
+    if (g_cancel) {
+      NFC_TRACE("discover: cancelled\n");
       return -1;
-    if (left == 0)
+    }
+    if (left == 0) {
+      NFC_TRACE("discover: window timeout\n");
       return 1;
+    }
 
     /* Notifications buffered while a command was being sent come first. */
     for (;;) {
       r = nci_queue_pop(st, pkt, sizeof(pkt), &len);
-      if (r < 0)
+      if (r < 0) {
+        NFC_TRACE("discover: queue pop failed\n");
         return -1;
+      }
       if (r == 0)
         break;
       if (kern_nfc_nci_is_tag(pkt, len)) {
@@ -679,20 +688,30 @@ static int nci_discover(kern_nfc_t *nfc, nci_state_t *st, int timeout_ms,
        * back up; the vendor's stack deactivates and re-sends the routing.
        */
       if (nci_send_any(nfc, st, GID_RF, RF_DEACTIVATE,
-                       (const uint8_t[]){0x00}, 1) != 0)
+                       (const uint8_t[]){0x00}, 1) != 0) {
+        NFC_TRACE("discover: deactivate failed\n");
         return -1;
+      }
       if (nci_send_any(nfc, st, GID_RF, RF_SET_ROUTING, RF_ROUTING,
-                       sizeof(RF_ROUTING)) != 0)
+                       sizeof(RF_ROUTING)) != 0) {
+        NFC_TRACE("discover: routing failed\n");
         return -1;
+      }
       if (nci_send(nfc, st, GID_RF, RF_DISCOVER, DISCOVER_PARAMS,
-                   sizeof(DISCOVER_PARAMS), rsp, sizeof(rsp), &rsp_len) != 0)
+                   sizeof(DISCOVER_PARAMS), rsp, sizeof(rsp), &rsp_len) != 0) {
+        NFC_TRACE("discover: rediscover send failed\n");
         return -1;
-      if (kern_nfc_nci_response_status(rsp, rsp_len, &status) != 0)
+      }
+      if (kern_nfc_nci_response_status(rsp, rsp_len, &status) != 0) {
+        NFC_TRACE("discover: rediscover rsp parse failed\n");
         return -1;
+      }
       /* 0x00 ok, 0x06 already active, 0x09 already started, 0x0a activated */
       if (status != 0x00 && status != 0x06 && status != 0x09 &&
-          status != 0x0A)
+          status != 0x0A) {
+        NFC_TRACE("discover: rediscover status %02x\n", status);
         return -1;
+      }
     }
 
     left = nci_timeout_left(deadline);
@@ -701,8 +720,10 @@ static int nci_discover(kern_nfc_t *nfc, nci_state_t *st, int timeout_ms,
     if (left > DISCOVER_READ_MS)
       left = DISCOVER_READ_MS;
     r = nci_read_packet(nfc, pkt, sizeof(pkt), left, &len);
-    if (r < 0)
+    if (r < 0) {
+      NFC_TRACE("discover: read failed\n");
       return -1;
+    }
     if (r == 0)
       continue;
     if (kern_nfc_nci_is_tag(pkt, len)) {
@@ -763,33 +784,62 @@ static int nci_activate(kern_nfc_t *nfc, nci_state_t *st, const uint8_t *ntf,
 }
 
 /*
- * Power the chip, replay the vendor bring-up, then poll until a tag is
- * activated.  Opens KERN_NFC_DEV if nfc->fd is not already open.  Blocks for
- * at most TAG_TIMEOUT_MS (30 s).  Returns 0 when a tag is ready for
- * bcm2079x_transceive(), -1 on a protocol error or timeout.
+ * Power the chip and replay the vendor bring-up so the field is
+ * already polling (krux prepare()).  The caller shows its "tap now"
+ * prompt only after this returns: a card tapped during the ~1-2 s
+ * setup, while the field is still off, is reliably missed here.
+ * Opens KERN_NFC_DEV if nfc->fd is not already open.
  */
 void bcm2079x_cancel(void) { g_cancel = 1; }
 
-int bcm2079x_bring_up(kern_nfc_t *nfc) {
+/* Cancel is sticky for the rest of the caller's operation: layered
+ * retries (keepalive, reactivate, relogin) must all abort on the
+ * same press instead of each starting a fresh 30 s poll -- that
+ * stacking is what left the tap dialog up for minutes.  A new
+ * top-level operation clears it with bcm2079x_reset_cancel(). */
+void bcm2079x_reset_cancel(void) { g_cancel = 0; }
+
+int bcm2079x_prepare(kern_nfc_t *nfc) {
+  nci_state_t *st;
+
+  if (!nfc)
+    return -1;
+  if (nfc->fd < 0 && bcm2079x_open(nfc) != 0)
+    return -1;
+
+  st = &g_nci;
+  nci_bind(st, nfc->fd);
+  st->connected = 0;
+  st->prepared = 0;
+  if (g_cancel)
+    return -1;
+  if (nci_chip_setup(nfc, st) != 0) {
+    NFC_TRACE("prepare: chip setup failed\n");
+    return -1;
+  }
+  return 0;
+}
+
+/*
+ * Poll until a tag is activated (krux connect()).  Uses the field
+ * bcm2079x_prepare() started, if any; otherwise sets the chip up
+ * itself.  Blocks for at most TAG_TIMEOUT_MS (30 s).  Returns 0
+ * when a tag is ready for bcm2079x_transceive(), -1 on cancel, a
+ * protocol error, or timeout.
+ */
+int bcm2079x_wait_card(kern_nfc_t *nfc) {
   int64_t deadline;
   nci_state_t *st;
 
   if (!nfc)
     return -1;
-  if (nfc->fd < 0) {
-    if (bcm2079x_open(nfc) != 0)
-      return -1;
-  }
+  if (nfc->fd < 0 && bcm2079x_prepare(nfc) != 0)
+    return -1;
 
   st = &g_nci;
   nci_bind(st, nfc->fd);
-  st->connected = 0;
-  /* A cancel requested before we even start must not be erased by
-   * clearing the flag here -- honor it immediately. */
-  if (g_cancel) {
-    g_cancel = 0;
+  if (g_cancel)
     return -1;
-  }
   deadline = nci_now_ms() + TAG_TIMEOUT_MS;
 
   for (;;) {
@@ -801,9 +851,13 @@ int bcm2079x_bring_up(kern_nfc_t *nfc) {
     if (left == 0 || g_cancel)
       return -1;
 
-    /* A setup failure is a protocol error, not a poll that missed a tag. */
-    if (nci_chip_setup(nfc, st) != 0)
-      return -1;
+    if (!st->prepared) {
+      /* A setup failure is a protocol error, not a poll that missed. */
+      if (nci_chip_setup(nfc, st) != 0) {
+        NFC_TRACE("wait: chip setup failed\n");
+        return -1;
+      }
+    }
 
     left = nci_timeout_left(deadline);
     if (left == 0 || g_cancel)
@@ -812,15 +866,20 @@ int bcm2079x_bring_up(kern_nfc_t *nfc) {
       left = POLL_WINDOW_MS;
 
     r = nci_discover(nfc, st, left, ntf, sizeof(ntf), &ntf_len);
-    if (r < 0)
+    if (r < 0) {
+      NFC_TRACE("wait: discover error\n");
+      st->prepared = 0;
       return -1;
+    }
     if (r > 0) {
       /* No card in this poll window.  Krux recovers by closing the
        * chip entirely (power 0 + close fd) and reopening -- a bare
        * power toggle leaves stale RF state that makes the next
-       * cycle miss ("first scan fails, second succeeds"). */
+       * cycle miss. */
+      NFC_TRACE("wait: window miss, cold reopen\n");
       bcm2079x_close(nfc);
       st->connected = 0;
+      st->prepared = 0;
       if (nci_timeout_left(deadline) == 0 || g_cancel)
         return -1;
       if (bcm2079x_open(nfc) != 0)
@@ -829,23 +888,35 @@ int bcm2079x_bring_up(kern_nfc_t *nfc) {
       continue;
     }
 
-    if (nci_activate(nfc, st, ntf, ntf_len) != 0)
+    if (nci_activate(nfc, st, ntf, ntf_len) != 0) {
+      NFC_TRACE("wait: activate failed\n");
+      st->prepared = 0;
       return -1;
+    }
 
     /* The card needs a moment before the first APDU; else it answers B2. */
     nci_sleep_ms(ACTIVATE_SETTLE_MS);
     st->connected = 1;
+    st->prepared = 0;
     return 0;
   }
+}
+
+int bcm2079x_bring_up(kern_nfc_t *nfc) {
+  if (bcm2079x_prepare(nfc) != 0)
+    return -1;
+  return bcm2079x_wait_card(nfc);
 }
 
 /*
  * Send one ISO-DEP APDU and return (data, SW1, SW2).  *resp_len is in/out:
  * the capacity of resp on entry, the number of data bytes on success.  SW1
- * and SW2 may be NULL if the caller does not want them.  If no tag is
- * active, the full bring-up/poll sequence is run first.  Returns 0 on
- * success, -1 on transport error, timeout, removal, or a response that does
- * not fit in resp.
+ * and SW2 may be NULL if the caller does not want them.  The caller must
+ * have run bcm2079x_prepare()/bcm2079x_wait_card() first: with no tag
+ * active this fails fast instead of hiding a full 30 s bring-up inside
+ * whoever happens to send next (keepalive polls used to stack several
+ * of those behind one tap dialog).  Returns 0 on success, -1 on
+ * transport error, timeout, removal, or a response that does not fit.
  */
 int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
@@ -862,15 +933,12 @@ int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
     return -1;
 
   st = &g_nci;
-  if (nfc->fd < 0) {
-    if (bcm2079x_bring_up(nfc) != 0)
-      return -1;
-  } else {
-    nci_bind(st, nfc->fd);
-    if (!st->connected) {
-      if (bcm2079x_bring_up(nfc) != 0)
-        return -1;
-    }
+  if (nfc->fd < 0)
+    return -1;
+  nci_bind(st, nfc->fd);
+  if (!st->connected) {
+    NFC_TRACE("transceive: no active tag\n");
+    return -1;
   }
 
   /* One ISO-DEP APDU is one MT_DATA packet: HCIT, 0x00, 0x00, length. */

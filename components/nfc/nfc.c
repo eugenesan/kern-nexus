@@ -40,9 +40,31 @@ void kern_nfc_close(kern_nfc_t *nfc) {
 
 void kern_nfc_cancel(void) { selected_backend()->cancel(); }
 
+void kern_nfc_reset_cancel(void) {
+  const kern_nfc_reader_ops_t *ops = selected_backend();
+  if (ops->reset_cancel)
+    ops->reset_cancel();
+}
+
 int kern_nfc_bring_up(kern_nfc_t *nfc) {
   if (!nfc || !nfc->ops)
     return -1;
+  return nfc->ops->bring_up(nfc);
+}
+
+int kern_nfc_prepare(kern_nfc_t *nfc) {
+  if (!nfc || !nfc->ops)
+    return -1;
+  if (nfc->ops->prepare)
+    return nfc->ops->prepare(nfc);
+  return 0; /* no split: wait_card() runs the whole bring_up */
+}
+
+int kern_nfc_wait_card(kern_nfc_t *nfc) {
+  if (!nfc || !nfc->ops)
+    return -1;
+  if (nfc->ops->wait_card)
+    return nfc->ops->wait_card(nfc);
   return nfc->ops->bring_up(nfc);
 }
 
