@@ -56,12 +56,19 @@ class AcmShell:
                     out += d
         return out.decode("utf-8", "replace")
 
-    def run_until_prompt(self, cmd, timeout):
+    def run_until_prompt(self, cmd, timeout, expect=None, expect_re=None):
         import os
 
+        # The shell emits a spare prompt after each command; drain
+        # it first, and only accept completion when the prompt
+        # follows the expected marker line (the echoed command
+        # contains the marker text mid-line, so a bare substring
+        # or prompt check races both).
+        self._pump(0.5)
         os.write(self.fd, cmd.encode() + b"\r\n")
         end = time.time() + timeout
         out = b""
+        last_report = time.time()
         while time.time() < end:
             r, _, _ = select.select([self.fd], [], [], 0.5)
             if self.fd in r:
@@ -71,8 +78,16 @@ class AcmShell:
                     d = b""
                 if d:
                     out += d
-                    if out.rstrip().endswith(b"/ #"):
+                    done = out.rstrip().endswith(b"/ #") and (
+                        expect is None or expect in out)
+                    if expect_re is not None and re.search(expect_re, out):
+                        done = True
+                    if done:
                         break
+                    if time.time() - last_report >= 10:
+                        print(f"  ... {len(out)} bytes received",
+                              file=sys.stderr, flush=True)
+                        last_report = time.time()
         return out.decode("utf-8", "replace")
 
     def close(self):
@@ -82,12 +97,13 @@ class AcmShell:
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dev", default="/dev/ttyACM0")
     ap.add_argument("--outdir", default="/tmp/opencode")
     ap.add_argument("--full", action="store_true",
                     help="keep native resolution instead of halving")
-    ap.add_argument("--timeout", type=int, default=600,
+    ap.add_argument("--timeout", type=int, default=120,
                     help="per-page transfer timeout seconds")
     args = ap.parse_args()
 
@@ -103,13 +119,14 @@ def main():
     geo = sh.run_until_prompt(
         "cat /sys/class/graphics/fb0/virtual_size "
         "/sys/class/graphics/fb0/stride "
-        "/sys/class/graphics/fb0/bits_per_pixel", 30)
-    m = re.search(r"(\d+),(\d+)", geo)
+        "/sys/class/graphics/fb0/bits_per_pixel", 30, expect=b"1080,")
+    m = re.search(r"(?m)^(\d+),(\d+)\r?$", geo)
     if m:
         width, total_h = int(m.group(1)), int(m.group(2))
-    nums = [int(x) for x in re.findall(r"\b\d{3,5}\b", geo)]
-    if len(nums) >= 3:
-        stride, bpp = nums[-2], nums[-1]
+    pure = [ln.strip() for ln in geo.splitlines()
+            if re.fullmatch(r"\d+", ln.strip())]
+    if len(pure) >= 2:
+        stride, bpp = int(pure[0]), int(pure[1])
     page_h = 1920 if width == 1080 else total_h // 3
     print(f"fb0: {width}x{total_h} stride={stride} bpp={bpp} "
           f"page_h={page_h}")
@@ -121,9 +138,10 @@ def main():
         marker = f"BEGINP{page}"
         cmd = (f"echo {marker}; dd if=/dev/fb0 bs={stride} "
                f"skip={page * page_h} count={page_h} 2>/dev/null | "
-               f"gzip -9 | base64; echo ENDP{page}")
+               f"busybox gzip -9 | busybox base64; echo ENDP{page}")
         t0 = time.time()
-        txt = sh.run_until_prompt(cmd, args.timeout)
+        txt = sh.run_until_prompt(cmd, args.timeout,
+                                  expect_re=rb"ENDP\d+\r\n/ #")
         m = re.search(rf"{marker}\r\n(.*?)\r\nENDP{page}\r\n", txt, re.S)
         if not m:
             print(f"page {page}: no marker (transfer failed/short)")

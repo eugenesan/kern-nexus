@@ -123,6 +123,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
+    cp -f "$BUILD_DIR/reboot-bootloader" "$KERN_NEXUS_BUILD/reboot-bootloader" 2>/dev/null || true
 fi
 [ -x "$KERN_BIN_BARE" ] || { echo "no bare kern binary at $KERN_BIN_BARE (unset SKIP_KERN)" >&2; exit 1; }
 
@@ -173,6 +174,9 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
                 echo "dir /root 700 0 0"
                 echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
                 echo "slink /bin/sh busybox 777 0 0"
+                if [ -x "$KERN_NEXUS_BUILD/reboot-bootloader" ]; then
+                    echo "file /bin/reboot-bootloader $KERN_NEXUS_BUILD/reboot-bootloader 755 0 0"
+                fi
                 for app in ls cat echo mount umount mkdir rm cp mv ln touch chmod \
                            dmesg ps free sync kill killall pidof id uname sleep \
                            hexdump md5sum sha256sum base64 hostname reboot poweroff halt \

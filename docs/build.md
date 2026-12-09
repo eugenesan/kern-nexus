@@ -299,7 +299,9 @@ compiler sends ccache into recursive self-invocation).
 android gadget, host side `/dev/ttyACM*`) — poll-multiplexed, so
 either works when the other is absent.  Opt out with the kernel
 cmdline knob `kern_bare.acm=0`.  Release builds have no shell and
-no ACM console.  Framebuffer screenshots over ACM:
+no ACM console.  From the dev shell, `reboot-bootloader` restarts
+into fastboot (busybox `reboot` cannot pass a restart command:
+without `-f` it signals PID 1, with `-f` it lands in Android).  Framebuffer screenshots over ACM:
 `python3 scripts/screen-grab.py` (device-side `dd|gzip|base64`,
 host-side PNG conversion; one PNG per fb page — run it while the
 screen of interest is displayed).  Dev builds never power off on
