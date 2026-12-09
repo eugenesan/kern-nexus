@@ -455,6 +455,8 @@ static int nci_send(kern_nfc_t *nfc, nci_state_t *st, uint8_t gid, uint8_t oid,
   int written;
   int r;
 
+  if (g_cancel)
+    return -1;
   if (len == 0)
     return -1;
   NFC_TRACE("nfc: -> gid=%x oid=%x len=%u\n", gid, oid, (unsigned)len);
@@ -504,6 +506,8 @@ static int nci_chip_setup(kern_nfc_t *nfc, nci_state_t *st) {
   size_t len = 0;
   int r;
 
+  if (g_cancel)
+    return -1;
   /* WAKE 0 -> POWER 0 -> POWER 1 -> WAKE 0, then assert wake. */
   NFC_TRACE("nfc: power cycle\n");
   if (bcm2079x_wake(nfc, 0) != 0)
@@ -748,7 +752,12 @@ int bcm2079x_bring_up(kern_nfc_t *nfc) {
   st = &g_nci;
   nci_bind(st, nfc->fd);
   st->connected = 0;
-  g_cancel = 0;
+  /* A cancel requested before we even start must not be erased by
+   * clearing the flag here -- honor it immediately. */
+  if (g_cancel) {
+    g_cancel = 0;
+    return -1;
+  }
   deadline = nci_now_ms() + TAG_TIMEOUT_MS;
 
   for (;;) {
