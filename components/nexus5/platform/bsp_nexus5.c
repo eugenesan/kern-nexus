@@ -56,6 +56,7 @@ static lv_display_t *s_display;
 static int s_fb_fd = -1;
 static void *s_fb_map;
 static size_t s_fb_size;
+static uint32_t s_fb_stride;
 
 static void init_mutex(void) {
   pthread_mutexattr_t attr;
@@ -92,6 +93,7 @@ static int open_fb(void) {
     return -1;
   struct fb_fix_screeninfo fix;
   if (ioctl(s_fb_fd, FBIOGET_FSCREENINFO, &fix) == 0) {
+    s_fb_stride = fix.line_length;
     s_fb_size = fix.smem_len ? fix.smem_len : (size_t)fix.line_length * 1920;
     /* Keep the fd even if our private mapping fails: the panel commit
      * only needs the fd, and LVGL maps the framebuffer itself. */
@@ -177,6 +179,38 @@ void lvgl_port_flush_ready(lv_display_t *disp) { (void)disp; }
 
 /* ---------- display ---------- */
 
+/* The MDP pipe reads framebuffer memory as RGBA8888 (first byte =
+ * red), while LVGL renders XRGB8888 (first byte = blue): without
+ * conversion every R!=B color swaps on the panel (orange #ff6600
+ * showed blue; verified in fb memory as 00 66 ff 00).  Switching
+ * the fb pixel format to ARGB via FBIOPUT_VSCREENINFO does not
+ * help (the kernel then picks the ARGB pipe, which reads the
+ * first byte as alpha and leaves the panel transparent/blue), so
+ * swap R/B in our own flush copy instead: LVGL draw buffer ->
+ * framebuffer page 0 with channels exchanged. */
+static void flush_swap_cb(lv_display_t *disp, const lv_area_t *area,
+                          uint8_t *px_map) {
+  if (s_fb_map && s_fb_stride) {
+    int32_t w = lv_area_get_width(area);
+    int32_t h = lv_area_get_height(area);
+    const uint32_t *src = (const uint32_t *)px_map;
+
+    for (int32_t y = 0; y < h; y++) {
+      uint32_t *dst = (uint32_t *)((char *)s_fb_map +
+                                   (area->y1 + y) * (ptrdiff_t)s_fb_stride +
+                                   area->x1 * 4);
+      const uint32_t *srow = src + y * w;
+
+      for (int32_t x = 0; x < w; x++) {
+        uint32_t px = srow[x];
+        dst[x] = (px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) |
+                 ((px & 0x000000FFu) << 16);
+      }
+    }
+  }
+  lv_display_flush_ready(disp);
+}
+
 lv_display_t *bsp_display_start(void) {
   lv_init();
   pthread_once(&s_lvgl_once, init_mutex);
@@ -194,49 +228,10 @@ lv_display_t *bsp_display_start(void) {
     msync(s_fb_map, s_fb_size, MS_SYNC);
     panel_commit();
   }
-  /* The MDP pipe reads framebuffer memory as RGBA8888 by default
-   * (first byte = red), while LVGL renders XRGB8888 (first byte =
-   * blue): every R!=B color was channel-swapped on the panel
-   * (orange #ff6600 rendered blue; measured in fb memory as
-   * 00 66 ff 00 for the orange border).  Switch the fb pixel
-   * format to ARGB8888 (transp at bits 24..31) so the kernel picks
-   * the ARGB pipe matching LVGL's word layout.  Best effort: on
-   * failure colors stay swapped but the display still works. */
-  if (s_fb_fd >= 0) {
-    struct fb_var_screeninfo var;
-
-    if (ioctl(s_fb_fd, FBIOGET_VSCREENINFO, &var) == 0) {
-      var.blue.offset = 0;
-      var.green.offset = 8;
-      var.red.offset = 16;
-      var.transp.offset = 24;
-      var.blue.length = 8;
-      var.green.length = 8;
-      var.red.length = 8;
-      var.transp.length = 8;
-      var.blue.msb_right = 0;
-      var.green.msb_right = 0;
-      var.red.msb_right = 0;
-      /* The kernel advertises yres_virtual=5760 (3 pages) but smem
-       * only holds 2 (16 MiB); its set_var length check rejects any
-       * FBIOPUT whose virtual size exceeds smem_len.  Clamp to the
-       * two real pages (visible height unchanged) so the PUT --
-       * and with it the pixel format -- is accepted. */
-      if (var.yres_virtual > 3840)
-        var.yres_virtual = 3840;
-      if (ioctl(s_fb_fd, FBIOPUT_VSCREENINFO, &var) < 0) {
-        int k = open("/dev/kmsg", O_WRONLY);
-        if (k >= 0) {
-          dprintf(k, "kern-nexus: fb pixfmt ARGB8888 set failed: %s\n",
-                  strerror(errno));
-          close(k);
-        }
-      }
-    }
-  }
   s_display = lv_linux_fbdev_create();
   if (s_display) {
     lv_linux_fbdev_set_file(s_display, FB_NODE);
+    lv_display_set_flush_cb(s_display, flush_swap_cb);
     lv_display_add_event_cb(s_display, display_render_ready_cb,
                             LV_EVENT_RENDER_READY, NULL);
   }
