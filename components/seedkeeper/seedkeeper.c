@@ -141,13 +141,7 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
   return SEEDKEEPER_OK;
 }
 
-#if SEEDKEEPER_SECURE_CHANNEL
-/* --- applet v0.1 secure channel --------------------------------------- */
-
-#define SK_INS_INIT_SC 0x81
-#define SK_INS_PROCESS_SC 0x82
-
-/* Compiler-proof scrub for secret-bearing stack buffers: a plain
+/* Compiler-proof scrub for secret-bearing buffers: a plain
  * memset on a dead buffer can be optimized away. */
 static void sk_scrub(void *p, size_t n) {
   volatile uint8_t *v = (volatile uint8_t *)p;
@@ -166,6 +160,12 @@ static void sk_scrub_session(kern_seedkeeper_t *sk) {
   sk->pin_verified = 0;
   sk->pin[0] = '\0';
 }
+
+#if SEEDKEEPER_SECURE_CHANNEL
+/* --- applet v0.1 secure channel --------------------------------------- */
+
+#define SK_INS_INIT_SC 0x81
+#define SK_INS_PROCESS_SC 0x82
 
 static void sk_trace(const char *what, int value) {
 #if defined(ESP_PLATFORM)
