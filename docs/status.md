@@ -117,11 +117,17 @@ is battery-sensitive, so don't leave a camera page open unattended.
   mid-exchange. Coupling-dependent (weak coupling → slower card clock):
   retry cycles with Preparing/Tap/Detected cues usually land one attempt;
   card position/steadiness matters more than protocol code (all vendor
-  config arrays verified byte-identical to krux-nexus). Reliable hold
-  found on-device: card ~4 cm off the back — touching is too strong
-  (flaky B2s), farther loses detection. NFC bring-up is
-  prepare-before-prompt; cancel is sticky per operation; transceive no
-  longer hides bring-ups; SC-init retries are bounded (8 s reactivate).
+  config arrays verified byte-identical to krux-nexus). Hold position
+  is empirical (touching vs ~4 cm standoff both seen flaky at times;
+  coil-center XY and steadiness matter most). A/B experiment on the
+  Dec 7 base (`184dfcd`/`da597fc`, PIN-first) confirmed core flows
+  (list/delete/load) work there — same B2s, absorbed by unbounded
+  in-hold retries — while Backup/New fail in both vintages
+  (pre-existing, never device-tested then). Master keeps pre-PIN
+  identify (decision 2026-12-08) with light rediscover reactivates
+  (no power cycle) so SC-init retries cycle in ~1 s inside one hold,
+  falling back to bounded prepare+wait. Prepare-before-prompt;
+  cancel sticky per operation; transceive fails fast on dead links.
 * **Front camera (MT9M114B) is unsafe to try casually**: camd's `front`
   argv path (`kernel_programs_sensor=1`, `front_cmd_count=0` lets the
   kernel's `mt9m114b` driver write its own tables) was live-tested

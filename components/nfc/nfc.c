@@ -76,6 +76,16 @@ int kern_nfc_wait_card(kern_nfc_t *nfc) {
   return nfc->ops->bring_up(nfc);
 }
 
+int kern_nfc_reactivate(kern_nfc_t *nfc) {
+  if (!nfc)
+    return -1;
+  if (!nfc->ops)
+    nfc->ops = selected_backend();
+  if (nfc->ops->reactivate)
+    return nfc->ops->reactivate(nfc);
+  return -1;
+}
+
 int kern_nfc_wait_card_ms(kern_nfc_t *nfc, int timeout_ms) {
   if (!nfc)
     return -1;

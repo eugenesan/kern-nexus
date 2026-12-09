@@ -26,6 +26,12 @@ typedef struct kern_nfc_reader_ops {
   int (*prepare)(kern_nfc_t *r);
   int (*wait_card)(kern_nfc_t *r);
   int (*wait_card_ms)(kern_nfc_t *r, int timeout_ms);
+  /* Optional light-touch reactivation on an already-configured chip
+   * (rediscover + activate, no power cycle) for handshake retries
+   * while the card stays in the field.  Returns -1 when the chip is
+   * not configured or the card is gone; callers fall back to
+   * prepare + wait_card. */
+  int (*reactivate)(kern_nfc_t *r);
   int (*transmit)(kern_nfc_t *r, const uint8_t *apdu, size_t apdu_len,
                   uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                   uint8_t *sw2);
@@ -57,6 +63,8 @@ int kern_nfc_wait_card(kern_nfc_t *nfc);
 /* wait_card with a bounded poll (short retries inside a handshake
  * must not each stake a full TAG_TIMEOUT). */
 int kern_nfc_wait_card_ms(kern_nfc_t *nfc, int timeout_ms);
+/* Light reactivation (see ops.reactivate); -1 if unsupported. */
+int kern_nfc_reactivate(kern_nfc_t *nfc);
 int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                         uint8_t *sw2);
