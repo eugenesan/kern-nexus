@@ -38,8 +38,9 @@
 #define BYNAME_BOOT "/dev/block/platform/msm_sdcc.1/by-name/boot"
 #define BYNAME_RECOVERY "/dev/block/platform/msm_sdcc.1/by-name/recovery"
 #define BYNAME_DEVINFO "/dev/block/platform/msm_sdcc.1/by-name/devinfo"
+/* p18 is laf (also ANDROID!) -- never a boot candidate. */
 #define DEV_BOOT_CANDS \
-  { "/dev/mmcblk0p18", "/dev/mmcblk0p19", BYNAME_BOOT, NULL }
+  { "/dev/mmcblk0p19", BYNAME_BOOT, NULL }
 #define DEV_RECOVERY "/dev/mmcblk0p20"
 #define DEV_RECOVERY_ALT BYNAME_RECOVERY
 #define DEV_MISC "/dev/mmcblk0p15"
@@ -248,6 +249,10 @@ static int hash_kern_files(device_verify_result_t *r) {
         continue;
       snprintf(full, sizeof(full), "%s/%s", dirs[d], de->d_name);
       if (stat(full, &st) != 0 || !S_ISREG(st.st_mode))
+        continue;
+      /* urandom.seed is rewritten with fresh entropy at every boot
+       * (stubs.c); including it would drift the fingerprint daily. */
+      if (strcmp(de->d_name, "urandom.seed") == 0)
         continue;
       /* Key by the path relative to /data for stable ordering. */
       snprintf(rel, sizeof(rel), "kern/%s/%s", d == 0 ? "nvs" : "flash",
@@ -477,24 +482,25 @@ static int find_aboot(uint8_t out[32]) {
   return -1;
 }
 
-/* Whole-device fingerprint over the stable inputs (see header).
- * Raw cache/misc excluded: both change on normal boots. */
+/* Whole-device fingerprint over the stored state only (see header).
+ * The running image's manifest and source are deliberately NOT
+ * inputs: a RAM-booted checker (host-supplied image) must produce
+ * the same value as the flashed install measures. */
 static void compute_global(device_verify_result_t *r) {
   mbedtls_sha256_context ctx;
-  static const char domain[] = "kern-device-fingerprint-v1";
+  static const char domain[] = "kern-device-fingerprint-v2";
   uint8_t unk = r->unlocked < 0 ? 0xff : (uint8_t)r->unlocked;
-  uint8_t src = (uint8_t)r->running_source;
 
   mbedtls_sha256_init(&ctx);
   mbedtls_sha256_update(&ctx, (const uint8_t *)domain, sizeof(domain) - 1);
   mbedtls_sha256_update(&ctx, r->aboot_sha, 32);
+  mbedtls_sha256_update(&ctx, r->sbl1_sha, 32);
+  mbedtls_sha256_update(&ctx, r->tz_sha, 32);
+  mbedtls_sha256_update(&ctx, r->rpm_sha, 32);
+  mbedtls_sha256_update(&ctx, r->sdi_sha, 32);
   mbedtls_sha256_update(&ctx, r->boot_logical_sha, 32);
   mbedtls_sha256_update(&ctx, r->recovery_logical_sha, 32);
   mbedtls_sha256_update(&ctx, r->kern_files_sha, 32);
-  mbedtls_sha256_update(&ctx, r->manifest_kernel_sha, 32);
-  mbedtls_sha256_update(&ctx, r->manifest_kern_sha, 32);
-  mbedtls_sha256_update(&ctx, r->manifest_fw_sha, 32);
-  mbedtls_sha256_update(&ctx, &src, 1);
   mbedtls_sha256_update(&ctx, &unk, 1);
   mbedtls_sha256_finish(&ctx, r->global_sha);
 }
@@ -524,6 +530,33 @@ static int measure_inner(device_verify_result_t *r, int full) {
 
   if (find_aboot(r->aboot_sha) != 0)
     ok = 0;
+  /* Bootloader chain (small, stable, LG-signed): an older/vulnerable
+   * sbl1 flashed onto an unlocked device must not go unnoticed. */
+  if (hash_gpt_part("sbl1", r->sbl1_sha) != 0)
+    ok = 0;
+  if (hash_gpt_part("tz", r->tz_sha) != 0)
+    ok = 0;
+  if (hash_gpt_part("rpm", r->rpm_sha) != 0)
+    ok = 0;
+  if (hash_gpt_part("sdi", r->sdi_sha) != 0)
+    ok = 0;
+  /* Primary GPT header + entries (backup covered by the same
+   * lookup succeeding at all; hash the primary region). */
+  {
+    mbedtls_sha256_context ctx;
+    int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+    int gpt_ok = 0;
+    if (fd >= 0) {
+      mbedtls_sha256_init(&ctx);
+      if (hash_region_fd(&ctx, fd, 512, 512 * 33) == 0) {
+        mbedtls_sha256_finish(&ctx, r->gpt_sha);
+        gpt_ok = 1;
+      }
+      close(fd);
+    }
+    if (!gpt_ok)
+      ok = 0;
+  }
   if (full) {
     /* Volatile raw sweeps: page-only evidence, excluded from the
      * global fingerprint. */
@@ -640,4 +673,27 @@ void device_verify_words(const uint8_t sha[32], char w1[32], char w2[32],
     snprintf(w1, 32, "%s", a);
   if (b)
     snprintf(w2, 32, "%s", b);
+}
+
+void device_verify_words4(const uint8_t sha[32], char w1[32], char w2[32],
+                          char w3[32], char w4[32]) {
+  struct words *wordlist = NULL;
+  char *outs[4] = {w1, w2, w3, w4};
+
+  for (int i = 0; i < 4; i++)
+    outs[i][0] = '\0';
+  if (bip39_get_wordlist(NULL, &wordlist) != WALLY_OK || !wordlist)
+    return;
+  /* Two independent 24-bit slices (bytes 0-2 and 3-5), two 11-bit
+   * words each: ~44 bits an attacker must match. */
+  for (int i = 0; i < 2; i++) {
+    const uint8_t *p = sha + 3 * i;
+    uint32_t val = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+    const char *a = bip39_get_word_by_index(wordlist, (val >> 11) & 0x7FF);
+    const char *b = bip39_get_word_by_index(wordlist, val & 0x7FF);
+    if (a)
+      snprintf(outs[2 * i], 32, "%s", a);
+    if (b)
+      snprintf(outs[2 * i + 1], 32, "%s", b);
+  }
 }

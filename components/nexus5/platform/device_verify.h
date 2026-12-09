@@ -22,6 +22,13 @@ typedef struct {
   /* SHA-256 over the whole partition (raw bytes, partition size). */
   uint8_t aboot_sha[32]; /* aboot (LK) partition, located via GPT by
                             name (raw segment image on-device) */
+  uint8_t sbl1_sha[32];  /* bootloader chain (signed by LG key) */
+  uint8_t tz_sha[32];
+  uint8_t rpm_sha[32];
+  uint8_t sdi_sha[32];
+  uint8_t gpt_sha[32];   /* primary GPT header + entries (and backup
+                            are covered by the same name lookup; the
+                            hash here is primary header+entries) */
   uint8_t misc_sha[32];  /* bootloader control block */
   uint8_t cache_sha[32]; /* whole cache partition (raw) */
 
@@ -52,12 +59,13 @@ typedef struct {
   uint8_t kern_files_sha[32];
   int kern_file_count;
 
-  /* Whole-device fingerprint over the stable inputs only:
-   * SHA256(domain || aboot || boot || recovery || kern-files ||
-   * manifest trio || running_source || unlocked).  Raw cache and
-   * misc are excluded (volatile: journal/BCB writes change them
-   * every boot), so this is the value to write down at power-off
-   * and compare next boot. */
+  /* Whole-device fingerprint over the stored state only:
+   * SHA256(domain || aboot || sbl1 || tz || rpm || sdi || boot ||
+   * recovery || kern-files || unlocked).  The running image's
+   * manifest and source are NOT inputs (shown separately), so a
+   * RAM-booted checker measures the same value as the flashed
+   * install.  Raw cache/misc excluded (volatile: journal/BCB
+   * writes change them every boot).  Domain v2. */
   uint8_t global_sha[32];
 
   /* Lock flag from the devinfo partition (plain eMMC on
@@ -79,10 +87,10 @@ enum {
 int device_verify_measure(device_verify_result_t *out);
 
 /* Light fingerprint for the power-off confirmation dialog: all
- * stable inputs (aboot, boot/recovery logical, kern files,
- * manifest, source, lock) minus the slow volatile raw cache/misc
- * sweeps.  The global fingerprint computed here is identical to
- * the full measure's global_sha.  Blocking; call on a worker.
+ * stable inputs (aboot/chain/boot/recovery logical, kern files,
+ * lock) minus the slow volatile raw cache/misc sweeps.  The
+ * global fingerprint computed here is identical to the full
+ * measure's global_sha.  Blocking; call on a worker.
  * Returns 0 on success. */
 int device_verify_light_fingerprint(uint8_t global_sha[32],
                                     uint8_t recovery_sha[32],
@@ -93,3 +101,9 @@ int device_verify_light_fingerprint(uint8_t global_sha[32],
  * on-screen comparison.  word buffers must hold 32 bytes. */
 void device_verify_words(const uint8_t sha[32], char w1[32], char w2[32],
                          char short_id[9]);
+
+/* Four BIP39 words from independent 11-bit slices of the hash
+ * (~44 bits) for the power-off dialog, where only words fit.
+ * Word buffers must hold 32 bytes each. */
+void device_verify_words4(const uint8_t sha[32], char w1[32], char w2[32],
+                          char w3[32], char w4[32]);
