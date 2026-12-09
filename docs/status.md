@@ -117,7 +117,9 @@ is battery-sensitive, so don't leave a camera page open unattended.
   mid-exchange. Coupling-dependent (weak coupling → slower card clock):
   retry cycles with Preparing/Tap/Detected cues usually land one attempt;
   card position/steadiness matters more than protocol code (all vendor
-  config arrays verified byte-identical to krux-nexus). NFC bring-up is
+  config arrays verified byte-identical to krux-nexus). Reliable hold
+  found on-device: card ~4 cm off the back — touching is too strong
+  (flaky B2s), farther loses detection. NFC bring-up is
   prepare-before-prompt; cancel is sticky per operation; transceive no
   longer hides bring-ups; SC-init retries are bounded (8 s reactivate).
 * **Front camera (MT9M114B) is unsafe to try casually**: camd's `front`

@@ -675,9 +675,24 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
       sk_scrub(apdu, sizeof(apdu));
       return SEEDKEEPER_ERR_IO;
     }
-    sk_scrub(apdu, sizeof(apdu)); /* cleartext consumed by the wrap */
     rc = seedkeeper_exchange(sk, wrapped, wrapped_len, reply, &reply_len,
                              &outer_sw);
+    if (rc == SEEDKEEPER_OK && outer_sw == 0x9C30) {
+      /* The applet's multi-step lock is transient: it clears the lock
+       * and throws 0x9C30 without running the command (krux
+       * _transmit_secure).  Re-wrap under a fresh IV/counter and
+       * send it again, once. */
+      sk_scrub(wrapped, sizeof(wrapped));
+      sk_scrub(reply, sizeof(reply));
+      reply_len = sizeof(reply);
+      if (sk_sc_wrap(sk, apdu, 5 + data_len, wrapped, sizeof(wrapped),
+                     &wrapped_len) == 0)
+        rc = seedkeeper_exchange(sk, wrapped, wrapped_len, reply, &reply_len,
+                                 &outer_sw);
+      else
+        rc = SEEDKEEPER_ERR_IO;
+    }
+    sk_scrub(apdu, sizeof(apdu)); /* cleartext consumed by the wrap(s) */
     if (rc != SEEDKEEPER_OK) {
       /* Link is dead: the SC session is gone.  Clear secure_ready
        * so no caller fast-paths into the stale session forever. */
