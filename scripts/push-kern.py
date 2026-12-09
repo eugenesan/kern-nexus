@@ -10,8 +10,16 @@ as PID 1.  On any failure before the exec the old kern keeps
 running untouched.
 
 Usage:
-  python3 scripts/push-kern.py [--build] [--busybox] [--no-relaunch]
+  python3 scripts/push-kern.py [--build] [--no-relaunch]
                                [--binary PATH] [--dev /dev/ttyUSB0]
+  python3 scripts/push-kern.py --busybox-only   # busybox only, no relaunch
+  python3 scripts/push-kern.py --busybox        # both, then relaunch
+
+Kern and busybox transfers are separate operations (each is minutes
+at 115200 baud); combine only when you mean to.  If a transfer is
+interrupted the device shell may wedge on the orphaned base64 -d;
+recover with the native shell reboot on the other transport, or a
+power cycle.
 """
 
 import argparse
@@ -148,7 +156,9 @@ def main():
     ap.add_argument("--binary",
                     help="kern binary (default: $KERN_NEXUS_BUILD/kern-nexus-bare)")
     ap.add_argument("--busybox", action="store_true",
-                    help="also push busybox-armhf to /bin/busybox")
+                    help="also push busybox-armhf to /bin/busybox before relaunch")
+    ap.add_argument("--busybox-only", action="store_true",
+                    help="push busybox only (no kern transfer, no relaunch)")
     ap.add_argument("--build", action="store_true",
                     help="run build-image-bare.sh --dev --no-publish first")
     ap.add_argument("--no-relaunch", action="store_true",
@@ -168,18 +178,26 @@ def main():
         subprocess.run(["bash", "scripts/build-image-bare.sh", "--dev",
                         "--no-publish"], cwd=root, check=True)
 
-    for path, tag in [(kern_bin, "kern")] + \
-            ([(busybox_bin, "busybox")] if args.busybox else []):
+    for path, tag in ([] if args.busybox_only else [(kern_bin, "kern")]) + \
+            ([(busybox_bin, "busybox")]
+             if (args.busybox or args.busybox_only) else []):
         if not os.path.isfile(path):
             raise SystemExit(f"{tag} binary not found: {path} "
                              "(build first or pass --binary)")
 
     s = Serial(args.dev)
     try:
+        # Best-effort cleanup of any foreground pipeline orphaned by
+        # a previously interrupted transfer on this shell.
+        os.write(s.fd, b"\x03\x03")
+        s.pump(1)
+        os.write(s.fd, b"\x04\x04")
+        s.pump(1)
         s.enter_busybox()
-        md5 = transfer(s, kern_bin, "/data/kern-nexus.new.gz")
-        install(s, "/data/kern-nexus.new.gz", "/data/kern-nexus.new", md5)
-        if args.busybox:
+        if not args.busybox_only:
+            md5 = transfer(s, kern_bin, "/data/kern-nexus.new.gz")
+            install(s, "/data/kern-nexus.new.gz", "/data/kern-nexus.new", md5)
+        if args.busybox or args.busybox_only:
             bmd5 = transfer(s, busybox_bin, "/data/busybox.new.gz")
             install(s, "/data/busybox.new.gz", "/data/busybox.new", bmd5)
             out = s.cmd("cp /data/busybox.new /bin/busybox && "
@@ -190,8 +208,8 @@ def main():
                       "/data/busybox.new", flush=True)
             else:
                 print("  /bin/busybox replaced", flush=True)
-        if args.no_relaunch:
-            print("transferred; --no-relaunch given, old kern still running")
+        if args.no_relaunch or args.busybox_only:
+            print("transferred; old kern still running (no relaunch)")
             return
         s.exit_to_native()
         os.write(s.fd, b"relaunch\r\n")
