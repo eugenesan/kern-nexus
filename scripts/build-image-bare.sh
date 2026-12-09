@@ -178,7 +178,14 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
                            hexdump md5sum sha256sum base64 hostname reboot poweroff halt \
                            grep dd head tail od sed awk xargs find stat du df wc \
                            timeout truncate uptime sysctl top vi tar gunzip unzip \
-                           cpio hexedit i2cget i2cset devmem setsid seq yes mkfs.ext2; do
+                           cpio hexedit i2cget i2cset devmem setsid seq yes mkfs.ext2 \
+                           gzip zcat bzip2 bunzip2 bzcat xz unxz lzma unlzma xzcat lzcat \
+                           hd strings stty tty clear reset less more tee cmp diff env \
+                           printenv whoami which readlink realpath basename dirname expr \
+                           sort split tac uniq cut paste comm sha1sum sha512sum cksum \
+                           chown chgrp mknod mkfifo mktemp rmdir unlink usleep date \
+                           flock watchdog pgrep pkill mountpoint getopt lsusb blkid \
+                           fallocate fstrim test true false printf; do
                     echo "slink /bin/$app busybox 777 0 0"
                 done
             } >> "$LIST"
