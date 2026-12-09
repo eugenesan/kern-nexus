@@ -130,13 +130,15 @@ static int bare_bcb_wipe_requested(void) {
   int fd = open("/dev/mmcblk0p15", O_RDONLY | O_CLOEXEC);
   char buf[832]; /* command[32] + status[32] + recovery[768], trimmed */
   ssize_t r;
-  if (fd < 0)
+  if (fd < 0) {
+    bare_log("bcb: cannot open misc partition: %s", strerror(errno));
     return 0;
+  }
   r = pread(fd, buf, sizeof(buf), 0);
   close(fd);
   if (r < 32)
     return 0;
-  for (ssize_t i = 0; i + 11 <= r; i++) {
+  for (ssize_t i = 0; i + 12 <= r; i++) {
     if (memcmp(buf + i, "--wipe_data", 11) == 0 ||
         memcmp(buf + i, "--wipe_cache", 12) == 0)
       return 1;
@@ -221,19 +223,23 @@ static int bare_format_partition(const char *dev) {
   return -1;
 }
 
-/* Re-assert the wipe request in the BCB (boot-recovery + --wipe_data)
+/* Re-assert the wipe request in the BCB ("recovery\n--wipe_data")
  * so a power loss mid-wipe restarts the wipe on the next boot instead
  * of silently dropping it.  Cleared only after the wipe completes. */
 static void bare_bcb_reassert_wipe(void) {
   int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
   char page[2048];
-  if (fd < 0)
+  if (fd < 0) {
+    bare_log("bcb: cannot re-assert wipe request (misc open): %s",
+             strerror(errno));
     return;
+  }
   memset(page, 0, sizeof(page));
-  memcpy(page, "boot-recovery", 13);
-  memcpy(page + 64, "--wipe_data", 11);
+  memcpy(page, "recovery\n--wipe_data\n", 22);
   if (pwrite(fd, page, sizeof(page), 0) == (ssize_t)sizeof(page))
     fsync(fd);
+  else
+    bare_log("bcb: re-assert write failed: %s", strerror(errno));
   close(fd);
 }
 
@@ -251,9 +257,13 @@ static void bare_handle_bcb_wipe(void) {
   if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=userdata"))
     devs[ndev++] = "/dev/mmcblk0p28";
   for (int i = 0; i < ndev; i++) {
-    if (bare_secure_wipe_partition(devs[i]) == 0)
-      bare_format_partition(devs[i]);
-    else
+    if (bare_secure_wipe_partition(devs[i]) == 0) {
+      /* Format failure (e.g. no mkfs in a --no-busybox release) is a
+       * wipe failure: reporting success would boot on an unformatted
+       * partition and silently degrade /data to ramfs. */
+      if (bare_format_partition(devs[i]) != 0)
+        failed = 1;
+    } else
       failed = 1;
   }
   sync();
@@ -838,6 +848,10 @@ int bare_shell_main(void) {
           if (n > 0) {
             for (ssize_t k = 0; k < n; k++)
               shell_transport_feed(&transports[i], buf[k]);
+          } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            /* Non-blocking ACM port with no data yet: not a
+             * disconnect -- keep the transport and poll again. */
+            continue;
           } else if (n == 0 || (n < 0 && errno != EINTR)) {
             bare_log("serial shell transport %d ended", i);
             close(transports[i].fd);
