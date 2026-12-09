@@ -17,6 +17,7 @@
 #include "bare_init.h"
 
 #include <dirent.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -656,6 +657,48 @@ static void shell_dispatch(int fd, char *line) {
       shell_print(fd, "relaunch: %s is not an executable ELF (kern continues)\r\n",
                   path);
       return;
+    }
+    /* Reap this image's children (camd, orphaned shells) so the
+     * new image does not run alongside leftovers from the old one
+     * (two camd instances fighting over the camera, a stale busybox
+     * sh holding the tty).  SIGTERM sweep, brief grace, SIGKILL
+     * sweep; exec discards the rest either way. */
+    {
+      for (int pass = 0; pass < 2; pass++) {
+        DIR *proc = opendir("/proc");
+        pid_t self_pid = getpid();
+        int sig = pass == 0 ? SIGTERM : SIGKILL;
+
+        if (!proc)
+          break;
+        struct dirent *de;
+        while ((de = readdir(proc)) != NULL) {
+          if (!isdigit((unsigned char)de->d_name[0]))
+            continue;
+          char spath[64];
+          char sbuf[256];
+          snprintf(spath, sizeof(spath), "/proc/%s/stat", de->d_name);
+          int pf = open(spath, O_RDONLY | O_CLOEXEC);
+          if (pf < 0)
+            continue;
+          ssize_t rn = read(pf, sbuf, sizeof(sbuf) - 1);
+          close(pf);
+          if (rn <= 0)
+            continue;
+          sbuf[rn] = '\0';
+          char *rp = strrchr(sbuf, ')');
+          char state = 0;
+          int ppid = 0;
+          pid_t pid = (pid_t)atoi(de->d_name);
+
+          if (!rp || sscanf(rp + 2, "%c %d", &state, &ppid) != 2)
+            continue;
+          if (ppid == self_pid && pid != self_pid)
+            kill(pid, sig);
+        }
+        closedir(proc);
+        usleep(300000);
+      }
     }
     shell_print(fd, "relaunching kern from %s...\r\n", path);
     bare_fb_clear();
