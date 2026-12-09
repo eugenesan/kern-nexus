@@ -82,6 +82,10 @@ class Serial:
         return self.expect(rb"/ # |bare-sh> ", timeout)
 
     def write_stream(self, data):
+        # Pace writes: the device tty input buffer is only a few KB
+        # and canonical-mode overrun silently discards bytes.  ~100
+        # KB/s keeps well ahead of UART-rate consumption needs
+        # while staying drainable by base64 -d on the device.
         view = memoryview(data)
         sent = 0
         while sent < len(data):
@@ -93,7 +97,8 @@ class Serial:
                     pass
             if self.fd in w:
                 try:
-                    sent += os.write(self.fd, view[sent:sent + 4096])
+                    sent += os.write(self.fd, view[sent:sent + 1024])
+                    time.sleep(0.01)
                 except BlockingIOError:
                     pass
         return sent
@@ -140,13 +145,15 @@ def transfer(s, local_path, remote_gz):
 
 
 def install(s, remote_gz, remote_bin, expect_md5):
-    s.cmd(f"gzip -dc {remote_gz} > {remote_bin} && chmod +x {remote_bin} "
-          f"&& md5sum {remote_bin}", timeout=180)
-    out = s.cmd(f"md5sum {remote_bin}", timeout=60)
+    out = s.cmd(f"gzip -dc {remote_gz} > {remote_bin} && chmod +x {remote_bin} "
+                f"&& md5sum {remote_bin}", timeout=300)
     m = re.search(r"([0-9a-f]{32})\s+" + re.escape(remote_bin), out)
+    if not m:
+        m = re.search(r"\b([0-9a-f]{32})\b", out)
     if not m or m.group(1) != expect_md5:
         raise SystemExit(f"md5 mismatch for {remote_bin}: "
-                         f"{m.group(1) if m else '?' } != {expect_md5}")
+                         f"{m.group(1) if m else '?'} != {expect_md5}\n"
+                         f"device output tail: {out[-400:]!r}")
     print(f"  {remote_bin} verified md5={expect_md5}", flush=True)
 
 
