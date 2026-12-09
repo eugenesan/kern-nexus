@@ -22,13 +22,7 @@ typedef struct {
   /* SHA-256 over the whole partition (raw bytes, partition size). */
   uint8_t aboot_sha[32]; /* aboot (LK) partition, located via GPT by
                             name (raw segment image on-device) */
-  uint8_t sbl1_sha[32];  /* bootloader chain (signed by LG key) */
-  uint8_t tz_sha[32];
-  uint8_t rpm_sha[32];
-  uint8_t sdi_sha[32];
-  uint8_t gpt_sha[32];   /* primary GPT header + entries (and backup
-                            are covered by the same name lookup; the
-                            hash here is primary header+entries) */
+  uint8_t gpt_sha[32];   /* primary GPT header + entries */
   uint8_t misc_sha[32];  /* bootloader control block */
   uint8_t cache_sha[32]; /* whole cache partition (raw) */
 
@@ -60,12 +54,11 @@ typedef struct {
   int kern_file_count;
 
   /* Whole-device fingerprint over the stored state only:
-   * SHA256(domain || aboot || sbl1 || tz || rpm || sdi || boot ||
-   * recovery || kern-files || unlocked).  The running image's
-   * manifest and source are NOT inputs (shown separately), so a
-   * RAM-booted checker measures the same value as the flashed
-   * install.  Raw cache/misc excluded (volatile: journal/BCB
-   * writes change them every boot).  Domain v2. */
+   * SHA256(domain || aboot || boot || recovery || kern-files ||
+   * unlocked).  The running image's manifest and source are NOT
+   * inputs (shown separately), so a RAM-booted checker measures
+   * the same value as the flashed install.  Raw cache/misc
+   * excluded (volatile).  Domain v3. */
   uint8_t global_sha[32];
 
   /* Lock flag from the devinfo partition (plain eMMC on

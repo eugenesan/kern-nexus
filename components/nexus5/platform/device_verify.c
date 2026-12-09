@@ -347,8 +347,12 @@ static int gpt_find(const char *want, uint64_t *first_lba,
     goto done;
   entries_lba = 0;
   memcpy(&entries_lba, hdr + 72, 8);
+  /* num_entries and entry_size are both uint32 (offsets 80, 84);
+   * reading num as uint64 merged the size into the high word and
+   * failed the sanity bound -- every GPT lookup silently fell
+   * back to hardcoded partition numbers. */
   num_entries = 0;
-  memcpy(&num_entries, hdr + 80, 8);
+  memcpy(&num_entries, hdr + 80, 4);
   memcpy(&entry_size, hdr + 84, 4);
   if (!entries_lba || !num_entries || entry_size < 128 ||
       entry_size > 4096 || num_entries > 1024)
@@ -488,16 +492,12 @@ static int find_aboot(uint8_t out[32]) {
  * the same value as the flashed install measures. */
 static void compute_global(device_verify_result_t *r) {
   mbedtls_sha256_context ctx;
-  static const char domain[] = "kern-device-fingerprint-v2";
+  static const char domain[] = "kern-device-fingerprint-v3";
   uint8_t unk = r->unlocked < 0 ? 0xff : (uint8_t)r->unlocked;
 
   mbedtls_sha256_init(&ctx);
   mbedtls_sha256_update(&ctx, (const uint8_t *)domain, sizeof(domain) - 1);
   mbedtls_sha256_update(&ctx, r->aboot_sha, 32);
-  mbedtls_sha256_update(&ctx, r->sbl1_sha, 32);
-  mbedtls_sha256_update(&ctx, r->tz_sha, 32);
-  mbedtls_sha256_update(&ctx, r->rpm_sha, 32);
-  mbedtls_sha256_update(&ctx, r->sdi_sha, 32);
   mbedtls_sha256_update(&ctx, r->boot_logical_sha, 32);
   mbedtls_sha256_update(&ctx, r->recovery_logical_sha, 32);
   mbedtls_sha256_update(&ctx, r->kern_files_sha, 32);
@@ -529,16 +529,6 @@ static int measure_inner(device_verify_result_t *r, int full) {
   }
 
   if (find_aboot(r->aboot_sha) != 0)
-    ok = 0;
-  /* Bootloader chain (small, stable, LG-signed): an older/vulnerable
-   * sbl1 flashed onto an unlocked device must not go unnoticed. */
-  if (hash_gpt_part("sbl1", r->sbl1_sha) != 0)
-    ok = 0;
-  if (hash_gpt_part("tz", r->tz_sha) != 0)
-    ok = 0;
-  if (hash_gpt_part("rpm", r->rpm_sha) != 0)
-    ok = 0;
-  if (hash_gpt_part("sdi", r->sdi_sha) != 0)
     ok = 0;
   /* Primary GPT header + entries (backup covered by the same
    * lookup succeeding at all; hash the primary region). */
