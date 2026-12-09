@@ -152,7 +152,7 @@ def xmodem_send(s, data):
         while time.time() < end:
             if buf:
                 return buf.pop(0)
-            r, _, _ = select.select([s.fd], [], [], 0.2)
+            r, _, _ = select.select([s.fd], [], [], 0.02)
             if s.fd in r:
                 try:
                     chunk = os.read(s.fd, 4096)
@@ -164,9 +164,21 @@ def xmodem_send(s, data):
 
     def wb(bts):
         view = memoryview(bts)
+        deadline = time.time() + 60
         while view:
-            n = os.write(s.fd, view)
-            view = view[n:]
+            if time.time() > deadline:
+                raise SystemExit("timeout writing xmodem block")
+            r, w, _ = select.select([s.fd], [s.fd], [], 0.02)
+            if s.fd in r:
+                try:
+                    buf.extend(os.read(s.fd, 4096))
+                except BlockingIOError:
+                    pass
+            if s.fd in w:
+                try:
+                    view = view[os.write(s.fd, view):]
+                except BlockingIOError:
+                    pass
 
     # Negotiate mode: receiver sends 'C' (CRC) or NAK (checksum).
     mode = None
