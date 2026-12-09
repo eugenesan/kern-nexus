@@ -1005,8 +1005,12 @@ int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
     }
 
     if (kern_nfc_nci_is_terminal_error(pkt, len)) {
-      NFC_TRACE("transceive: terminal oid=%02x len=%u\n",
-                len >= 3 ? pkt[2] : 0, (unsigned)len);
+      /* Payload byte pkt[4] is the NCI error status (interface
+       * errors: B0 corrupted, B1 lost, B2 timeout, B3 unexpected). */
+      NFC_TRACE("transceive: terminal oid=%02x %02x %02x %02x %02x %02x\n",
+                len > 0 ? pkt[0] : 0, len > 1 ? pkt[1] : 0,
+                len > 2 ? pkt[2] : 0, len > 3 ? pkt[3] : 0,
+                len > 4 ? pkt[4] : 0, len > 5 ? pkt[5] : 0);
       st->connected = 0;
       return -1;
     }
