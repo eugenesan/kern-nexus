@@ -147,12 +147,13 @@ static const uint8_t DISCOVER_MAP_PARAMS[] = {
     0x02, 0x04, 0x03, 0x02, 0x05, 0x03, 0x03,
 };
 
-/* Poll configurations only.  The vendor set's (0x01,0x80) entry is
+/* Poll configurations only.  The vendor set's (0x80, 0x01) entry is
  * NFC-A passive listen -- the phone acting as a card -- which a signer
  * must never enable (an attacker could talk to the chip without the
  * user's polling intent); removed, count adjusted 7 -> 6.  Entries
- * are (mode, frequency) pairs; the previous edit dropped 0x01, 0x80
- * from the middle and garbled every pair after it. */
+ * are (mode, frequency) pairs after the count byte; the previous
+ * edit dropped the listen pair's bytes from the middle and garbled
+ * every pair after it (and my first fix mis-grouped them again). */
 static const uint8_t DISCOVER_PARAMS[] = {
     0x06, 0x00, 0x01, 0x01, 0x01, 0x02, 0x01,
     0x06, 0x01, 0x74, 0x01, 0x77, 0x01,

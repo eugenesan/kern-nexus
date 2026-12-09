@@ -391,6 +391,10 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
    * selecting the AID alone does not clear that card-side state. */
   int init_rc = -1;
   for (int attempt = 0; attempt < 5; attempt++) {
+    if (sk->transport.cancelled && sk->transport.cancelled(sk->ctx)) {
+      sk_trace("init cancelled", 0);
+      return -1;
+    }
     if (attempt) {
       if (sk->transport.reactivate)
         (void)sk->transport.reactivate(sk->ctx);
