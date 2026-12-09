@@ -535,6 +535,14 @@ static void shell_ps(int fd, int with_stacks) {
  * exits.  The native shell ignores SIGINT while busybox runs (both
  * share the tty foreground): Ctrl-C must hit busybox's jobs, not us. */
 static void shell_busybox(int fd) {
+  /* The transport fd is O_NONBLOCK for the poll loop; busybox sh
+   * (and children like base64 -d during a push) must see blocking
+   * stdin or reads return EAGAIN/EOF mid-stream and the shell
+   * dies.  Clear it for the child; the parent poll loop is
+   * unaffected (poll still gates reads). */
+  int fl = fcntl(fd, F_GETFL);
+  if (fl >= 0)
+    fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
   pid_t pid = fork();
   if (pid < 0) {
     shell_print(fd, "sh: fork: %s\r\n", strerror(errno));
