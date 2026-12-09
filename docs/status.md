@@ -369,6 +369,36 @@ from it are the ones listed here.)
     by the master model in design §11.  Revive only in redesigned
     (simple PBE) form.
 
+### TODO / parked (consolidated)
+
+Everything deferred, in one place.  Un-park by moving the item
+back into the numbered list above.
+
+- [ ] **Front camera (MT9M114B)** — diagnose the 2026-12-06 watchdog
+  crash in isolation (instrumented kernel, crash-surviving logs)
+  before any retry; then keep-or-delete the `front` argv path.
+  Shipped launch is `rear`; no user impact.  (§7.3)
+- [ ] **camd Stage 2** — direct calls + internal publish replacing
+  sockets; drop `/opt/kern/camd`.  Only if per-frame copy/daemon
+  lifecycle becomes a measured problem; Stage 1 already captures
+  deployment simplicity.  (§5, §7.4)
+- [ ] **Scan performance** — decoder-bound; consider fewer decoded
+  fps + preview reuse.  Stage 2 would be the enabler; revisit only
+  with a measured need.  (§7.6)
+- [ ] **Sealed vault (parked branch)** —
+  `feature/sealed-vault-pairing-20261208`: Argon2d PIN-sealed bundle
+  + enforceable pairing.  Superseded on master (design §11);
+  revive only in redesigned simple-PBE form.  (§7.12)
+- [ ] **KDBX-method envelope** — optional later task: reuse the
+  parked branch's AES-GCM (or KDBX outer construction) for
+  backup/store encryption; not required for `.kdbx` file format.
+- [ ] **Linux-port stack scrub on lock** — `scrub_unused_stack`
+  is ESP-only; implement for the UI thread (owners already scrub
+  their buffers; dead frames retain copies until overwritten).
+  (§7.1 residual)
+- [ ] **XBT activation height / network constants** — blocked;
+  do not invent.  (§7.9)
+
 ## 8. Branches, safe points and rollback (current)
 
 Squashed lines (2026-12-06), then the 2026-12-07 security-audit
