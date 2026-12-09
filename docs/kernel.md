@@ -103,18 +103,23 @@ turned off: it reserves the region.  The ram console itself is optional.
 7. The marker is cleared only at that final power-off, so a crash during
    the boot re-wipes.
 
-**Armed at every boot (dead man's switch).**  Independently of the
-power-off path above, `wipe_main()` *writes* the marker on every
-normal kern-kernel boot, and `arm_memblock_init()` reserves its page
-(`wipe_reserve_marker()`, independent of
+**Armed when kern starts (dead man's switch).**  Independently of
+the power-off path above, userspace arms the marker via
+`/sys/kernel/wipe/arm` *only when kern actually starts*: in bare
+boots after the Vol+ gate passes (a gate timeout never arms), in
+TWRP context at kern start.  `arm_memblock_init()` reserves the
+marker page (`wipe_reserve_marker()`, independent of
 `CONFIG_ANDROID_RAM_CONSOLE`'s persistent-RAM reservation).  So any
-reset that bypasses the `POWER_OFF` syscall — `RESTART`/`RESTART2`,
-panic, watchdog, physical power-button — leaves the marker set, and
-the next kern-kernel boot wipes RAM at `mem_init()` before
-userspace.  The clean path is unchanged: `POWER_OFF` still converts
-to a wipe reboot in `sys.c`, and the wipe boot clears the marker in
-`wipe_poweroff()`.  (Linux `591ebb8` "wipe: arm the wipe marker at
-every boot"; the dev no-wipe kernel build disables the whole
+reset after kern started that bypasses the `POWER_OFF` syscall —
+`RESTART`/`RESTART2`, panic, watchdog, physical power-button —
+leaves the marker set, and the next kern-kernel boot wipes RAM at
+`mem_init()` before userspace.  The clean path is unchanged:
+`POWER_OFF` still converts to a wipe reboot in `sys.c`, and the
+wipe boot clears the marker in `wipe_poweroff()`.  (Arming on every
+kernel boot — linux `591ebb8` — caused spurious wipes after
+gate-timeout boots and a wipe/reboot loop; fixed by arming from
+userspace + writing the TLMM PS_HOLD register on MSM8974, linux
+`39a848f`.  The dev no-wipe kernel build disables the whole
 feature, see §6.)
 
 No NAND, no BCB, no userspace, no kexec, no second kernel.
