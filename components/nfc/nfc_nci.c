@@ -735,6 +735,8 @@ static int nci_discover(kern_nfc_t *nfc, nci_state_t *st, int timeout_ms,
       return 0;
     }
     /* Anything else is dropped here, as in nfc.py _discover(). */
+    NFC_TRACE("discover: drop oid=%02x len=%u\n", len >= 3 ? pkt[2] : 0,
+              (unsigned)len);
   }
 }
 
@@ -951,8 +953,10 @@ int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
   if (len == 0)
     return -1;
   written = bcm2079x_write(nfc, pkt, len);
-  if (written != (int)len)
+  if (written != (int)len) {
+    NFC_TRACE("transceive: write failed\n");
     return -1;
+  }
 
   deadline = nci_now_ms() + APDU_TIMEOUT_MS;
   for (;;) {
@@ -964,12 +968,14 @@ int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
     int r;
 
     if (left == 0) {
+      NFC_TRACE("transceive: timeout\n");
       st->connected = 0;
       return -1;
     }
 
     r = nci_read_packet(nfc, pkt, sizeof(pkt), left, &len);
     if (r < 0) {
+      NFC_TRACE("transceive: read failed\n");
       st->connected = 0;
       return -1;
     }
@@ -977,10 +983,14 @@ int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
       continue;
 
     if (pkt[1] == MT_DATA) {
-      if (kern_nfc_nci_parse_data(pkt, len, &data, &data_len, &s1, &s2) != 0)
+      if (kern_nfc_nci_parse_data(pkt, len, &data, &data_len, &s1, &s2) != 0) {
+        NFC_TRACE("transceive: parse failed len=%u\n", (unsigned)len);
         return -1;
-      if (data_len > *resp_len || (data_len != 0 && !resp))
+      }
+      if (data_len > *resp_len || (data_len != 0 && !resp)) {
+        NFC_TRACE("transceive: response too big\n");
         return -1;
+      }
       if (data_len != 0)
         memcpy(resp, data, data_len);
       *resp_len = data_len;
@@ -988,10 +998,15 @@ int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
         *sw1 = s1;
       if (sw2)
         *sw2 = s2;
+      if (s1 != 0x90 || s2 != 0x00)
+        NFC_TRACE("transceive: sw=%02x%02x len=%u\n", s1, s2,
+                  (unsigned)data_len);
       return 0;
     }
 
     if (kern_nfc_nci_is_terminal_error(pkt, len)) {
+      NFC_TRACE("transceive: terminal oid=%02x len=%u\n",
+                len >= 3 ? pkt[2] : 0, (unsigned)len);
       st->connected = 0;
       return -1;
     }
