@@ -11,7 +11,7 @@ running untouched.
 
 Usage:
   python3 scripts/push-kern.py [--build] [--no-relaunch]
-                               [--binary PATH] [--dev /dev/ttyUSB0]
+                               [--binary PATH] [--dev /dev/ttyACM0]
   python3 scripts/push-kern.py --busybox-only   # busybox only, no relaunch
   python3 scripts/push-kern.py --busybox        # both, then relaunch
 
@@ -163,7 +163,8 @@ def main():
                     help="run build-image-bare.sh --dev --no-publish first")
     ap.add_argument("--no-relaunch", action="store_true",
                     help="transfer+verify only, leave old kern running")
-    ap.add_argument("--dev", default="/dev/ttyUSB0")
+    ap.add_argument("--dev", default="/dev/ttyACM0",
+                    help="serial device (ACM default; UART works too)")
     args = ap.parse_args()
 
     build_root = os.environ.get(
