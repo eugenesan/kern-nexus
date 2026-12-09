@@ -828,10 +828,14 @@ int bcm2079x_prepare(kern_nfc_t *nfc) {
  * protocol error, or timeout.
  */
 int bcm2079x_wait_card(kern_nfc_t *nfc) {
+  return bcm2079x_wait_card_timeout(nfc, TAG_TIMEOUT_MS);
+}
+
+int bcm2079x_wait_card_timeout(kern_nfc_t *nfc, int timeout_ms) {
   int64_t deadline;
   nci_state_t *st;
 
-  if (!nfc)
+  if (!nfc || timeout_ms <= 0)
     return -1;
   if (nfc->fd < 0 && bcm2079x_prepare(nfc) != 0)
     return -1;
@@ -840,7 +844,7 @@ int bcm2079x_wait_card(kern_nfc_t *nfc) {
   nci_bind(st, nfc->fd);
   if (g_cancel)
     return -1;
-  deadline = nci_now_ms() + TAG_TIMEOUT_MS;
+  deadline = nci_now_ms() + timeout_ms;
 
   for (;;) {
     uint8_t ntf[KERN_NFC_MAX_PACKET];

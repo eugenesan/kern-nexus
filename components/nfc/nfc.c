@@ -76,6 +76,18 @@ int kern_nfc_wait_card(kern_nfc_t *nfc) {
   return nfc->ops->bring_up(nfc);
 }
 
+int kern_nfc_wait_card_ms(kern_nfc_t *nfc, int timeout_ms) {
+  if (!nfc)
+    return -1;
+  if (!nfc->ops)
+    nfc->ops = selected_backend();
+  if (nfc->ops->wait_card_ms)
+    return nfc->ops->wait_card_ms(nfc, timeout_ms);
+  if (nfc->ops->wait_card)
+    return nfc->ops->wait_card(nfc);
+  return nfc->ops->bring_up(nfc);
+}
+
 int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                         uint8_t *sw2) {

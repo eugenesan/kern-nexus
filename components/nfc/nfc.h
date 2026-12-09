@@ -25,6 +25,7 @@ typedef struct kern_nfc_reader_ops {
    * card tapped during bring-up setup is reliably missed. */
   int (*prepare)(kern_nfc_t *r);
   int (*wait_card)(kern_nfc_t *r);
+  int (*wait_card_ms)(kern_nfc_t *r, int timeout_ms);
   int (*transmit)(kern_nfc_t *r, const uint8_t *apdu, size_t apdu_len,
                   uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                   uint8_t *sw2);
@@ -53,6 +54,9 @@ int kern_nfc_bring_up(kern_nfc_t *nfc);
  * bring_up). */
 int kern_nfc_prepare(kern_nfc_t *nfc);
 int kern_nfc_wait_card(kern_nfc_t *nfc);
+/* wait_card with a bounded poll (short retries inside a handshake
+ * must not each stake a full TAG_TIMEOUT). */
+int kern_nfc_wait_card_ms(kern_nfc_t *nfc, int timeout_ms);
 int kern_nfc_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                         uint8_t *sw2);

@@ -390,7 +390,10 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
    * re-activated: a lost 0x81 may still have initialized the applet, and
    * selecting the AID alone does not clear that card-side state. */
   int init_rc = -1;
-  for (int attempt = 0; attempt < 5; attempt++) {
+  /* Three attempts: each retry already stakes a bounded reactivate
+   * poll (transport-level), and more attempts just stack minutes
+   * behind the tap dialog when the card is gone. */
+  for (int attempt = 0; attempt < 3; attempt++) {
     if (sk->transport.cancelled && sk->transport.cancelled(sk->ctx)) {
       sk_trace("init cancelled", 0);
       return -1;

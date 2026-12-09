@@ -76,6 +76,7 @@ const kern_nfc_reader_ops_t kern_nfc_bcm2079x_ops = {
     .bring_up = bcm2079x_bring_up,
     .prepare = bcm2079x_prepare,
     .wait_card = bcm2079x_wait_card,
+    .wait_card_ms = bcm2079x_wait_card_timeout,
     .transmit = bcm2079x_transceive,
     .cancel = bcm2079x_cancel,
     .reset_cancel = bcm2079x_reset_cancel,
