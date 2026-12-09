@@ -31,12 +31,25 @@ except ImportError as err:  # pragma: no cover
 class AcmShell:
     def __init__(self, dev):
         import os
+        import termios
 
         self.fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
+        if any(k in dev for k in ("ttyUSB", "ttyHSL", "ttyS", "ttyAMA")):
+            # Hardware UART: set baud before raw mode (setraw keeps speeds).
+            attrs = termios.tcgetattr(self.fd)
+            attrs[4] = attrs[5] = termios.B115200
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
         tty.setraw(self.fd)
         self._pump(2)
         os.write(self.fd, b"sh\r\n")
-        self._pump(3)
+        out = self._pump(3)
+        if "[busybox sh exited]" in out:
+            # Shell died on spawn (tty hangup state from a previous
+            # interrupted session); wake the native shell and retry.
+            os.write(self.fd, b"\r\n")
+            self._pump(1)
+            os.write(self.fd, b"sh\r\n")
+            self._pump(3)
         os.write(self.fd, b"stty -echo 2>/dev/null\r\n")
         self._pump(2)
 
@@ -56,9 +69,11 @@ class AcmShell:
                     out += d
         return out.decode("utf-8", "replace")
 
-    def run_until_prompt(self, cmd, timeout, expect=None):
+    def run_until_prompt(self, cmd, timeout, expect=None, end_re=None):
         import os
 
+        # Drain any spare prompt first (the shell emits two).
+        self._pump(0.5)
         os.write(self.fd, cmd.encode() + b"\r\n")
         end = time.time() + timeout
         out = b""
@@ -72,7 +87,14 @@ class AcmShell:
                     d = b""
                 if d:
                     out += d
-                    if out.rstrip().endswith(b"/ #") and (
+                    if end_re is not None:
+                        # Line-anchored end marker + following prompt:
+                        # the echoed command contains the marker text
+                        # mid-line, so neither substring nor bare
+                        # prompt checks are reliable alone.
+                        if re.search(end_re, out):
+                            break
+                    elif out.rstrip().endswith(b"/ #") and (
                             expect is None or expect in out):
                         break
                     if time.time() - last_report >= 10:
@@ -90,7 +112,9 @@ class AcmShell:
 def main():
     sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--dev", default="/dev/ttyACM0")
+    ap.add_argument("--dev", default="/dev/ttyUSB0",
+                    help="serial device (UART preferred: the ACM tty "
+                         "wedges busybox sh after interrupted grabs)")
     ap.add_argument("--outdir", default="/tmp/opencode")
     ap.add_argument("--full", action="store_true",
                     help="keep native resolution instead of halving")
@@ -132,12 +156,17 @@ def main():
                f"busybox gzip -9 | busybox base64; echo ENDP{page}")
         t0 = time.time()
         txt = sh.run_until_prompt(cmd, args.timeout,
-                                  expect=f"ENDP{page}".encode())
+                                  end_re=rb"(?m)^ENDP\d+\r\n/ #")
         m = re.search(rf"{marker}\r\n(.*?)\r\nENDP{page}\r\n", txt, re.S)
         if not m:
             print(f"page {page}: no marker (transfer failed/short)")
             continue
-        b64 = "".join(re.findall(r"[A-Za-z0-9+/=]+", m.group(1)))
+        # Kernel log lines interleave into the byte stream (even
+        # mid-base64-line) on the UART: strip "[time] ..." log
+        # lines first, which rejoins split base64 lines, then take
+        # the remaining base64 alphabet stream.
+        seg = re.sub(r"\[\s*\d+\.\d+\][^\r\n]*\r\n", "", m.group(1))
+        b64 = "".join(re.findall(r"[A-Za-z0-9+/=]+", seg))
         try:
             raw = gzip.decompress(base64.b64decode(b64, validate=True))
         except Exception as err:
