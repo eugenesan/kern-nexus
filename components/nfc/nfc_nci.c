@@ -31,7 +31,7 @@
  * Bring-up trace.  Compile with -DKERN_NFC_TRACE for a standalone probe; the
  * signer build leaves it out.  The BCM2079x can wedge a command, so knowing
  * which step was last reached is the difference between a useful and a
- * silent failure.
+ * silent failure.  Dev builds (KERN_DEV_FILES) log to /dev/kmsg instead.
  */
 #ifdef KERN_NFC_TRACE
 #include <stdio.h>
@@ -40,6 +40,24 @@
     fprintf(stderr, __VA_ARGS__);                                             \
     fflush(stderr);                                                           \
   } while (0)
+#elif defined(KERN_DEV_FILES)
+#include <stdarg.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+static void nfc_klog(const char *fmt, ...) {
+  char buf[256];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    dprintf(fd, "kern-nexus nfc: %s\n", buf);
+    close(fd);
+  }
+}
+#define NFC_TRACE(...) nfc_klog(__VA_ARGS__)
 #else
 #define NFC_TRACE(...)                                                        \
   do {                                                                        \
