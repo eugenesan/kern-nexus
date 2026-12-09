@@ -226,7 +226,18 @@ static void nci_bind(nci_state_t *st, int fd) {
   st->fd = fd;
 }
 
+/* Compiler-proof scrub (same technique as kern's secure_mem.h). */
+static void nci_scrub(void *p, size_t n) {
+  volatile uint8_t *v = (volatile uint8_t *)p;
+  while (n--)
+    *v++ = 0;
+}
+
 static void nci_queue_clear(nci_state_t *st) {
+  /* Buffered packets can carry APDU/response bytes; wipe the slots
+   * instead of just dropping the indices. */
+  for (unsigned i = 0; i < NTF_QUEUE_DEPTH; i++)
+    nci_scrub(st->q_pkt[i], sizeof(st->q_pkt[i]));
   st->q_head = 0;
   st->q_count = 0;
 }
@@ -260,6 +271,7 @@ static int nci_queue_pop(nci_state_t *st, uint8_t *pkt, size_t cap,
   if (!pkt || cap < n)
     return -1;
   memcpy(pkt, st->q_pkt[slot], n);
+  nci_scrub(st->q_pkt[slot], sizeof(st->q_pkt[slot]));
   *len = n;
   st->q_head = (slot + 1) % NTF_QUEUE_DEPTH;
   st->q_count--;

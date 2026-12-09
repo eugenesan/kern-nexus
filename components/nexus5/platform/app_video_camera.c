@@ -650,6 +650,15 @@ static void *camera_thread(void *arg) {
     }
 
     if (ysz > s_frame_buf_size) {
+      /* Scrub before release: a freed frame buffer must not hand
+       * its contents to the next allocation (kernel power-off wipe
+       * only covers free pages, and reboots preserve RAM). */
+      if (s_frame_buf) {
+        volatile uint8_t *v = (volatile uint8_t *)s_frame_buf;
+        size_t n = s_frame_buf_size;
+        while (n--)
+          *v++ = 0;
+      }
       free(s_frame_buf);
       s_frame_buf = malloc(ysz);
       s_frame_buf_size = s_frame_buf ? ysz : 0;
@@ -826,6 +835,13 @@ esp_err_t app_video_stop(void) {
     s_sock = -1;
   }
   pthread_join(s_thread, NULL);
+  /* Scrub the last frame copy before the buffer is reused/freed. */
+  if (s_frame_buf && s_frame_buf_size) {
+    volatile uint8_t *v = (volatile uint8_t *)s_frame_buf;
+    size_t n = s_frame_buf_size;
+    while (n--)
+      *v++ = 0;
+  }
   s_running = 0;
   s_cb = NULL;
   pthread_mutex_unlock(&s_video_lock);
