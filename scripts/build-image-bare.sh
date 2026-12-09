@@ -189,7 +189,7 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
                            sort split tac uniq cut paste comm sha1sum sha512sum cksum \
                            chown chgrp mknod mkfifo mktemp rmdir unlink usleep date \
                            flock watchdog pgrep pkill mountpoint getopt lsusb blkid \
-                           fallocate fstrim test true false printf; do
+                           fallocate fstrim test true false printf rx; do
                     echo "slink /bin/$app busybox 777 0 0"
                 done
             } >> "$LIST"

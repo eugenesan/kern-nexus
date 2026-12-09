@@ -128,17 +128,105 @@ class Serial:
         raise TimeoutError("could not return to native shell")
 
 
+def _crc16_xmodem(data):
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return crc
+
+
+def xmodem_send(s, data):
+    """Send `data` via XMODEM to busybox `rx` on the device.
+
+    Waits for the receiver's 'C' (CRC mode, 1024-byte STX blocks)
+    or NAK (checksum mode, 128-byte SOH blocks), then lockstep
+    block/ACK with retries.  Lockstep pacing makes this immune to
+    tty buffer overrun at any baudrate.
+    """
+    buf = bytearray()
+
+    def rb(timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            if buf:
+                return buf.pop(0)
+            r, _, _ = select.select([s.fd], [], [], 0.2)
+            if s.fd in r:
+                try:
+                    chunk = os.read(s.fd, 4096)
+                except BlockingIOError:
+                    continue
+                if chunk:
+                    buf.extend(chunk)
+        return buf.pop(0) if buf else None
+
+    def wb(bts):
+        view = memoryview(bts)
+        while view:
+            n = os.write(s.fd, view)
+            view = view[n:]
+
+    # Negotiate mode: receiver sends 'C' (CRC) or NAK (checksum).
+    mode = None
+    deadline = time.time() + 60
+    while time.time() < deadline and mode is None:
+        b = rb(5)
+        if b == 0x43:  # 'C'
+            mode = "crc"
+        elif b == 0x15:  # NAK
+            mode = "chk"
+        elif b == 0x18:
+            raise SystemExit("receiver aborted during negotiation")
+    if mode is None:
+        raise SystemExit("no XMODEM ready byte from receiver")
+    blk = 1024 if mode == "crc" else 128
+    print(f"  xmodem mode={mode} block={blk}", flush=True)
+
+    seq = 1
+    for off in range(0, len(data), blk):
+        chunk = data[off:off + blk]
+        chunk = chunk + b"\x1a" * (blk - len(chunk))
+        if mode == "crc":
+            check = _crc16_xmodem(chunk)
+            frame = bytes([0x02, seq, 0xFF ^ seq]) + chunk + check.to_bytes(2, "big")
+        else:
+            frame = bytes([0x01, seq, 0xFF ^ seq]) + chunk + bytes([sum(chunk) & 0xFF])
+        acked = False
+        for _ in range(10):
+            wb(frame)
+            reply_deadline = time.time() + 10
+            while time.time() < reply_deadline and not acked:
+                b = rb(3)
+                if b is None:
+                    break
+                if b == 0x06:  # ACK
+                    acked = True
+                elif b == 0x18:
+                    raise SystemExit("receiver aborted transfer (CAN)")
+                elif b == 0x15:  # NAK -> resend
+                    break
+                # else: stray byte (log spam on UART); keep waiting
+        if not acked:
+            raise SystemExit(f"block {seq} not ACKed after 10 tries")
+        seq = (seq + 1) & 0xFF
+    for _ in range(10):
+        wb(b"\x04")  # EOT
+        if rb(3) == 0x06:
+            return
+    raise SystemExit("EOT not ACKed")
+
+
 def transfer(s, local_path, remote_gz):
     raw = open(local_path, "rb").read()
     md5 = hashlib.md5(raw).hexdigest()
-    blob = base64.encodebytes(gzip.compress(raw, 9))
+    blob = gzip.compress(raw, 9)
     print(f"{local_path}: {len(raw)}B md5={md5} "
-          f"gz+b64={len(blob)}B -> {remote_gz}", flush=True)
-    s.cmd(f"base64 -d > {remote_gz}", timeout=15)
-    time.sleep(0.3)
+          f"gz={len(blob)}B -> {remote_gz} (xmodem)", flush=True)
+    os.write(s.fd, f"busybox rx {remote_gz}\r\n".encode())
     t0 = time.time()
-    s.write_stream(blob)
-    os.write(s.fd, b"\x04")  # canonical EOF at fresh line
+    xmodem_send(s, blob)
     s.expect(rb"/ # ", 120)
     print(f"  transferred in {time.time()-t0:.1f}s", flush=True)
     return md5
@@ -221,6 +309,25 @@ def main():
             return
         s.exit_to_native()
         os.write(s.fd, b"relaunch\r\n")
+        # execve replaces the PID1 image; CLOEXEC transports close
+        # and the new bare_init reopens them, so our fd goes stale.
+        # Close and reopen by path, then wait for the new prompt.
+        time.sleep(2)
+        os.close(s.fd)
+        reopen_deadline = time.time() + 60
+        while True:
+            try:
+                s.fd = os.open(args.dev, os.O_RDWR | os.O_NONBLOCK)
+                break
+            except OSError:
+                if time.time() > reopen_deadline:
+                    raise
+                time.sleep(2)
+        if any(k in args.dev for k in ("ttyUSB", "ttyHSL", "ttyS", "ttyAMA")):
+            attrs = termios.tcgetattr(s.fd)
+            attrs[4] = attrs[5] = termios.B115200
+            termios.tcsetattr(s.fd, termios.TCSANOW, attrs)
+        tty.setraw(s.fd)
         out = s.expect(rb"bare-sh> ", 180)
         print("relaunched; native shell back:", flush=True)
         os.write(s.fd, b"version\r\n")
