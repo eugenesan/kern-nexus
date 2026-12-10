@@ -1,6 +1,6 @@
 # Proposed upstream PR: seed-entry and keyboard UI improvements
 
-> Drafted 2026-12-09. Branch `master-upstream` in the kern fork, based on
+> Drafted 2026-12-09. Branch `master-upstream-ui` in the kern fork, based on
 > `odudex/master` (`79dd95f`). Four commits, each independently reviewable;
 > the last is cosmetic and can be dropped without touching the rest.
 
