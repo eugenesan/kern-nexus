@@ -430,7 +430,7 @@ plus trusted-card identification and Verify Device State.
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
 | outer | `master` — ahead 84+ (Dec 9 UI squash pointer + upstream PR cover letter, below) | `184dfcd` (pre-audit) | `master-20261206` (`16be8ad`) |
-| kern | `master` `27eae69` — Dec 9 UI work squashed to 5 commits over `947fb1b` (tree-identical to pre-squash `0ab27c8`); upstreamable 4 also on `master-upstream` (`4f58e3d` on `odudex/master` `79dd95f`, PR text in `docs/archive/upstream-pr-ui.md`) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`); `backup/master-20261209-215149` (`0ab27c8`, pre-squash UI stack; tag + bundle alongside) |
+| kern | `master` `046a64f` — Dec 9 UI work squashed to 5 commits over `947fb1b` (tree-identical to pre-squash `0ab27c8`), + SeedKeeper PIN standard keyboard, + unified sighash on PSA streaming; upstreamable sets on `odudex/master` `79dd95f`: UI 4 on `master-upstream-ui` (`4f58e3d`, PR text in `docs/archive/upstream-pr-ui.md`), unified sighash 2 on `master-upstream-ush` (`7e93ab0`) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`); `backup/master-20261209-215149` (`0ab27c8`, pre-squash UI stack; tag + bundle alongside) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
 
