@@ -199,7 +199,7 @@ to all of them.
 ### 1.5 Tests
 
 * `make -C kern/main/core/test` compiles the firmware files and passes all 166
-  vectors (`test_unified.c`/`vectors.c`, moved here from `components/unified-sighash`,
+  vectors (`test_unified_sighash.c`/`test_unified_sighash_vectors.c`, moved here from `components/unified-sighash`,
   which keeps only the generator).
 * `kern/main/core/test/test_psbt_classify.c` signs a P2WPKH and a BIP86
   PSBT with `0x21` and verifies each signature under the expected unified

@@ -5,8 +5,8 @@ The unified opt-in sighash generator (Bitcoin Knots / tagged SHA256).
 The vector test now lives with the firmware tests:
 
 ```
-kern/main/core/test/test_unified.c   runner
-kern/main/core/test/vectors.c        generated vector table (166 vectors)
+kern/main/core/test/test_unified_sighash.c          runner
+kern/main/core/test/test_unified_sighash_vectors.c  generated vector table (166 vectors)
 ```
 
 `kern/scripts/test.sh` runs it with the rest of the core suite:

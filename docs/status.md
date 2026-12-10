@@ -306,7 +306,8 @@ performance work.
   the camera is still being integrated.
 * `components/unified-sighash` is **not** a firmware component.  The
   166-vector host test moved into kern's core suite
-  (`kern/main/core/test/test_unified.c`, `vectors.c`, built by
+  (`kern/main/core/test/test_unified_sighash.c`,
+  `test_unified_sighash_vectors.c`, built by
   `scripts/test.sh`); `components/unified-sighash/` keeps only the
   vector generator and README.
 * `components/init-stub` is boot/ramdisk glue (init stub, ramdisk
