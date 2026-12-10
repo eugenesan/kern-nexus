@@ -109,6 +109,23 @@ if [ "$BUNDLE" = "1" ]; then
   echo "  bundled kern: $BUNDLE_DIR"
 fi
 
+# /kern_manifest for Settings > Security > Analyze Device (kernel,
+# kern binary, camera firmware hashes -- see build-image-bare.sh).
+# Only when the caller supplies KERNEL_IMG; the kern hash is over the
+# bundled binary when present, else the expected /data binary.
+MANIFEST_KERN_BIN="${KERN_BIN:-$KERN_NEXUS_BUILD/kern-nexus}"
+[ -x "$WORK/rd/opt/kern/kern-nexus" ] && MANIFEST_KERN_BIN="$WORK/rd/opt/kern/kern-nexus"
+if [ -n "${KERNEL_IMG:-}" ] && [ -f "$KERNEL_IMG" ] && [ -x "$MANIFEST_KERN_BIN" ]; then
+  {
+    sha256sum "$KERNEL_IMG" | cut -d' ' -f1
+    sha256sum "$MANIFEST_KERN_BIN" | cut -d' ' -f1
+    sha256sum "$CPP_FW" | cut -d' ' -f1
+  } > "$WORK/rd/kern_manifest"
+  chmod 444 "$WORK/rd/kern_manifest"
+else
+  echo "  !! no KERNEL_IMG/kern binary: ramdisk without /kern_manifest (Analyze running-source will not match)" >&2
+fi
+
 (cd "$WORK/rd" && find . | cpio -o -H newc --quiet) > "$WORK/ramdisk.cpio"
 case "$COMPRESS" in
   gzip) gzip -9 -c "$WORK/ramdisk.cpio" > "$WORK/ramdisk-kern.new" ;;

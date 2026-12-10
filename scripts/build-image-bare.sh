@@ -205,6 +205,18 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
     fi
 fi
 
+# /kern_manifest for Settings > Security > Analyze Device: kernel
+# section, kern binary, and camera firmware hashes, in that order
+# (device_verify.c read_manifest).  Without it the running-source
+# check can never match.  The kernel hash is over the zImage-dtb file
+# bytes, which bootimg.py stores verbatim as the kernel section.
+{
+    sha256sum "$KERNEL_IMG" | cut -d' ' -f1
+    sha256sum "$KERN_BIN_BARE" | cut -d' ' -f1
+    sha256sum "$FW_SRC" | cut -d' ' -f1
+} > "$WORK/kern_manifest"
+echo "file /kern_manifest $WORK/kern_manifest 444 0 0" >> "$LIST"
+
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
 # Pack with the template's header verbatim (load addresses, page size,
