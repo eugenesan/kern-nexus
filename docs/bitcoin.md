@@ -170,8 +170,9 @@ that behaviour.
 The digest is implemented in kern, not in libwally:
 
 * `kern/main/core/unified_sighash.c` — transaction parser and digest;
-* `kern/main/core/unified_sha256.c` — self-contained SHA256/tagged-SHA256
-  (no mbedTLS/PSA);
+* SHA-256 via the PSA streaming wrapper in `kern/main/core/crypto_utils.c`
+  (`crypto_sha256_begin/update/finish/abort` over `psa_hash_operation_t`,
+  tagged hashing done in `unified_sighash.c`);
 * `kern/main/core/psbt_audit.c` — `psbt_sighash_is_unified()`, supported
   set and the `UNIFIED|ALL` name;
 * `kern/main/core/psbt_sign.c` — digest builder and per-input signing;
