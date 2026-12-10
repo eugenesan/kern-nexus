@@ -12,6 +12,7 @@
 | `fc31da1` | ui: candidate strip + entered-words panel for seed entry |
 | `76497e9` | ui: lv_keyboard polish - one-shot shift, caps-lock, pagination |
 | `49b02ef` | ui: amber accent FF6600 -> FF9900 |
+| `27a8c7a` | editor: hide Load/Edit in display-only mode |
 
 ## What and why
 
@@ -41,8 +42,9 @@ Grid/keyboard validity now refreshes atomically, so Load can never be
 stale-enabled. Manual entry and the editor share the behaviour. The
 entered-words panel now also clears the corner back button (it grazed
 it at large panel sizes), and the editor gained a display-only mode
-(no editing, no Load) — Backup → Words uses it, so the words list is
-the same screen as New → From SeedKeeper.
+(no editing, no Load/Edit) — Backup → Words uses it, so the words list is
+the same screen as New → From SeedKeeper (`27a8c7a` hides the buttons
+at creation in that mode and guards the Load callback).
 
 **Text/PIN keyboards (`76497e9`).** In `input_helpers.c`'s compact
 `lv_keyboard` maps: arrow-icon shift (`↑`/`↓`) with one-shot semantics,
