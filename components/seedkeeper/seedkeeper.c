@@ -348,6 +348,9 @@ static int sk_recover_authentikey(kern_seedkeeper_t *sk,
 
 static int sk_sc_init(kern_seedkeeper_t *sk) {
   sk->auth_failed = 0;
+  /* A re-init must not leave a stale fingerprint marked ready. */
+  sk->authentikey_ready = 0;
+  sk->secure_ready = 0;
   uint8_t apdu[5 + 65];
   uint8_t resp[256];
   uint8_t peer[65];
@@ -387,7 +390,15 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
    * re-activated: a lost 0x81 may still have initialized the applet, and
    * selecting the AID alone does not clear that card-side state. */
   int init_rc = -1;
+  /* Five attempts: each retry stakes only a bounded reactivate poll
+   * (transport-level, with tap/detected phase cues), so attempts are
+   * cheap when the card is being held; a mid-crypto link failure
+   * (card moved/browned out) usually succeeds on a later hold. */
   for (int attempt = 0; attempt < 5; attempt++) {
+    if (sk->transport.cancelled && sk->transport.cancelled(sk->ctx)) {
+      sk_trace("init cancelled", 0);
+      return -1;
+    }
     if (attempt) {
       if (sk->transport.reactivate)
         (void)sk->transport.reactivate(sk->ctx);
@@ -667,8 +678,14 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
     sk_scrub(apdu, sizeof(apdu)); /* cleartext consumed by the wrap */
     rc = seedkeeper_exchange(sk, wrapped, wrapped_len, reply, &reply_len,
                              &outer_sw);
-    if (rc != SEEDKEEPER_OK)
+    if (rc != SEEDKEEPER_OK) {
+      /* Link is dead: the SC session is gone.  Clear secure_ready
+       * so no caller fast-paths into the stale session forever. */
+      sk->secure_ready = 0;
+      sk_scrub(wrapped, sizeof(wrapped));
+      sk_scrub(reply, sizeof(reply));
       return rc;
+    }
     if (outer_sw != SEEDKEEPER_SW_OK) {
       sk->last_sw = outer_sw;
       if (sw)

@@ -111,6 +111,15 @@ is battery-sensitive, so don't leave a camera page open unattended.
   boot, unix sockets + shared memory); the in-process Stage 1 variant
   exists behind `KERN_CAMERA_IN_PROCESS` (default OFF, §5).  The old
   bench/profile/debug-dump/register-poke paths were deleted 2026-12-06.
+* **SeedKeeper SC-init RF timeouts (B2)**: the JCOP's 0x81 computation
+  (ECDH + 2× ECDSA, ~0.3–0.9 s) sometimes exceeds the BCM2079x frame-waiting
+  allowance; the chip reports `CORE_INTERFACE_ERROR` status `0xB2`
+  mid-exchange. Coupling-dependent (weak coupling → slower card clock):
+  retry cycles with Preparing/Tap/Detected cues usually land one attempt;
+  card position/steadiness matters more than protocol code (all vendor
+  config arrays verified byte-identical to krux-nexus). NFC bring-up is
+  prepare-before-prompt; cancel is sticky per operation; transceive no
+  longer hides bring-ups; SC-init retries are bounded (8 s reactivate).
 * **Front camera (MT9M114B) is unsafe to try casually**: camd's `front`
   argv path (`kernel_programs_sensor=1`, `front_cmd_count=0` lets the
   kernel's `mt9m114b` driver write its own tables) was live-tested

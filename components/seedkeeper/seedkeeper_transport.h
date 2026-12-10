@@ -24,6 +24,10 @@ typedef struct {
    * drops.  The applet layer calls it before retrying an interrupted
    * command; NULL means the transport recovers on its own. */
   int (*reactivate)(void *ctx);
+  /* Optional: return nonzero when the caller has cancelled the
+   * operation.  Checked between secure-channel init retries so
+   * Cancel cannot stall behind several long APDU timeouts. */
+  int (*cancelled)(void *ctx);
 } kern_seedkeeper_transport_t;
 
 #endif // KERN_SEEDKEEPER_TRANSPORT_H

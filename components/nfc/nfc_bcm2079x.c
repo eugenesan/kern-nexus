@@ -36,6 +36,10 @@ int bcm2079x_open(kern_nfc_t *nfc) {
 
 void bcm2079x_close(kern_nfc_t *nfc) {
   if (nfc && nfc->fd >= 0) {
+    /* Power the chip down first (krux Chip.close): leaving it
+     * powered with stale RF state makes the next bring-up's first
+     * poll miss a card that a cold reopen would see. */
+    (void)ioctl(nfc->fd, BCMNFC_POWER_CTL, 0);
     close(nfc->fd);
     nfc->fd = -1;
   }
@@ -70,7 +74,11 @@ int bcm2079x_read(kern_nfc_t *nfc, uint8_t *buf, size_t cap, int timeout_ms) {
 const kern_nfc_reader_ops_t kern_nfc_bcm2079x_ops = {
     .open = bcm2079x_open,
     .bring_up = bcm2079x_bring_up,
+    .prepare = bcm2079x_prepare,
+    .wait_card = bcm2079x_wait_card,
+    .wait_card_ms = bcm2079x_wait_card_timeout,
     .transmit = bcm2079x_transceive,
     .cancel = bcm2079x_cancel,
+    .reset_cancel = bcm2079x_reset_cancel,
     .close = bcm2079x_close,
 };

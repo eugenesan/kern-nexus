@@ -28,7 +28,21 @@
 
 void app_main(void);
 
+/* Arm the kernel RAM-wipe dead man's switch.  Called only when kern
+ * actually starts: in bare boots this runs after the Vol+ gate in
+ * bare_init_setup() (a gate timeout never reaches here); in TWRP
+ * context it runs when the user starts kern.  Best-effort: the
+ * sysfs knob is absent on no-wipe kernels. */
+static void wipe_arm(void) {
+  FILE *f = fopen("/sys/kernel/wipe/arm", "w");
+  if (f) {
+    fputc('1', f);
+    fclose(f);
+  }
+}
+
 static void prepare_tmpfs_paths(void) {
+  wipe_arm();
   mkdir("/data/kern", 0700);
   mkdir("/data/kern/nvs", 0700);
   mkdir("/data/kern/flash", 0700);
