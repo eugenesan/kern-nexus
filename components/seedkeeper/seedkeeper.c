@@ -46,10 +46,16 @@ static const uint8_t seedkeeper_aid[10] = {0x53, 0x65, 0x65, 0x64,
                                            0x4B, 0x65, 0x65, 0x70,
                                            0x65, 0x72};
 
+/* Scrub session secrets from the card struct (PIN copy, SC private
+ * key, session/MAC keys).  Defined below with sk_scrub; declared
+ * here for init/select. */
+static void sk_scrub_session(kern_seedkeeper_t *sk);
+
 void seedkeeper_init(kern_seedkeeper_t *sk, kern_seedkeeper_transport_t transport,
                      void *ctx) {
   if (!sk)
     return;
+  sk_scrub_session(sk);
   memset(sk, 0, sizeof(*sk));
   sk->transport = transport;
   sk->ctx = ctx;
@@ -135,19 +141,31 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
   return SEEDKEEPER_OK;
 }
 
-#if SEEDKEEPER_SECURE_CHANNEL
-/* --- applet v0.1 secure channel --------------------------------------- */
-
-#define SK_INS_INIT_SC 0x81
-#define SK_INS_PROCESS_SC 0x82
-
-/* Compiler-proof scrub for secret-bearing stack buffers: a plain
+/* Compiler-proof scrub for secret-bearing buffers: a plain
  * memset on a dead buffer can be optimized away. */
 static void sk_scrub(void *p, size_t n) {
   volatile uint8_t *v = (volatile uint8_t *)p;
   while (n--)
     *v++ = 0;
 }
+
+/* Scrub the session secrets held in the card struct.  Called on
+ * select (a new card/session must not inherit the old card's PIN
+ * copy or SC keys) and at init. */
+static void sk_scrub_session(kern_seedkeeper_t *sk) {
+  sk_scrub(sk->pin, sizeof(sk->pin));
+  sk_scrub(sk->sc_private, sizeof(sk->sc_private));
+  sk_scrub(sk->sc_session_key, sizeof(sk->sc_session_key));
+  sk_scrub(sk->sc_mac_key, sizeof(sk->sc_mac_key));
+  sk->pin_verified = 0;
+  sk->pin[0] = '\0';
+}
+
+#if SEEDKEEPER_SECURE_CHANNEL
+/* --- applet v0.1 secure channel --------------------------------------- */
+
+#define SK_INS_INIT_SC 0x81
+#define SK_INS_PROCESS_SC 0x82
 
 static void sk_trace(const char *what, int value) {
 #if defined(ESP_PLATFORM)
@@ -637,11 +655,16 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
     uint16_t outer_sw = 0;
     int rc;
 
-    if (!sk->secure_ready && sk_sc_init(sk) != 0)
+    if (!sk->secure_ready && sk_sc_init(sk) != 0) {
+      sk_scrub(apdu, sizeof(apdu));
       return sk->auth_failed ? SEEDKEEPER_ERR_AUTHFP : SEEDKEEPER_ERR_IO;
+    }
     if (sk_sc_wrap(sk, apdu, 5 + data_len, wrapped, sizeof(wrapped),
-                   &wrapped_len) != 0)
+                   &wrapped_len) != 0) {
+      sk_scrub(apdu, sizeof(apdu));
       return SEEDKEEPER_ERR_IO;
+    }
+    sk_scrub(apdu, sizeof(apdu)); /* cleartext consumed by the wrap */
     rc = seedkeeper_exchange(sk, wrapped, wrapped_len, reply, &reply_len,
                              &outer_sw);
     if (rc != SEEDKEEPER_OK)
@@ -855,9 +878,8 @@ int seedkeeper_select(kern_seedkeeper_t *sk) {
   memcpy(apdu + 5, seedkeeper_aid, sizeof(seedkeeper_aid));
 
   sk->selected = 0;
-  sk->pin_verified = 0;
   sk->secure_ready = 0;
-  sk->pin[0] = '\0';
+  sk_scrub_session(sk);
   rc = seedkeeper_exchange(sk, apdu, sizeof(apdu), resp, &resp_len, &sw);
   if (rc != SEEDKEEPER_OK)
     return rc;

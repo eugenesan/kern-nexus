@@ -1038,6 +1038,18 @@ static int read_stride;
 
 static unsigned char *latest_y = NULL;
 
+/* Compiler-proof scrub (same volatile technique as kern's
+ * secure_memzero): frame buffers must not survive camd exit in
+ * freed heap pages -- the kernel power-off wipe only zeroes free
+ * pages, and a reboot (not power-off) preserves RAM contents. */
+static void camd_scrub(void *p, size_t n) {
+	volatile unsigned char *v = (volatile unsigned char *)p;
+	while (n--)
+		*v++ = 0;
+}
+
+static void camd_scrub_frames(void);
+
 /*
  * The cached copy of the sensor window.  The ION frame is uncached, and
  * a wide memcpy reads it at ~250 MB/s against ~20 MB/s for byte reads,
@@ -1090,6 +1102,17 @@ struct shm_frame_hdr {
 static int shm_fd = -1;
 static unsigned char *shm_base;
 static size_t shm_size;
+
+static void camd_scrub_frames(void) {
+	size_t ysz = (size_t)out_w * (size_t)out_h;
+	if (latest_y)
+		camd_scrub(latest_y, ysz);
+	for (int i = 0; i < 2; i++)
+		if (bounce_buf[i])
+			camd_scrub(bounce_buf[i], ysz);
+	if (shm_base)
+		camd_scrub(shm_base, shm_size);
+}
 
 static void shm_init(void)
 {
@@ -4123,6 +4146,7 @@ static void kern_camera_quiesce(void)
 	      ioctl(isp_fd, VIDIOC_MSM_ISP_RELEASE_STREAM, &srel));
 
 	cklog("[QUIESCE] complete, exiting\n");
+	camd_scrub_frames();
 	kern_camera_log("[camera] quiesce complete, child exiting\n");
 	/* The child's ring is private to this process; persist it before
 	 * _exit so the lifecycle trace survives the respawn. */
@@ -4550,5 +4574,6 @@ int main(int argc, char **argv)
 
 	pthread_join(client, NULL);
 	pthread_cancel(server);
+	camd_scrub_frames();
 	return 0;
 }

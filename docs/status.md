@@ -91,16 +91,16 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ## 2. Known limitations and rough edges
 
-* **SD/file UI is still reachable**: `Public Key → Save to SD Card` and
-  descriptor storage `Save to SD Card` exist even though the SD shim is
-  unavailable.  The design says hide/disable; not done.
-* **No userspace wipe in the port components**: kern pages/core scrub
-  PIN/passphrase/seed buffers with `secure_memzero()` in several flows, but
-  there is still none in `components/nfc`, `components/seedkeeper`,
-  `components/camera` or `ports/`.  SeedKeeper session keys, ECDH material,
-  APDUs, camera frames and the framebuffer are not scrubbed before
-  power-off.  The kernel wipe does not cover reserved memory, so this is a
-  real release gate.
+* **SD/file UI hidden (2026-12-08)**: SD menu entries are removed
+  (no SD slot on Nexus 5); storage code retained for upstream parity.
+* **Userspace wipe (mostly done 2026-12-08)**: port components now
+  scrub session secrets (SeedKeeper select/init + cleartext APDU,
+  NFC queue slots, camd/bridge frame buffers on stop/exit,
+  framebuffer smem at boot/power-off in all contexts).  Residual:
+  the Linux-port UI stack is not scrubbed on lock (`scrub_unused_stack`
+  is ESP-only); owners scrub their buffers, dead frames may retain
+  copies until overwritten.  The kernel wipe still does not cover
+  reserved memory (framebuffer carveout scrubbed by BSP above).
 * **Panic-path stale frame (bare)**: a panic/watchdog warm reboot does
   not set the wipe marker, and fbdev smem is a reserved carveout the
   free-page wipe skips anyway; the previous frame stays on the panel
@@ -306,38 +306,98 @@ performance work.
 at [archive/bringup-plan.md](archive/bringup-plan.md); the still-open items
 from it are the ones listed here.)
 
-1. **Userspace wipe of port buffers** (NFC APDUs, SeedKeeper session
-   keys/ECDH, camera frames, framebuffer) — a release gate.
-2. **Hide the SD/file entries** in Public Key export and descriptor
-   storage.
-3. **Front camera**: diagnose the 2026-12-06 watchdog crash in isolation
-   (instrumented kernel, crash-surviving logs) before any retry; then
-   decide whether to keep or delete the `front` argv path.
-4. **camd Stage 2** (§5): direct calls instead of sockets, if the
-   in-process deployment is wanted.
+1. **Userspace wipe of port buffers** — *done 2026-12-08* except
+   the Linux-port stack scrub (residual, below): SeedKeeper session
+   secrets scrubbed at select/init + cleartext APDU scrubbed after
+   SC wrap; NFC queue slots scrubbed on pop/clear; camd frame
+   buffers (`latest_y`, bounce, shm) scrubbed on quiesce/exit;
+   bridge frame buffer scrubbed on stop/realloc; framebuffer smem
+   scrubbed at boot and power-off in all contexts (was bare-only).
+   Residual: the UI thread stack is not scrubbed on lock on the
+   Linux port (`scrub_unused_stack` is ESP-only); secret buffers
+   are scrubbed at their owners, dead stack frames may retain
+   copies until overwritten.
+2. **Hide SD/file entries** — *done 2026-12-08*: SD menu entries
+   removed (backup, load, descriptor loader, scan export,
+   registered-descriptor save).  Storage code retained for
+   upstream parity; no SD slot exists on Nexus 5.
+3. **Front camera** — *parked 2026-12-08*: diagnose the 2026-12-06
+   watchdog crash in isolation (instrumented kernel,
+   crash-surviving logs) before any retry; then decide whether to
+   keep or delete the `front` argv path.  Shipped launch is `rear`;
+   no user impact.
+4. **camd Stage 2** (§5) — *explained, not scheduled*: replace the
+   socket frame service + control socket with direct calls and an
+   internal (ideally zero-copy) publish, drop `/opt/kern/camd`
+   from the ramdisk.  Gains: one binary, no per-frame copy, no
+   socket permissions, cleaner base for scan performance.  Costs:
+   fault isolation lost (camera fault kills the signer), fragile
+   in-process pipeline restart, blocking ioctls must stay off the
+   UI thread.  Stage 1 (same binary, exec'd child) already
+   captures the deployment simplicity; Stage 2 only if the
+   per-frame copy or daemon lifecycle becomes a measured problem.
 5. **Bare variant**: exercise SeedKeeper/NFC flows on the bare build
    (cache `/data`) before relying on it beyond camera/QR testing.
-6. **Scan performance**: the decoder dominates; consider decoding fewer
-   frames per second on purpose and reusing the preview path.
+6. **Scan performance** — *parked 2026-12-08*: the decoder
+   dominates; consider decoding fewer frames per second on
+   purpose and reusing the preview path.  Revisit only with a
+   measured need (Stage 2 would be the enabler).
 7. **Sealed release**: flash the release image to `recovery`, verify the
    power-off wipe trace on serial (operator-directed; the dev loop stays
    `fastboot boot`, no power-off in automated smoke tests), confirm no
    `dev_no_sleep` in `/data`.
-8. **Duplicate-secret window**: a backup whose response is lost can store
-   a second copy on the card; decide whether to detect/merge by label.
+8. **Duplicate-secret window** — *explained, decision: accept*:
+   backup writes are not idempotent — if the card stores the secret
+   but the response is lost (card pulled, RF error), a retry stores
+   a second copy under (usually) the same label.  Impact is benign:
+   identical secret content, extra card slot consumed, list shows
+   two entries.  The user deletes the duplicate by id from the
+   list.  Automatic merge/detection by label was considered and
+   rejected: label equality is not secret equality, and silent
+   deletion near a backup is riskier than a visible duplicate.
 9. **XBT**: activation height/network constants (blocked; do not invent).
 10. **Push** the squashed masters (§8) when told to.
 11. **Cache wipe + remaining smoke tests**: delete the parked
     sealed state via the dev CLI (UART or ACM), then confirm
-    clean first-boot; Analyze values vs host-computed hashes;
-    two consecutive boots give the same fingerprint (1c closed).
-    Trusted-card flows, Analyze page/dialog and ACM are
-    device-verified 2026-12-08 (design §11).  Follow-up review
-    dispositions: `research/kern-nexus-followup-review.md`.
+    clean first-boot; Analyze values vs host-computed hashes.
+    Trusted-card flows, Analyze page/dialog, ACM and fingerprint
+    stability across reboots are device-verified 2026-12-08
+    (design §11).  Follow-up review dispositions:
+    `research/kern-nexus-followup-review.md`.
 12. **Parked feature branch** `feature/sealed-vault-pairing-20261208`
     (outer + kern): sealed store + enforceable pairing, superseded
     by the master model in design §11.  Revive only in redesigned
     (simple PBE) form.
+
+### TODO / parked (consolidated)
+
+Everything deferred, in one place.  Un-park by moving the item
+back into the numbered list above.
+
+- [ ] **Front camera (MT9M114B)** — diagnose the 2026-12-06 watchdog
+  crash in isolation (instrumented kernel, crash-surviving logs)
+  before any retry; then keep-or-delete the `front` argv path.
+  Shipped launch is `rear`; no user impact.  (§7.3)
+- [ ] **camd Stage 2** — direct calls + internal publish replacing
+  sockets; drop `/opt/kern/camd`.  Only if per-frame copy/daemon
+  lifecycle becomes a measured problem; Stage 1 already captures
+  deployment simplicity.  (§5, §7.4)
+- [ ] **Scan performance** — decoder-bound; consider fewer decoded
+  fps + preview reuse.  Stage 2 would be the enabler; revisit only
+  with a measured need.  (§7.6)
+- [ ] **Sealed vault (parked branch)** —
+  `feature/sealed-vault-pairing-20261208`: Argon2d PIN-sealed bundle
+  + enforceable pairing.  Superseded on master (design §11);
+  revive only in redesigned simple-PBE form.  (§7.12)
+- [ ] **KDBX-method envelope** — optional later task: reuse the
+  parked branch's AES-GCM (or KDBX outer construction) for
+  backup/store encryption; not required for `.kdbx` file format.
+- [ ] **Linux-port stack scrub on lock** — `scrub_unused_stack`
+  is ESP-only; implement for the UI thread (owners already scrub
+  their buffers; dead frames retain copies until overwritten).
+  (§7.1 residual)
+- [ ] **XBT activation height / network constants** — blocked;
+  do not invent.  (§7.9)
 
 ## 8. Branches, safe points and rollback (current)
 
