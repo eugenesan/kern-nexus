@@ -8,16 +8,16 @@
 
 | commit | subject |
 |---|---|
-| `ddeac14` | components: SeedKeeper applet layer |
-| `69a02d0` | components: NFC reader dispatcher and backend API |
-| `a359c33` | libwally: kern_ecdh_raw_x helper |
-| `dfb8c42` | pages: SeedKeeper card pages |
-| `3249fc1` | pages: wire SeedKeeper into menus |
-| `16b28c0` | simulator: SeedKeeper stack + PC/SC host backend |
+| `b77cabf` | components: SeedKeeper applet layer |
+| `9c4a393` | components: NFC reader dispatcher and backend API |
+| `1474451` | libwally: kern_ecdh_raw_x helper |
+| `25ab8b3` | pages: SeedKeeper card pages |
+| `6381aa0` | pages: wire SeedKeeper into menus |
+| `26223d0` | simulator: SeedKeeper stack + PC/SC host backend |
 
 ## What and why
 
-**Applet layer (`ddeac14`).** APDU protocol for the Satochip SeedKeeper
+**Applet layer (`b77cabf`).** APDU protocol for the Satochip SeedKeeper
 JavaCard applet (`components/seedkeeper/`): select, status, VERIFY_PIN,
 secret list/import/export/generate/delete, BIP39 masterseed packing, and
 the v0.1 secure channel (INS 0x81/0x82) with authentikey
@@ -30,17 +30,17 @@ sensitive commands refuse plaintext), and the pages refuse plaintext
 cards before any PIN is sent (see the component README). Host
 mock-transport and applet-emulator flow tests included.
 
-**NFC dispatcher (`69a02d0`).** `kern_nfc_*` dispatch over a build-time
+**NFC dispatcher (`9c4a393`).** `kern_nfc_*` dispatch over a build-time
 backend vtable (`prepare`/`wait_card` split for the tap prompt,
 optional `reactivate` for handshake retries, sticky `cancel`). The
 PN532 backend is a documented reference stub (the exact I2C command
 layer is listed in its header); `KERN_NFC_BACKEND_NONE` fails cleanly.
 ESP-IDF wiring via Kconfig/CMakeLists as in-tree.
 
-**ECDH helper (`a359c33`).** `kern_ecdh_raw_x()` in kern_wally — raw
+**ECDH helper (`1474451`).** `kern_ecdh_raw_x()` in kern_wally — raw
 ECDH x-coordinate for the secure-channel handshake.
 
-**Pages (`dfb8c42`, `3249fc1`).** Hub (identify card — standalone, shows
+**Pages (`25ab8b3`, `6381aa0`).** Hub (identify card — standalone, shows
 fingerprint words; list/delete; card info; free space; backup), the
 shared PIN-first single-presentation card page (PIN typed first, then
 one card presentation; identification on request only), backup-to-card,
@@ -55,7 +55,7 @@ opaque 4–16 byte strings, not numeric-only.
 Registering `seedkeeper`/`nfc` in `main` PRIV_REQUIRES comes with the
 menu wiring commit; page sources are picked up by the existing glob.
 
-**Simulator (`16b28c0`).** Builds the whole stack in the host simulator:
+**Simulator (`26223d0`).** Builds the whole stack in the host simulator:
 without a backend, card operations fail cleanly. With
 `-DKERN_SIM_PCSC=ON` (needs libpcsclite + pcscd), the PC/SC backend runs
 the pages against a real card in any CCID reader — multi-interface
