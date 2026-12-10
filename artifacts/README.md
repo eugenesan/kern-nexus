@@ -37,6 +37,7 @@ this directory is the one exception to "generated files go to /tmp"):
 | `kern-nexus-bare-dev.img` | latest bare **dev** image: shell+busybox, no-wipe kernel (`fastboot boot` only) |
 | `kern-nexus-bare-release.img` | latest bare **release** image: no shell, wipe kernel (flash to `recovery`) |
 | `<YYYYMMDD-HHMMSS>/kern-nexus-*.img` | previous images, rotated at publish time and named by their build time |
+| `kern_simulator` | host simulator binary (built from `kern/simulator/`; run via `scripts/run-simulator.sh`, default 540×960) |
 
 ```sh
 bash scripts/build-image-recovery.sh --dev       # publishes kern-nexus-recovery-dev.img
