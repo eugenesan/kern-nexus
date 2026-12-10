@@ -36,7 +36,7 @@ Reference material lives in the sibling `../krux-nexus` tree:
 ## Verification assets
 
 * `kern/main/core/test/` — host suites, including the 166-vector unified
-  sighash test (`test_unified.c`/`vectors.c`); `components/unified-sighash/` keeps only
+  sighash test (`test_unified_sighash.c`/`test_unified_sighash_vectors.c`); `components/unified-sighash/` keeps only
   the vector generator.
 * `scripts/check-airgap.py` — kernel/ramdisk wireless gate.
 * `scripts/serial-cmd.py` — host UART helper.

@@ -170,8 +170,9 @@ that behaviour.
 The digest is implemented in kern, not in libwally:
 
 * `kern/main/core/unified_sighash.c` — transaction parser and digest;
-* `kern/main/core/unified_sha256.c` — self-contained SHA256/tagged-SHA256
-  (no mbedTLS/PSA);
+* SHA-256 via the PSA streaming wrapper in `kern/main/core/crypto_utils.c`
+  (`crypto_sha256_begin/update/finish/abort` over `psa_hash_operation_t`,
+  tagged hashing done in `unified_sighash.c`);
 * `kern/main/core/psbt_audit.c` — `psbt_sighash_is_unified()`, supported
   set and the `UNIFIED|ALL` name;
 * `kern/main/core/psbt_sign.c` — digest builder and per-input signing;
@@ -199,7 +200,7 @@ to all of them.
 ### 1.5 Tests
 
 * `make -C kern/main/core/test` compiles the firmware files and passes all 166
-  vectors (`test_unified.c`/`vectors.c`, moved here from `components/unified-sighash`,
+  vectors (`test_unified_sighash.c`/`test_unified_sighash_vectors.c`, moved here from `components/unified-sighash`,
   which keeps only the generator).
 * `kern/main/core/test/test_psbt_classify.c` signs a P2WPKH and a BIP86
   PSBT with `0x21` and verifies each signature under the expected unified
