@@ -203,7 +203,8 @@ static const uint8_t SELECT_PARAMS[] = {
 typedef struct {
   int fd;
   int connected;
-  int prepared; /* chip_setup done, field polling, no card yet */
+  int prepared;   /* chip_setup done, field polling, no card yet */
+  int configured; /* vendor config replayed; light reactivate legal */
   uint8_t q_pkt[NTF_QUEUE_DEPTH][KERN_NFC_MAX_PACKET];
   size_t q_len[NTF_QUEUE_DEPTH];
   unsigned q_head;
@@ -557,6 +558,7 @@ static int nci_chip_setup(kern_nfc_t *nfc, nci_state_t *st) {
 
   st->connected = 0;
   st->prepared = 0;
+  st->configured = 0;
   nci_queue_clear(st);
 
   /* The chip announces itself, then needs a moment for field calibration. */
@@ -630,6 +632,7 @@ static int nci_chip_setup(kern_nfc_t *nfc, nci_state_t *st) {
   /* nfc.py discards whatever arrived during the command sequence. */
   nci_queue_clear(st);
   st->prepared = 1;
+  st->configured = 1;
   return 0;
 }
 
@@ -813,6 +816,7 @@ int bcm2079x_prepare(kern_nfc_t *nfc) {
   nci_bind(st, nfc->fd);
   st->connected = 0;
   st->prepared = 0;
+  st->configured = 0;
   if (g_cancel)
     return -1;
   if (nci_chip_setup(nfc, st) != 0) {
@@ -886,6 +890,7 @@ int bcm2079x_wait_card_timeout(kern_nfc_t *nfc, int timeout_ms) {
       bcm2079x_close(nfc);
       st->connected = 0;
       st->prepared = 0;
+      st->configured = 0;
       if (nci_timeout_left(deadline) == 0 || g_cancel)
         return -1;
       if (bcm2079x_open(nfc) != 0)
@@ -906,6 +911,68 @@ int bcm2079x_wait_card_timeout(kern_nfc_t *nfc, int timeout_ms) {
     st->prepared = 0;
     return 0;
   }
+}
+
+/*
+ * Light reactivation on the already-configured chip: deactivate,
+ * restore routing, rediscover, activate -- no power cycle, no
+ * config replay, so the field is off for only ~50 ms and a held
+ * card stays coupled.  Used for SC-init retries: each 0x81 attempt
+ * that dies mid-crypto (B2 timeout) can be re-attempted in well
+ * under a second instead of after a full setup, so several coin
+ * flips land inside one continuous hold.  Returns -1 (without
+ * touching the field further than a deactivate) when the chip is
+ * not configured, the card is not found within ~2.5 s, or the chip
+ * misbehaves (configured is cleared then; callers fall back to
+ * bcm2079x_prepare() + bcm2079x_wait_card()).
+ */
+int bcm2079x_reactivate(kern_nfc_t *nfc) {
+  uint8_t ntf[KERN_NFC_MAX_PACKET];
+  uint8_t rsp[KERN_NFC_MAX_PACKET];
+  size_t ntf_len = 0;
+  size_t rsp_len = 0;
+  uint8_t status;
+  nci_state_t *st;
+  int r;
+
+  if (!nfc || nfc->fd < 0)
+    return -1;
+  st = &g_nci;
+  nci_bind(st, nfc->fd);
+  if (g_cancel || !st->configured)
+    return -1;
+
+  st->connected = 0;
+  if (nci_send_any(nfc, st, GID_RF, RF_DEACTIVATE,
+                   (const uint8_t[]){0x00}, 1) != 0 ||
+      nci_send_any(nfc, st, GID_RF, RF_SET_ROUTING, RF_ROUTING,
+                   sizeof(RF_ROUTING)) != 0 ||
+      nci_send(nfc, st, GID_RF, RF_DISCOVER, DISCOVER_PARAMS,
+               sizeof(DISCOVER_PARAMS), rsp, sizeof(rsp), &rsp_len) != 0 ||
+      kern_nfc_nci_response_status(rsp, rsp_len, &status) != 0 ||
+      (status != 0x00 && status != 0x06 && status != 0x09 &&
+       status != 0x0A)) {
+    NFC_TRACE("reactivate: rediscover failed\n");
+    st->configured = 0;
+    return -1;
+  }
+  nci_queue_clear(st);
+
+  r = nci_discover(nfc, st, 2500, ntf, sizeof(ntf), &ntf_len);
+  if (r != 0) {
+    NFC_TRACE("reactivate: no tag in light window\n");
+    return -1;
+  }
+  if (nci_activate(nfc, st, ntf, ntf_len) != 0) {
+    NFC_TRACE("reactivate: activate failed\n");
+    st->configured = 0;
+    return -1;
+  }
+
+  nci_sleep_ms(ACTIVATE_SETTLE_MS);
+  st->connected = 1;
+  st->prepared = 0;
+  return 0;
 }
 
 int bcm2079x_bring_up(kern_nfc_t *nfc) {

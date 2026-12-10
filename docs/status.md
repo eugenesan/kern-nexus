@@ -82,7 +82,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | bare variant | kern-as-PID1 on a bare kernel (merged): self-mounts proc/sysfs/devtmpfs, firmware servant, Vol+ gate, cache `/data`; dev shell+busybox / release shell-less; camera+QR verified (design §10) |
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
-| SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; cards trusted, identified read-only before the PIN (words + NEW flag, SC-only); card asked for when the write is ready |
+| SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space, identify card (standalone words + NEW flag, SC-only, recommended from PIN screens); cards trusted, PIN-first single presentation per operation; card asked for when the write is ready |
 | Analyze Device State | Settings → Security page: whole-device fingerprint (stored state only) + GPT-located partition hashes (aboot/sbl1/tz/rpm/sdi/boot/recovery/cache/misc/GPT), kern file manifest, lock flag, running-source match — white names, green words, short ids/full SHA-256. Runtime display is diagnostic only; the trusted check is the RAM-booted (`fastboot boot`) run (design §11) |
 | Power-off fingerprint | every explicit power-off confirm dialog shows 4 fingerprint words (~44 bits, green, filled in async; Yes always powers off immediately) (design §11) |
 | ACM dev console | bare dev shell also on USB `/dev/ttyACM0` via the android gadget (`kern_bare.acm=0` opts out); poll-multiplexed with UART (design §10/build.md) |
@@ -117,9 +117,19 @@ is battery-sensitive, so don't leave a camera page open unattended.
   mid-exchange. Coupling-dependent (weak coupling → slower card clock):
   retry cycles with Preparing/Tap/Detected cues usually land one attempt;
   card position/steadiness matters more than protocol code (all vendor
-  config arrays verified byte-identical to krux-nexus). NFC bring-up is
-  prepare-before-prompt; cancel is sticky per operation; transceive no
-  longer hides bring-ups; SC-init retries are bounded (8 s reactivate).
+  config arrays verified byte-identical to krux-nexus). Hold position
+  is empirical (touching vs ~4 cm standoff both seen flaky at times;
+  coil-center XY and steadiness matter most). A/B experiment on the
+  Dec 7 base (`184dfcd`/`da597fc`, PIN-first) confirmed core flows
+  (list/delete/load) work there — same B2s, absorbed by unbounded
+  in-hold retries — while Backup/New fail in both vintages
+  (pre-existing, never device-tested then). Decision 2026-12-08:
+  identification removed from operations (PIN-first single
+  presentation); standalone Identify Card entry + PIN-screen tip
+  instead (design §11). Light rediscover reactivates (no power
+  cycle) so SC-init retries cycle in ~1 s inside one hold, falling
+  back to bounded prepare+wait. Prepare-before-prompt; cancel
+  sticky per operation; transceive fails fast on dead links.
 * **Front camera (MT9M114B) is unsafe to try casually**: camd's `front`
   argv path (`kernel_programs_sensor=1`, `front_cmd_count=0` lets the
   kernel's `mt9m114b` driver write its own tables) was live-tested

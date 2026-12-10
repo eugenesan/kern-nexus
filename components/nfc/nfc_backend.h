@@ -27,6 +27,7 @@ int bcm2079x_bring_up(kern_nfc_t *nfc);
 int bcm2079x_prepare(kern_nfc_t *nfc);
 int bcm2079x_wait_card(kern_nfc_t *nfc);
 int bcm2079x_wait_card_timeout(kern_nfc_t *nfc, int timeout_ms);
+int bcm2079x_reactivate(kern_nfc_t *nfc);
 int bcm2079x_transceive(kern_nfc_t *nfc, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                         uint8_t *sw2);

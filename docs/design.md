@@ -495,7 +495,7 @@ evidence ultimately rests with the user.  Either accept that
 responsibility, or store device and card in separate
 tamper-evident bags (and check both seals before use).
 
-### SeedKeeper cards: trusted, identified before the PIN
+### SeedKeeper cards: trusted, identified on demand
 
 Cards are trusted — there is no pairing enforcement and nothing
 is written to the card for identification.  A malicious or swapped
@@ -503,27 +503,32 @@ card is the user's responsibility (see the tamper-bag note above):
 identification exists so the user notices a swap, not to defeat a
 hostile card — a backdoored card can ignore device entropy mixed
 on-card (new-seed flow) and can lie about its identity within the
-protocol.  Flow:
+protocol.
 
-1. Tap the card → select applet, read status.
-2. Plaintext-mode cards are refused (“Secure-channel card
-   required”): PIN and secret operations never run outside the
-   secure channel.
-3. The secure channel is established (INS 0x81) and the card’s
-   authentikey fingerprint is recovered.  On first contact this
-   runtime, two BIP39 words (22 bits of `SHA256(fingerprint)`)
-   plus a truncated hex id are shown, flagged **NEW CARD**;
-   later operations with the same card skip the dialog (volatile
-   RAM seen-set, cleared on reboot; nothing is persisted).
-4. Only after confirmation (or immediately, for a known card)
-   does the PIN field appear.  Login pins the identified
-   fingerprint: the secure channel must reproduce it before
-   VERIFY_PIN is sent, so a card swapped between identification
-   and PIN entry is refused without the PIN reaching it.
+Operations are PIN-first, single-presentation: type the PIN, tap
+the card once, and login + operation run in that one hold (select
+applet, read status, refuse plaintext-mode cards, establish the
+secure channel, pin the fingerprint recovered in that same
+presentation, then VERIFY_PIN).  Identification used to run before
+the PIN as its own presentation; on-device measurement (Dec 8)
+showed that doubling the RF handshakes per operation — with a
+mandatory card release for the touchscreen in between — compounded
+the B2 timeout failures, while the PIN-first shape worked.  The
+check is therefore opt-in:
 
-Deferred flows (backup) identify right before the write, with
-the same dialog; the typed PIN is sent only after confirmation,
-on the identified secure channel.
+- **Identify Card** (SeedKeeper menu): tap the card read-only
+  (select, status, secure-channel init), show two BIP39 words
+  (22 bits of `SHA256(fingerprint)`) plus a truncated hex id,
+  flagged **NEW CARD** on first contact this runtime (volatile
+  RAM seen-set, cleared on reboot; nothing is persisted), and
+  return.  No PIN is involved.
+- Every PIN screen recommends running Identify Card first until
+  some card was identified this runtime.  A user who skips it
+  sends the PIN to the tapped card; plaintext cards are still
+  refused and operations stay bound to the presented card.
+
+Deferred flows (backup) collect PIN, label and passphrase first;
+the write's login identifies and verifies in its one presentation.
 
 ## 12. Where the live state is
 
