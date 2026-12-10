@@ -8,12 +8,12 @@
 
 | commit | subject |
 |---|---|
-| `25219c2` | crypto_utils: streaming SHA-256 over PSA |
-| `7e93ab0` | psbt: sign UNIFIED|ALL with the unified sighash |
+| `9306780` | crypto_utils: streaming SHA-256 over PSA |
+| `52d768f` | psbt: sign UNIFIED|ALL with the unified sighash |
 
 ## What and why
 
-**Streaming SHA-256 (`25219c2`).** `crypto_sha256_begin/update/finish/
+**Streaming SHA-256 (`9306780`).** `crypto_sha256_begin/update/finish/
 abort` over `psa_hash_operation_t`, behind an opaque context so PSA types
 stay in `crypto_utils.c` (one-shot `crypto_sha256()` unchanged). Needed
 by anything that hashes assembled field-by-field data — sighash
@@ -21,7 +21,7 @@ preimages — without materialising one contiguous buffer. Same pattern
 as `fw_update.c`'s file hashing; single-use contexts, `begin` fully
 (re)initialises, every failure is a returned error.
 
-**Unified sighash (`7e93ab0`).** Support for Bitcoin Knots' opt-in
+**Unified sighash (`52d768f`).** Support for Bitcoin Knots' opt-in
 unified sighash flag (`0x20|ALL`, tagged SHA-256; the `0x20` bit is
 defined locally in `psbt_audit.c` since the pinned libwally lacks it —
 libwally itself is unmodified):

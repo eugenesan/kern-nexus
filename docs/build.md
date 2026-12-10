@@ -234,6 +234,78 @@ add `-Dprintf=kern_camera_log` for `camd.c`: GCC then treats
 lifecycle logging uses explicit `kern_camera_log()` calls.  Original
 Stage 1 verification record: [archive/STAGE1-CAMERA-IN-PROCESS.md](archive/STAGE1-CAMERA-IN-PROCESS.md).
 
+### Simulator (host)
+
+The LVGL UI simulator (`kern/simulator/`) builds the real kern pages
+for the host. The published binary lives at `artifacts/kern_simulator`
+(gitignored, like the images); run it through the wrapper, which
+defaults to a 540×960 window and a persistent data dir:
+
+```sh
+bash scripts/run-simulator.sh                 # 540x960, /tmp/kern-sim-data
+bash scripts/run-simulator.sh 320x480         # explicit size
+bash scripts/run-simulator.sh --width 1024 --height 600 --data-dir /tmp/sim-x
+```
+
+System dependencies (Debian/Ubuntu):
+
+```sh
+sudo apt install build-essential cmake libsdl2-dev   # base build
+sudo apt install libpcsclite-dev pcscd libccid       # only for the PC/SC NFC build
+```
+
+LVGL and mbedTLS come from the simulator CMake's FetchContent on first
+configure (network needed once, or a pre-populated
+`managed_components/`). Build and publish to `artifacts/kern_simulator`
+with the wrapper script (also run by `build-all.sh`):
+
+```sh
+bash scripts/build-simulator.sh            # PC/SC NFC backend ON (default)
+bash scripts/build-simulator.sh --no-pcsc  # portable binary, no NFC backend
+bash scripts/build-simulator.sh --no-publish
+```
+
+Equivalent manual build (both variants configure into
+`$KERN_NEXUS_BUILD/simulator-build`):
+
+```sh
+source scripts/env.sh
+cmake -S kern/simulator -B "$KERN_NEXUS_BUILD/simulator-build"            # no NFC
+cmake -S kern/simulator -B "$KERN_NEXUS_BUILD/simulator-build" -DKERN_SIM_PCSC=ON  # with NFC
+cmake --build "$KERN_NEXUS_BUILD/simulator-build" -j"$(nproc)"
+cp "$KERN_NEXUS_BUILD/simulator-build/kern_simulator" artifacts/kern_simulator
+```
+
+Without NFC, SeedKeeper card operations fail cleanly as "NFC device
+unavailable" and everything else is identical. With NFC (PC/SC host
+backend, `components/nfc/nfc_pcsc.c`), any CCID reader +
+ISO14443-4 card exercises the full pages/secure-channel flow
+(Identify / PIN login / status) in the simulator.
+
+Runtime requirements for the PC/SC build: `pcscd` running and able to
+open the reader. The distro daemon runs as its own user, so the reader
+needs a udev rule granting access (adjust VID:PID):
+
+```sh
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="2ce3", ATTR{idProduct}=="9567", MODE="0666"' \
+  | sudo tee /etc/udev/rules.d/99-seedkeeper-reader.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger --action=change --subsystem-match=usb
+# replug the reader if permissions do not update in place
+```
+
+Without sudo, a user-owned pcscd can run in a mount namespace (the
+reader's ACL usually already grants your user rw):
+
+```sh
+unshare -rm bash -c 'mount -t tmpfs tmpfs /var/run/pcscd; \
+  pcscd --foreground --disable-polkit & sleep 4; \
+  DISPLAY=$DISPLAY SDL_VIDEODRIVER=x11 bash scripts/run-simulator.sh 320x480'
+```
+
+Multi-interface readers (e.g. contact + contactless interfaces of one
+enclosure) are handled by trying every enumerated PC/SC reader in
+turn. The ESP-IDF firmware build never defines the PC/SC backend.
+
 ## 4. Ramdisk and boot image
 
 ```sh

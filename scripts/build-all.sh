@@ -20,8 +20,10 @@ bash scripts/test.sh
 
 # Recovery is a dev-only platform now; release signer images are bare.
 bash scripts/build-image-recovery.sh --dev
+bash scripts/build-simulator.sh
 
 echo "done:"
 echo "  artifacts/kern-nexus-recovery-dev.img (published)"
 echo "  $KERN_NEXUS_BUILD/boot-kern-recovery-dev.img"
+echo "  artifacts/kern_simulator (published)"
 echo "  (bare dev/release: scripts/build-image-bare.sh --dev|--release)"
