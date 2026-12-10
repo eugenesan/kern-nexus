@@ -104,14 +104,14 @@ export KERN_BIN
 case "$MODE" in
   standard)
     name=recovery-dev
-    OUT="$KERN_NEXUS_BUILD/ramdisk-kern-bundled" \
+    KERNEL_IMG="$KERNEL_IMG" OUT="$KERN_NEXUS_BUILD/ramdisk-kern-bundled" \
       bash components/init-stub/build-stub-ramdisk.sh --standard --bundle --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern-bundled"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
   dev)
     name=recovery-devmode
-    OUT="$KERN_NEXUS_BUILD/ramdisk-kern" \
+    KERNEL_IMG="$KERNEL_IMG" OUT="$KERN_NEXUS_BUILD/ramdisk-kern" \
       bash components/init-stub/build-stub-ramdisk.sh --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"

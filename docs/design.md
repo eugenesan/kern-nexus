@@ -433,9 +433,9 @@ every firmware update, and pairing required a card write (the
 device RAM.  The parked branch is the reference if a simpler
 PBE envelope is ever wanted.
 
-### Analyze Device State
+### Analyze Device
 
-Settings → Security → **Analyze Device State** measures the
+Settings → Security → **Analyze Device** measures the
 flashed state on a worker task.  Partitions are located by name
 via the on-device GPT (the `aboot` partition is a raw LK segment
 image — the `BOOTLDR!` container magic exists only in the factory
