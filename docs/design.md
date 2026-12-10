@@ -433,9 +433,9 @@ every firmware update, and pairing required a card write (the
 device RAM.  The parked branch is the reference if a simpler
 PBE envelope is ever wanted.
 
-### Verify Device State
+### Analyze Device State
 
-Settings → Security → **Verify Device State** measures the
+Settings → Security → **Analyze Device State** measures the
 flashed state on a worker task.  Partitions are located by name
 via the on-device GPT (the `aboot` partition is a raw LK segment
 image — the `BOOTLDR!` container magic exists only in the factory
@@ -444,11 +444,16 @@ Shown, per item, as `Name: word word` (white name, green words)
 with a short hex id and the full SHA-256 below:
 
 * the whole-device **fingerprint** first — one stable value over
-  aboot, boot/recovery logical hashes, the kern-file manifest,
-  the ramdisk manifest trio, running source and lock flag
-  (raw cache/misc excluded: both change on normal boots);
-* `aboot`, `misc` (BCB) and raw `cache` partition hashes, with
-  the bootloader lock line under the aboot header;
+  the *stored* state only: aboot, sbl1, tz, rpm, sdi, boot and
+  recovery logical hashes, the kern-file manifest (excluding the
+  per-boot `urandom.seed`) and the lock flag.  The running image's
+  manifest and source are shown separately and are **not**
+  fingerprint inputs, so any image measuring the same stored
+  state reports the same value (raw cache/misc excluded: both
+  change on normal boots);
+* `aboot`, the bootloader-chain partitions (`sbl1`, `tz`, `rpm`,
+  `sdi`), the primary GPT, `misc` (BCB) and raw `cache` hashes,
+  with the bootloader lock line under the aboot header;
 * logical Android boot-image hashes (header ‖ kernel ‖ ramdisk,
   page-aligned) for `boot` and `recovery`;
 * a `/data/kern/{nvs,flash}` file-manifest hash (stable across
@@ -458,28 +463,47 @@ with a short hex id and the full SHA-256 below:
 * the devinfo lock flag (informational only — the byte is
   writable by root code).
 
-On an unlocked bootloader this is tamper-evidence for a human
-checker, not verification: trojan firmware can display anything.
-Compare against the hashes published with the release (or a
-pinned notebook record); on any mismatch, do not enter a PIN.
+**Runtime match proves nothing.**  On an unlocked bootloader the
+flashed firmware can display anything, including your noted
+words — a match on the installed image is diagnostic only.  The
+trusted procedure is a **RAM-booted analysis**: `fastboot boot`
+the bare-dev image from your own computer (nothing is flashed;
+the chain up to `aboot` is LG-signed), open Analyze Device
+State there, and compare the fingerprint against your notebook
+note *before* entering a PIN anywhere.  Mismatch anywhere:
+do not enter a PIN.
 
 **Pre-power-off fingerprint.**  Every explicit power-off (the
 power buttons on home/login/PIN-unlock) raises the usual
-confirmation dialog with the device fingerprint words added to
-its text (`Device Fingerprint: word word`, words in green),
-filled in asynchronously by a worker measuring the stable
-inputs.  The dialog is created with a same-shaped placeholder
-so the box and buttons never move.  Tapping **Yes** powers off
-immediately at any point — measurement never blocks emergency
-shutdown; **No** cancels.  The user notes the words and
-compares them on the next boot (full Verify Device State run)
-before entering a PIN.  The automatic session-expiry power-off
-is unchanged.
+confirmation dialog with four fingerprint words added to its
+text (`Device Fingerprint: word word word word` — independent
+11-bit slices, ~44 bits, words in green), filled in
+asynchronously by a worker measuring the stable inputs.  The
+dialog is created with a same-shaped placeholder so the box and
+buttons never move.  Tapping **Yes** powers off immediately at
+any point — measurement never blocks emergency shutdown; **No**
+cancels.  The user notes the words; the next trusted comparison
+is the RAM-booted Analyze run above.  The automatic
+session-expiry power-off is unchanged.
+
+**Residual risks (accepted).**  The wipe marker armed at boot
+(kernel.md §3.2) cannot cover an attacker who holds Vol-Down and
+`fastboot boot`s a RAM dumper before any kern code runs — an
+inherent limit of the unlocked bootloader.  Device and card are
+both swappable by anyone with unsupervised access: tamper
+evidence ultimately rests with the user.  Either accept that
+responsibility, or store device and card in separate
+tamper-evident bags (and check both seals before use).
 
 ### SeedKeeper cards: trusted, identified before the PIN
 
 Cards are trusted — there is no pairing enforcement and nothing
-is written to the card for identification.  Flow:
+is written to the card for identification.  A malicious or swapped
+card is the user's responsibility (see the tamper-bag note above):
+identification exists so the user notices a swap, not to defeat a
+hostile card — a backdoored card can ignore device entropy mixed
+on-card (new-seed flow) and can lie about its identity within the
+protocol.  Flow:
 
 1. Tap the card → select applet, read status.
 2. Plaintext-mode cards are refused (“Secure-channel card

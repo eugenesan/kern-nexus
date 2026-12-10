@@ -83,8 +83,8 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
 | SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space; cards trusted, identified read-only before the PIN (words + NEW flag, SC-only); card asked for when the write is ready |
-| Verify Device State | Settings → Security page: whole-device fingerprint + partition hashes (GPT-located aboot/boot/recovery/cache/misc), kern file manifest, lock flag, running-source match — white names, green words, short ids/full SHA-256 for external comparison (design §11) |
-| Power-off fingerprint | every explicit power-off confirm dialog shows the device fingerprint words (filled in async; Yes always powers off immediately) (design §11) |
+| Analyze Device State | Settings → Security page: whole-device fingerprint (stored state only) + GPT-located partition hashes (aboot/sbl1/tz/rpm/sdi/boot/recovery/cache/misc/GPT), kern file manifest, lock flag, running-source match — white names, green words, short ids/full SHA-256. Runtime display is diagnostic only; the trusted check is the RAM-booted (`fastboot boot`) run (design §11) |
+| Power-off fingerprint | every explicit power-off confirm dialog shows 4 fingerprint words (~44 bits, green, filled in async; Yes always powers off immediately) (design §11) |
 | ACM dev console | bare dev shell also on USB `/dev/ttyACM0` via the android gadget (`kern_bare.acm=0` opts out); poll-multiplexed with UART (design §10/build.md) |
 | unified sighash | digest in `kern/main/core`, PSBT signing (ECDSA + taproot key/script path), `UNIFIED\|ALL` gate + label, 166 vectors |
 | host tests | `scripts/test.sh` (sighash, SeedKeeper incl. applet-emulator flows, cUR out-of-tree, QR/k_quirc and kern suites) |
@@ -329,9 +329,11 @@ from it are the ones listed here.)
 10. **Push** the squashed masters (§8) when told to.
 11. **Cache wipe + remaining smoke tests**: delete the parked
     sealed state via the dev CLI (UART or ACM), then confirm
-    clean first-boot; Verify Device State values vs host-computed
-    hashes.  Trusted-card flows, Verify page/dialog and ACM are
-    device-verified 2026-12-08 (design §11).
+    clean first-boot; Analyze values vs host-computed hashes;
+    two consecutive boots give the same fingerprint (1c closed).
+    Trusted-card flows, Analyze page/dialog and ACM are
+    device-verified 2026-12-08 (design §11).  Follow-up review
+    dispositions: `research/kern-nexus-followup-review.md`.
 12. **Parked feature branch** `feature/sealed-vault-pairing-20261208`
     (outer + kern): sealed store + enforceable pairing, superseded
     by the master model in design §11.  Revive only in redesigned
@@ -347,8 +349,8 @@ plus trusted-card identification and Verify Device State.
 
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
-| outer | `master` — ahead 25 (`fbc41b3` ACM console + this docs refresh) | `184dfcd` (pre-audit) | `master-20261206` (`16be8ad`) |
-| kern | `master` — ahead 16 (`7650496` known-card dialog skip) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`) |
+| outer | `master` — ahead 27+ (`4865723` wipe-arm docs + follow-up fixes) | `184dfcd` (pre-audit) | `master-20261206` (`16be8ad`) |
+| kern | `master` — ahead 16+ (`7650496` known-card dialog skip + follow-up fixes) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
 
