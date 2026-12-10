@@ -171,8 +171,8 @@ if(KERN_CAMERA_IN_PROCESS)
       PROPERTIES COMPILE_DEFINITIONS "main=camd_main;KRUX_RELEASE=1")
   endif()
 endif()
-file(GLOB NFC_SOURCES "${PORT_DIR}/../../components/nfc/*.c")
-file(GLOB SEEDKEEPER_SOURCES "${PORT_DIR}/../../components/seedkeeper/*.c")
+file(GLOB NFC_SOURCES "${PORT_DIR}/../../kern/components/nfc/*.c")
+file(GLOB SEEDKEEPER_SOURCES "${PORT_DIR}/../../kern/components/seedkeeper/*.c")
 
 set(SIM_STUB_SOURCES
     "${SIM_PLATFORM}/esp_idf_stubs/stubs.c"
@@ -231,8 +231,8 @@ target_include_directories(kern-nexus PRIVATE
     "${KERN_DIR}/components"
     "${KERN_DIR}/components/libwally-core"
     "${KERN_DIR}/components/libwally-core/upstream"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../components/seedkeeper"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../components/nfc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../kern/components/seedkeeper"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../kern/components/nfc"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../components/camera"
     "${KERN_DIR}/components/libwally-core/upstream/include"
     "${KERN_DIR}/components/libwally-core/upstream/src"
