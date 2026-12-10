@@ -161,7 +161,8 @@ The CMake target compiles:
   component and hardware-specific BSPs;
 * `kern/components/{libwally-core,cUR,k_quirc,bbqr,deflate_codec,bip138,secure_memory}`;
 * `components/nexus5/platform/**` — fbdev/evdev/BSP/power/FreeRTOS/NVS shims;
-* `components/camera/**`, `components/nfc/**`, `components/seedkeeper/**`;
+* `components/camera/**`;
+* `kern/components/{seedkeeper,nfc}/**` (internal since the Dec 10 rebase);
 * LVGL 9.5 with fbdev/evdev.
 
 It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.

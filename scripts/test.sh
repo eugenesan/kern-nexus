@@ -17,7 +17,7 @@ fi
 
 # kern's QR test links cUR; keep its objects out of the submodule.
 export UR_BUILD="${UR_BUILD:-$KERN_NEXUS_BUILD/cur-test}"
-make -C "$ROOT/components/seedkeeper/test" test
+make -C "$ROOT/kern/components/seedkeeper/test" test
 bash "$ROOT/scripts/build-cur-tests.sh"
 if [ -x "$ROOT/kern/scripts/test.sh" ]; then
   (cd "$ROOT/kern" && ./scripts/test.sh)
