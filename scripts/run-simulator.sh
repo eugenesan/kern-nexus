@@ -7,9 +7,12 @@
 # Defaults: 540x960 (wave_43-class panel; the simulator's own --width/
 # --height defaults are board-sized, this pins a readable window).
 # Data persists under ${KERN_SIM_DATA:-/tmp/kern-sim-data} unless
-# --data-dir is given.  The published binary is built without the
-# PC/SC NFC backend; for a PC/SC build see kern/simulator/CMakeLists.txt
-# (KERN_SIM_PCSC=ON) and docs/build.md.
+# --data-dir is given.  The published binary is built WITH the PC/SC
+# NFC backend (KERN_SIM_PCSC=ON): it needs libpcsclite and a running
+# pcscd that can open the reader (udev MODE=0666 for the reader, or
+# run pcscd + this script inside a user namespace -- see
+# kern/components/nfc/nfc_pcsc.c).  Without them, SeedKeeper card
+# operations fail cleanly as "NFC device unavailable".
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/artifacts/kern_simulator"
