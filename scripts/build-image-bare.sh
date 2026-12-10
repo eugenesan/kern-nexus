@@ -123,6 +123,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
+    cp -f "$BUILD_DIR/reboot-bootloader" "$KERN_NEXUS_BUILD/reboot-bootloader" 2>/dev/null || true
 fi
 [ -x "$KERN_BIN_BARE" ] || { echo "no bare kern binary at $KERN_BIN_BARE (unset SKIP_KERN)" >&2; exit 1; }
 
@@ -173,12 +174,22 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
                 echo "dir /root 700 0 0"
                 echo "file /bin/busybox $BUSYBOX_BIN 755 0 0"
                 echo "slink /bin/sh busybox 777 0 0"
+                if [ -x "$KERN_NEXUS_BUILD/reboot-bootloader" ]; then
+                    echo "file /bin/reboot-bootloader $KERN_NEXUS_BUILD/reboot-bootloader 755 0 0"
+                fi
                 for app in ls cat echo mount umount mkdir rm cp mv ln touch chmod \
                            dmesg ps free sync kill killall pidof id uname sleep \
                            hexdump md5sum sha256sum base64 hostname reboot poweroff halt \
                            grep dd head tail od sed awk xargs find stat du df wc \
                            timeout truncate uptime sysctl top vi tar gunzip unzip \
-                           cpio hexedit i2cget i2cset devmem setsid seq yes mkfs.ext2; do
+                           cpio hexedit i2cget i2cset devmem setsid seq yes mkfs.ext2 \
+                           gzip zcat bzip2 bunzip2 bzcat xz unxz lzma unlzma xzcat lzcat \
+                           hd strings stty tty clear reset less more tee cmp diff env \
+                           printenv whoami which readlink realpath basename dirname expr \
+                           sort split tac uniq cut paste comm sha1sum sha512sum cksum \
+                           chown chgrp mknod mkfifo mktemp rmdir unlink usleep date \
+                           flock watchdog pgrep pkill mountpoint getopt lsusb blkid \
+                           fallocate fstrim test true false printf rx; do
                     echo "slink /bin/$app busybox 777 0 0"
                 done
             } >> "$LIST"

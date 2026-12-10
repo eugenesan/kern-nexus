@@ -17,6 +17,7 @@
 #include "bare_init.h"
 
 #include <dirent.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -334,6 +335,8 @@ static void shell_help(int fd) {
                   "  ps                   list processes (pid, state, cmdline)\r\n"
                   "  stack                kernel stacks of all threads\r\n"
                   "  touch <path>         create an empty file\r\n"
+                  "  relaunch [path]      exec the pushed kern binary in place\r\n"
+                  "                       (default /data/kern-nexus.new)\r\n"
                   "  reboot [bootloader|recovery|android]\r\n"
                   "                       restart (default: bootloader)\r\n"
                   "  poweroff             power off (no-wipe kernels only;\r\n"
@@ -533,6 +536,14 @@ static void shell_ps(int fd, int with_stacks) {
  * exits.  The native shell ignores SIGINT while busybox runs (both
  * share the tty foreground): Ctrl-C must hit busybox's jobs, not us. */
 static void shell_busybox(int fd) {
+  /* The transport fd is O_NONBLOCK for the poll loop; busybox sh
+   * (and children like base64 -d during a push) must see blocking
+   * stdin or reads return EAGAIN/EOF mid-stream and the shell
+   * dies.  Clear it for the child; the parent poll loop is
+   * unaffected (poll still gates reads). */
+  int fl = fcntl(fd, F_GETFL);
+  if (fl >= 0)
+    fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
   pid_t pid = fork();
   if (pid < 0) {
     shell_print(fd, "sh: fork: %s\r\n", strerror(errno));
@@ -631,6 +642,74 @@ static void shell_dispatch(int fd, char *line) {
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
                 LINUX_REBOOT_CMD_POWER_OFF, NULL) != 0)
       shell_print(fd, "poweroff failed: %s (kern continues)\r\n", strerror(errno));
+  } else if (strcmp(cmd, "relaunch") == 0) {
+    const char *path = (arg && *arg) ? arg : "/data/kern-nexus.new";
+    struct stat st;
+    unsigned char magic[4] = {0};
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = f >= 0 ? read(f, magic, sizeof(magic)) : -1;
+    int is_x = f >= 0 && fstat(f, &st) == 0 && (st.st_mode & 0111);
+
+    if (f >= 0)
+      close(f);
+    if (n != (ssize_t)sizeof(magic) || magic[0] != 0x7f || magic[1] != 'E' ||
+        magic[2] != 'L' || magic[3] != 'F' || !is_x) {
+      shell_print(fd, "relaunch: %s is not an executable ELF (kern continues)\r\n",
+                  path);
+      return;
+    }
+    /* Reap this image's children (camd, orphaned shells) so the
+     * new image does not run alongside leftovers from the old one
+     * (two camd instances fighting over the camera, a stale busybox
+     * sh holding the tty).  SIGTERM sweep, brief grace, SIGKILL
+     * sweep; exec discards the rest either way. */
+    {
+      for (int pass = 0; pass < 2; pass++) {
+        DIR *proc = opendir("/proc");
+        pid_t self_pid = getpid();
+        int sig = pass == 0 ? SIGTERM : SIGKILL;
+
+        if (!proc)
+          break;
+        struct dirent *de;
+        while ((de = readdir(proc)) != NULL) {
+          if (!isdigit((unsigned char)de->d_name[0]))
+            continue;
+          char spath[64];
+          char sbuf[256];
+          snprintf(spath, sizeof(spath), "/proc/%s/stat", de->d_name);
+          int pf = open(spath, O_RDONLY | O_CLOEXEC);
+          if (pf < 0)
+            continue;
+          ssize_t rn = read(pf, sbuf, sizeof(sbuf) - 1);
+          close(pf);
+          if (rn <= 0)
+            continue;
+          sbuf[rn] = '\0';
+          char *rp = strrchr(sbuf, ')');
+          char state = 0;
+          int ppid = 0;
+          pid_t pid = (pid_t)atoi(de->d_name);
+
+          if (!rp || sscanf(rp + 2, "%c %d", &state, &ppid) != 2)
+            continue;
+          if (ppid == self_pid && pid != self_pid)
+            kill(pid, sig);
+        }
+        closedir(proc);
+        usleep(300000);
+      }
+    }
+    shell_print(fd, "relaunching kern from %s...\r\n", path);
+    bare_fb_clear();
+    sync();
+    {
+      char *const argv[] = {"/init", NULL};
+      char *const envp[] = {"PATH=/bin:/sbin", "HOME=/root", NULL};
+      execve(path, argv, envp);
+    }
+    shell_print(fd, "relaunch: execve failed: %s (kern continues)\r\n",
+                strerror(errno));
   } else if (strcmp(cmd, "exit") == 0 || strcmp(cmd, "quit") == 0) {
     shell_write_all(fd, "exit refused: the bare shell must stay alive; use reboot/poweroff\r\n");
   } else {
