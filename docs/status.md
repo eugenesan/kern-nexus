@@ -1,6 +1,6 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-12-08 (masters rebuilt: sealed-store/pairing parked; Verify Device State + trusted-card identification + pre-power-off fingerprint added; ACM dev console).  This is the short, current
+**Date:** 2026-12-09 (masters rebuilt 2026-12-08: sealed-store/pairing parked; Verify Device State + trusted-card identification + pre-power-off fingerprint added; ACM dev console.  Dec 9: seed-entry/keyboard UI tuning finished in the simulator and squashed — see §8).  This is the short, current
 picture and the new-session entry point; [design.md](design.md) is the
 design, this document is what is true today.
 
@@ -428,8 +428,8 @@ plus trusted-card identification and Verify Device State.
 
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
-| outer | `master` — ahead 27+ (`4865723` wipe-arm docs + follow-up fixes) | `184dfcd` (pre-audit) | `master-20261206` (`16be8ad`) |
-| kern | `master` — ahead 16+ (`7650496` known-card dialog skip + follow-up fixes) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`) |
+| outer | `master` — ahead 84+ (Dec 9 UI squash pointer + upstream PR cover letter, below) | `184dfcd` (pre-audit) | `master-20261206` (`16be8ad`) |
+| kern | `master` `27eae69` — Dec 9 UI work squashed to 5 commits over `947fb1b` (tree-identical to pre-squash `0ab27c8`); upstreamable 4 also on `master-upstream` (`4f58e3d` on `odudex/master` `79dd95f`, PR text in `docs/archive/upstream-pr-ui.md`) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`); `backup/master-20261209-215149` (`0ab27c8`, pre-squash UI stack; tag + bundle alongside) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
 
