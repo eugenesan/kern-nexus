@@ -105,14 +105,14 @@ case "$MODE" in
   standard)
     name=recovery-dev
     KERNEL_IMG="$KERNEL_IMG" OUT="$KERN_NEXUS_BUILD/ramdisk-kern-bundled" \
-      bash components/init-stub/build-stub-ramdisk.sh --standard --bundle --force
+      bash components/init-stub/build-recovery-ramdisk.sh --standard --bundle --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern-bundled"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
   dev)
     name=recovery-devmode
     KERNEL_IMG="$KERNEL_IMG" OUT="$KERN_NEXUS_BUILD/ramdisk-kern" \
-      bash components/init-stub/build-stub-ramdisk.sh --force
+      bash components/init-stub/build-recovery-ramdisk.sh --force
     RAMDISK="$KERN_NEXUS_BUILD/ramdisk-kern"
     OUT="$KERN_NEXUS_BUILD/boot-kern-${name}.img"
     ;;
@@ -122,7 +122,7 @@ case "$MODE" in
     ;;
 esac
 
-RAMDISK="$RAMDISK" bash components/init-stub/make-boot-image.sh \
+RAMDISK="$RAMDISK" bash scripts/make-boot-image.sh \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
     "$KERNEL_IMG" "$OUT"
 

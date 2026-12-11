@@ -231,7 +231,7 @@ BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
 EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE" \
 RAMDISK="$WORK/ramdisk.cpio.gz" \
-    bash components/init-stub/make-boot-image.sh \
+    bash scripts/make-boot-image.sh \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
     "$KERNEL_IMG" "$OUT"
 

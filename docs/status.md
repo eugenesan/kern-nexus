@@ -310,10 +310,12 @@ performance work.
   generator is `kern/tools/gen_unified_sighash_vectors.py`.  (The
   former outer `components/unified-sighash/` was dropped once the
   generator moved into kern.)
-* `components/init-stub` is boot/ramdisk glue (init stub, ramdisk
-  builder, boot-image packer), not a kern component.  The `kern-init`
-  binary is built into `$KERN_NEXUS_BUILD`, not into the component
-  tree.
+* `components/init-stub` is recovery-ramdisk glue only (kern-init
+  stub, ramdisk builder, runtime scripts; see its README), not a kern
+  component and unused by the bare shipping path — boot-image packing
+  lives in `scripts/make-boot-image.sh` + `scripts/bootimg.py`.  The
+  `kern-init` binary is built into `$KERN_NEXUS_BUILD`, not into the
+  component tree.
 * cUR is an upstream submodule and is left unmodified.  Its host test
   suite is built from a copy under `$KERN_NEXUS_BUILD/cur` by
   `scripts/build-cur-tests.sh`, so `src/obj` and `src/libur.a` are never

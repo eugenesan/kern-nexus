@@ -322,7 +322,7 @@ variant kernel when it is missing or its wipe config does not match, and
 verifies the config either way; `SKIP_KERNEL=1` skips the build.
 
 The script builds the init stub (into `/tmp/kern-nexus`, not
-`components/init-stub/stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
+`components/init-stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
 firmware, and then makes the boot image:
 
 ```

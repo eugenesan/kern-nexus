@@ -19,10 +19,10 @@
 #   ./make-boot-image.sh [TEMPLATE.img] [KERNEL] [OUT.img]
 #
 # RAMDISK=path selects a different ramdisk, for example the one built
-# with build-stub-ramdisk.sh --bundle (/tmp/kern-nexus/artifacts/build/ramdisk-kern-bundled).
+# with build-recovery-ramdisk.sh --bundle (/tmp/kern-nexus/artifacts/build/ramdisk-kern-bundled).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/../.." && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 TEMPLATE=${1:-$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img}
 # The kernel the shipped boot-stub.img pairs with.  It is NOT the same
@@ -48,7 +48,7 @@ if [ "${SKIP_TEMPLATE_CHECK:-0}" != "1" ]; then
         echo "   (SKIP_TEMPLATE_CHECK=1 to override deliberately)" >&2; exit 1; }
 fi
 [ -f "$KERNEL" ]    || { echo "no kernel at $KERNEL" >&2; exit 1; }
-[ -f "$RAMDISK" ]   || { echo "no stub ramdisk at $RAMDISK (run build-stub-ramdisk.sh)" >&2; exit 1; }
+[ -f "$RAMDISK" ]   || { echo "no stub ramdisk at $RAMDISK (run build-recovery-ramdisk.sh)" >&2; exit 1; }
 
 rm -rf "$WORK"; mkdir -p "$WORK"
 python3 "$HERE/bootimg.py" unpack "$TEMPLATE" "$WORK" >/dev/null

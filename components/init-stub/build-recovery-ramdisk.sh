@@ -5,7 +5,7 @@
 # TWRP kept as recovery.stock.  The standard image bundles kern in
 # /opt/kern; the development image runs /data/kern on demand.
 #
-# Usage: ./build-stub-ramdisk.sh [--force] [--bundle] [--standard] [TWRP.img]
+# Usage: ./build-recovery-ramdisk.sh [--force] [--bundle] [--standard] [TWRP.img]
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -56,12 +56,12 @@ if command -v "$STRIP" >/dev/null 2>&1; then
 fi
 
 # The stub, TWRP, and the sideload child's hardcoded /sbin/recovery path.
-# The stub is built outside the source tree: components/init-stub/stub/ holds the
-# scripts and the init rc, not build products.
+# The stub is built outside the source tree: this directory holds the
+# runtime scripts and the init rc, not build products.
 STUB_FLAGS=""
 [ "$STANDARD" = "1" ] && STUB_FLAGS="--standard"
 STUB_BIN="${KERN_NEXUS_BUILD:-${TMPDIR:-/tmp}/kern-nexus}/kern-init"
-bash "$HERE/build-stub-init.sh" $STUB_FLAGS "$STUB_BIN" >/dev/null
+bash "$HERE/build-kern-init.sh" $STUB_FLAGS "$STUB_BIN" >/dev/null
 mv "$WORK/rd/sbin/recovery" "$WORK/rd/sbin/recovery.stock"
 cp "$STUB_BIN" "$WORK/rd/sbin/kern-init"
 chmod 755 "$WORK/rd/sbin/kern-init" "$WORK/rd/sbin/recovery.stock"
@@ -75,10 +75,10 @@ setprop ctl.start kern-firmware
 echo "kern is starting"
 SCRIPT
 chmod 755 "$WORK/rd/sbin/start-kern"
-cp "$HERE/stub/start-adb" "$WORK/rd/sbin/start-adb"
-cp "$HERE/stub/start-serial" "$WORK/rd/sbin/start-serial"
+cp "$HERE/start-adb" "$WORK/rd/sbin/start-adb"
+cp "$HERE/start-serial" "$WORK/rd/sbin/start-serial"
 chmod 755 "$WORK/rd/sbin/start-adb" "$WORK/rd/sbin/start-serial"
-cp "$HERE/stub/init.recovery.service.rc" "$WORK/rd/init.recovery.service.rc"
+cp "$HERE/init.recovery.service.rc" "$WORK/rd/init.recovery.service.rc"
 
 # TWRP's system() goes through /bin/sh; /bin -> /system/bin.
 mkdir -p "$WORK/rd/system/bin"
