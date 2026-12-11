@@ -200,8 +200,8 @@ to all of them.
 ### 1.5 Tests
 
 * `make -C kern/main/core/test` compiles the firmware files and passes all 166
-  vectors (`test_unified_sighash.c`/`test_unified_sighash_vectors.c`, moved here from `components/unified-sighash`,
-  which keeps only the generator).
+  vectors (`test_unified_sighash.c`/`test_unified_sighash_vectors.c`;
+  generator at `kern/tools/gen_unified_sighash_vectors.py`).
 * `kern/main/core/test/test_psbt_classify.c` signs a P2WPKH and a BIP86
   PSBT with `0x21` and verifies each signature under the expected unified
   digest.  Run the whole set with `bash scripts/test.sh`.

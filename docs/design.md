@@ -46,9 +46,9 @@ The target use is an air-gapped signer, not a general-purpose phone.
 ```
 kern-nexus/
   kern/                 upstream kern (C, LVGL, libwally-core, cUR, k_quirc)
-  components/           target components: nexus5 platform, camera, nfc,
-                        seedkeeper, init-stub (boot/ramdisk), linux (kernel
-                        patches/profiles/builder), unified-sighash (vector generator)
+  components/           target components: nexus5 platform, camera,
+                        init-stub (boot/ramdisk), linux (kernel
+                        patches/profiles/builder)
   scripts/              build, image and deploy wrappers + host helpers
   linux/                kernel tree (submodule, airgap-cam-wipe)
   artifacts/            TWRP template (tracked) + published images (gitignored)

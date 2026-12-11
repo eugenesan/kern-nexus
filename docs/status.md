@@ -304,12 +304,12 @@ performance work.
   and platform layer; folding it into kern's ESP-IDF build is possible
   (the simulator is precedent) but not worth the merge friction while
   the camera is still being integrated.
-* `components/unified-sighash` is **not** a firmware component.  The
-  166-vector host test moved into kern's core suite
+* The 166-vector unified-sighash host test lives in kern's core suite
   (`kern/main/core/test/test_unified_sighash.c`,
-  `test_unified_sighash_vectors.c`, built by
-  `scripts/test.sh`); `components/unified-sighash/` keeps only the
-  vector generator and README.
+  `test_unified_sighash_vectors.c`, built by `scripts/test.sh`); its
+  generator is `kern/tools/gen_unified_sighash_vectors.py`.  (The
+  former outer `components/unified-sighash/` was dropped once the
+  generator moved into kern.)
 * `components/init-stub` is boot/ramdisk glue (init stub, ramdisk
   builder, boot-image packer), not a kern component.  The `kern-init`
   binary is built into `$KERN_NEXUS_BUILD`, not into the component
