@@ -162,7 +162,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ## 3. Design decisions that are easy to get wrong
 
-* **AE/AF live in the bridge** (`components/nexus5/platform/app_video_camera.c`),
+* **AE/AF live in the bridge** (`components/nexus5/app_video_camera.c`),
   not in camd: Krux's controller ported to C, with a settle window after
   each change, a two-frame same-side gate, locking, and a manual hold of
   ~5 s.  camd only applies exposure/gain/luma and reports the sweep flag.

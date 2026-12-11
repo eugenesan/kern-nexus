@@ -145,7 +145,7 @@ set(SECURE_SOURCES
     "${KERN_DIR}/components/secure_memory/secure_memory.c"
     "${KERN_DIR}/components/secure_memory/secret_alloc.c")
 
-file(GLOB PORT_SOURCES "${PORT_DIR}/platform/*.c")
+file(GLOB PORT_SOURCES "${PORT_DIR}/*.c")
 # reboot_bootloader.c is a standalone helper binary (own main), not
 # part of kern-nexus; it is built as its own executable below.
 list(FILTER PORT_SOURCES EXCLUDE REGEX "/reboot_bootloader\\.c$")
@@ -298,9 +298,9 @@ set_target_properties(kern-nexus PROPERTIES
 )
 
 # CLI reboot-to-bootloader helper for the dev shell (see
-# platform/reboot_bootloader.c); copied into the bare ramdisk by
+# reboot_bootloader.c); copied into the bare ramdisk by
 # scripts/build-image-bare.sh.
-add_executable(reboot-bootloader platform/reboot_bootloader.c)
+add_executable(reboot-bootloader reboot_bootloader.c)
 set_target_properties(reboot-bootloader PROPERTIES
     OUTPUT_NAME reboot-bootloader
     LINK_FLAGS "-static"

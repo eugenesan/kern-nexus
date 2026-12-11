@@ -8,7 +8,7 @@
 # the checkout); the result is $KERN_NEXUS_BUILD/busybox-armhf, a
 # statically linked ARM binary the bare image carries as /bin/busybox
 # (the native kern shell forks it via its `sh` command; see
-# components/nexus5/platform/bare_init.c).  The TWRP ramdisk's own toybox is
+# components/nexus5/bare_init.c).  The TWRP ramdisk's own toybox is
 # Bionic-dynamic (/sbin/linker, Android 28), which a bare kernel cannot
 # run without also embedding the linker and libc — a static build from
 # source is cleaner for both busybox and toybox.

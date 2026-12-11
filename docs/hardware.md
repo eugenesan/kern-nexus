@@ -138,7 +138,7 @@ they differ from `CAMERA_INPUT_WIDTH/HEIGHT`; do not force the sensor to
 crop/scale in the port, not in the sensor path.
 
 **Resolved.**  The Nexus 5 path publishes **Y8 960×1280**: the bridge
-(`components/nexus5/platform/app_video_camera.c`) reads it from camd and the
+(`components/nexus5/app_video_camera.c`) reads it from camd and the
 scanner crops/scales the Y plane on the CPU, skipping the PPA.  The
 preview is an `L8` LVGL image; the decoder gets the native frame.  The
 entropy page takes a 1:1 central 800×800 crop, flipped 180° to match the

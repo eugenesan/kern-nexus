@@ -160,7 +160,7 @@ The CMake target compiles:
 * `kern/main/**` (core, pages, QR, UI) — excluding the ESP `video`
   component and hardware-specific BSPs;
 * `kern/components/{libwally-core,cUR,k_quirc,bbqr,deflate_codec,bip138,secure_memory}`;
-* `components/nexus5/platform/**` — fbdev/evdev/BSP/power/FreeRTOS/NVS shims;
+* `components/nexus5/**` — fbdev/evdev/BSP/power/FreeRTOS/NVS shims;
 * `components/camera/**`;
 * `kern/components/{seedkeeper,nfc}/**` (internal since the Dec 10 rebase);
 * LVGL 9.5 with fbdev/evdev.

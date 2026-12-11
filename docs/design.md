@@ -169,7 +169,7 @@ implementation).  See [hardware.md](hardware.md) for the exact nodes and
 
 The camera is a C component, not a Python daemon.  Today it runs as a
 small static binary, `camd`, spawned by the port layer; the bridge in
-`components/nexus5/platform/app_video_camera.c` reads Y8 frames from its socket
+`components/nexus5/app_video_camera.c` reads Y8 frames from its socket
 and exposes the `app_video_*` functions kern already calls:
 
 ```c
