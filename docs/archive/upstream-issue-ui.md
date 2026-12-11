@@ -1,7 +1,7 @@
-# Issue draft: seed entry and keyboard ergonomics
+# Feature/Improvement draft: seed entry and keyboard ergonomics
 
-> Draft for GitHub (to be opened before/with the UI PR). Problem-first;
-> implementation follows in the linked PR.
+## Diff
+https://github.com/odudex/Kern/compare/master...eugenesan:Kern:master-upstream-ui
 
 ## Problem
 

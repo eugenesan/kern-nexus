@@ -1,6 +1,7 @@
-# Issue draft: SeedKeeper smartcard support
+# Feature/Improvement draft: SeedKeeper smartcard support
 
-> Draft for GitHub (to be opened before/with the SeedKeeper PR).
+## Diff
+https://github.com/odudex/Kern/compare/master...eugenesan:Kern:master-upstream-sk
 
 ## Problem
 

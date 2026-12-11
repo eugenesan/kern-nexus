@@ -1,6 +1,7 @@
-# Issue draft: support signing UNIFIED|ALL (unified sighash)
+# Feature/Improvement draft: support signing UNIFIED|ALL (unified sighash)
 
-> Draft for GitHub (to be opened before/with the unified-sighash PR).
+## Diff
+https://github.com/odudex/Kern/compare/master...eugenesan:Kern:master-upstream-ush
 
 ## Problem
 
