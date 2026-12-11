@@ -1,21 +1,21 @@
 # Proposed upstream PR: seed-entry and keyboard UI improvements
 
 > Drafted 2026-12-09. Branch `master-upstream-ui` in the kern fork, based on
-> `odudex/master` (`79dd95f`). Four commits, each independently reviewable;
+> `odudex/master` (`d20497f`). Four commits, each independently reviewable;
 > the last is cosmetic and can be dropped without touching the rest.
 
 ## Commits
 
 | commit | subject |
 |---|---|
-| `1a338e7` | ui: row-based keyboard sizing infrastructure |
-| `cea65e5` | ui: candidate strip + entered-words panel for seed entry |
-| `1205825` | ui: lv_keyboard polish - one-shot shift, caps-lock, pagination |
-| `99d17ae` | ui: amber accent FF6600 -> FF9900 |
+| `0816efe` | ui: row-based keyboard sizing infrastructure |
+| `1f42d21` | ui: candidate strip + entered-words panel for seed entry |
+| `7d11b24` | ui: lv_keyboard polish - one-shot shift, caps-lock, pagination |
+| `fd3892c` | ui: amber accent FF6600 -> FF9900 |
 
 ## What and why
 
-**Keyboard sizing (`1a338e7`).** `theme_keyboard_height(top_y, rows)` is now
+**Keyboard sizing (`0816efe`).** `theme_keyboard_height(top_y, rows)` is now
 the single source for every keyboard surface (seed `ui_keyboard`, LVGL
 text/PIN keyboards, numeric and path keypads). Height is rows of standard
 button height, shrunk only to fit below the reserved band — screen-fraction
@@ -28,7 +28,7 @@ Page titles also step down a font size when they would otherwise wrap
 to two lines inside the corner-button band (e.g. "Card Secrets" at
 240px wide previously spilled into the content below).
 
-**Seed entry (`cea65e5`).** Electrum-style entry in the shared
+**Seed entry (`1f42d21`).** Electrum-style entry in the shared
 `ui_keyboard`: a live candidate strip above the keypad applies a word on
 tap (OK applies only an unambiguous prefix); an entered-words wrap panel
 sits above the edit line (tap a chip to edit it, long-press to delete).
@@ -46,7 +46,7 @@ the same screen as New → From SeedKeeper (the
 buttons are hidden at creation in that mode and the Load callback
 guarded).
 
-**Text/PIN keyboards (`1205825`).** In `input_helpers.c`'s compact
+**Text/PIN keyboards (`7d11b24`).** In `input_helpers.c`'s compact
 `lv_keyboard` maps: arrow-icon shift (`↑`/`↓`) with one-shot semantics,
 double-tap (400 ms) for caps-lock with the shift button drawn filled
 (located by glyph, not fixed id); Gboard-style two-page symbol
@@ -61,9 +61,13 @@ Numeric pages are remapped (page 1 `@#$_&-+()/` + `*"':;!?` + `,.`;
 page 2 `` ~`|_^-={}\ `` + `%"':;[]` + `<>`); every printable ASCII
 symbol remains reachable, `&` included.
 
-**Amber accent (`99d17ae`).** `FF6600` → `FF9900` separates the orange
+**Amber accent (`fd3892c`).** `FF6600` → `FF9900` separates the orange
 highlight ("changed but valid") from pure red errors at small sizes.
 Taste call; separate commit so it can be dropped.
+
+## Security & air-gap impact
+
+No new persisted secrets and no network/radio surface: seed entry buffers stay in the existing wiped page structs, the candidate filter bound rises to 32 entries, and the editor's display-only mode cannot modify wallet state. Air-gap model unchanged.
 
 ## Testing
 

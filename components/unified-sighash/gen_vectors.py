@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate kern/main/core/test/vectors.c from the embit unified-sighash vectors."""
+"""Generate kern/main/core/test/test_unified_sighash_vectors.c from the embit unified-sighash vectors."""
 import json
 import sys
 from pathlib import Path
 
 src = Path(sys.argv[1] if len(sys.argv) > 1 else
            "/home/user/Develop/src/krux-nexus/krux/vendor/embit/tests/tests/data/unified_sighash.json")
-out = Path(__file__).resolve().parents[2] / "kern/main/core/test/vectors.c"
+out = Path(__file__).resolve().parents[2] / "kern/main/core/test/test_unified_sighash_vectors.c"
 data = json.loads(src.read_text())
 header, rows = data[0], data[1:]
 assert header == ["scriptCode", "rawTx", "inIdx", "hashType", "scriptType",
@@ -20,6 +20,7 @@ lines = [
     "struct tvec { const char *script_code; const char *rawtx;",
     "  unsigned in_idx, hash_type, script_type; size_t nspent;",
     f"  struct tvec_spent spent[{max_spent}]; const char *expected; }};",
+    "/* clang-format off */",
     "const struct tvec tvecs[] = {",
 ]
 for row in rows:
@@ -29,6 +30,7 @@ for row in rows:
     lines.append('  {"%s", "%s", %d, %d, %d, %d, {%s}, "%s"},' %
                  (sc, raw, idx, ht, st, len(spent), parts, expected))
 lines += ["};",
+          "/* clang-format on */",
           "const size_t tvec_count = sizeof(tvecs) / sizeof(tvecs[0]);",
           ""]
 out.write_text("\n".join(lines))

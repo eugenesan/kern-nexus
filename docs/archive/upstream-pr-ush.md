@@ -1,19 +1,19 @@
 # Proposed upstream PR: unified (opt-in) sighash signing
 
 > Drafted 2026-12-09. Branch `master-upstream-ush` in the kern fork, based
-> on `odudex/master` (`79dd95f`). Two commits; the first is a generic
+> on `odudex/master` (`d20497f`). Two commits; the first is a generic
 > crypto_utils addition that stands on its own.
 
 ## Commits
 
 | commit | subject |
 |---|---|
-| `9306780` | crypto_utils: streaming SHA-256 over PSA |
-| `52d768f` | psbt: sign UNIFIED|ALL with the unified sighash |
+| `16ef2c3` | crypto_utils: streaming SHA-256 over PSA |
+| `50aa59f` | psbt: sign UNIFIED|ALL with the unified sighash |
 
 ## What and why
 
-**Streaming SHA-256 (`9306780`).** `crypto_sha256_begin/update/finish/
+**Streaming SHA-256 (`16ef2c3`).** `crypto_sha256_begin/update/finish/
 abort` over `psa_hash_operation_t`, behind an opaque context so PSA types
 stay in `crypto_utils.c` (one-shot `crypto_sha256()` unchanged). Needed
 by anything that hashes assembled field-by-field data — sighash
@@ -21,7 +21,7 @@ preimages — without materialising one contiguous buffer. Same pattern
 as `fw_update.c`'s file hashing; single-use contexts, `begin` fully
 (re)initialises, every failure is a returned error.
 
-**Unified sighash (`52d768f`).** Support for Bitcoin Knots' opt-in
+**Unified sighash (`50aa59f`).** Support for Bitcoin Knots' opt-in
 unified sighash flag (`0x20|ALL`, tagged SHA-256; the `0x20` bit is
 defined locally in `psbt_audit.c` since the pinned libwally lacks it —
 libwally itself is unmodified):
@@ -47,6 +47,10 @@ libwally itself is unmodified):
 
 No new dependencies: PSA streaming is already used by `fw_update.c`;
 the digest layer adds no mbedTLS/libwally requirements of its own.
+
+## Security & air-gap impact
+
+No new cryptographic primitives: SHA-256 comes from the existing PSA crypto_utils wrapper (streaming form added in the first commit), and the digest composition follows the Knots layout validated by 166 vectors plus an ASan/UBSan run. Signing fails closed without spent outputs or amounts. No network/radio surface; air-gap unchanged. Memory: the digest streams field-by-field (no whole-transaction buffer) and signing allocations follow existing PSBT patterns.
 
 ## Testing
 
