@@ -9,7 +9,7 @@
 | commit | subject |
 |---|---|
 | `16ef2c3` | crypto_utils: streaming SHA-256 over PSA |
-| `50aa59f` | psbt: sign UNIFIED|ALL with the unified sighash |
+| `5e5bf73` | psbt: sign UNIFIED|ALL with the unified sighash |
 
 ## What and why
 
@@ -21,7 +21,7 @@ preimages — without materialising one contiguous buffer. Same pattern
 as `fw_update.c`'s file hashing; single-use contexts, `begin` fully
 (re)initialises, every failure is a returned error.
 
-**Unified sighash (`50aa59f`).** Support for Bitcoin Knots' opt-in
+**Unified sighash (`5e5bf73`).** Support for Bitcoin Knots' opt-in
 unified sighash flag (`0x20|ALL`, tagged SHA-256; the `0x20` bit is
 defined locally in `psbt_audit.c` since the pinned libwally lacks it —
 libwally itself is unmodified):
@@ -40,8 +40,9 @@ libwally itself is unmodified):
   is fallible since the PSA switch; failure is treated as no match).
 - `test/test_unified_sighash.c` + `test_unified_sighash_vectors.c` —
   166 vectors generated from embit's `unified_sighash.json` (Knots
-  layout); `test_psbt_classify.c` gains unified P2WPKH and BIP86
-  sign-and-verify tests. Makefile gains the new test target; the
+  layout) by the included `tools/gen_unified_sighash_vectors.py`
+  (regeneration byte-verified); `test_psbt_classify.c` gains unified
+  P2WPKH and BIP86 sign-and-verify tests. Makefile gains the new test target; the
   classify/fuzz recipes compile `unified_sighash.c` (crypto_utils
   symbols come via the existing `CRYPTO_INIT_LIB`).
 

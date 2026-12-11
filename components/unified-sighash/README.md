@@ -18,10 +18,11 @@ make -C kern/main/core/test run
 
 | file | purpose |
 |---|---|
-| `gen_vectors.py` | regenerates `kern/main/core/test/vectors.c` |
+| (now in kern) `tools/gen_unified_sighash_vectors.py` | regenerates `kern/main/core/test/test_unified_sighash_vectors.c` |
 
-`gen_vectors.py` takes the embit JSON path as an argument; it writes the
-table straight into the kern test directory.
+The generator lives in kern's `tools/` (with `bake_icons.py` et al.);
+its docstring documents the embit JSON input format and regeneration
+procedure. This directory keeps only the vector-generator notes.
 
 ## Where it is wired
 
@@ -50,5 +51,6 @@ vendored embit:
 /home/user/Develop/src/krux-nexus/krux/vendor/embit/tests/tests/data/unified_sighash.json
 ```
 
-`gen_vectors.py` takes the path as an argument; regenerate after an embit
-update.
+`tools/gen_unified_sighash_vectors.py` (in kern) takes the path as an
+argument; regenerate after an embit update.  It now emits the
+clang-format guards the committed table needs.
