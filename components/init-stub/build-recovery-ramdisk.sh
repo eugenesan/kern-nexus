@@ -33,7 +33,7 @@ WORK=${WORK:-/tmp/opencode/kern-ramdisk}
 mkdir -p "$(dirname "$OUT")"
 
 rm -rf "$WORK"; mkdir -p "$WORK"
-python3 "$HERE/bootimg.py" unpack "$TWRP_IMG" "$WORK/twrp" >/dev/null
+python3 "$ROOT/scripts/bootimg.py" unpack "$TWRP_IMG" "$WORK/twrp" >/dev/null
 cp "$WORK/twrp/ramdisk" "$WORK/ramdisk.gz"
 mkdir -p "$WORK/rd"
 (cd "$WORK/rd" && gzip -dc ../ramdisk.gz | cpio -idm --quiet)
