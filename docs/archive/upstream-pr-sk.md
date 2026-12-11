@@ -11,9 +11,9 @@
 | `0e7c1b0` | components: SeedKeeper applet layer |
 | `b251e4e` | components: NFC reader dispatcher and backend API |
 | `add3cb4` | libwally: kern_ecdh_raw_x helper |
-| `4e21456` | pages: SeedKeeper card pages |
-| `8b9ae69` | pages: wire SeedKeeper into menus |
-| `a629c58` | simulator: SeedKeeper stack + PC/SC host backend |
+| `6c960c5` | pages: SeedKeeper card pages |
+| `2c1ec05` | pages: wire SeedKeeper into menus |
+| `1690229` | simulator: SeedKeeper stack + PC/SC host backend |
 
 ## What and why
 
@@ -40,7 +40,7 @@ ESP-IDF wiring via Kconfig/CMakeLists as in-tree.
 **ECDH helper (`add3cb4`).** `kern_ecdh_raw_x()` in kern_wally — raw
 ECDH x-coordinate for the secure-channel handshake.
 
-**Pages (`4e21456`, `8b9ae69`).** Hub (identify card — standalone, shows
+**Pages (`6c960c5`, `2c1ec05`).** Hub (identify card — standalone, shows
 fingerprint words; list/delete; card info; free space; backup), the
 shared PIN-first single-presentation card page (PIN typed first, then
 one card presentation; identification on request only), backup-to-card,
@@ -55,7 +55,7 @@ opaque 4–16 byte strings, not numeric-only.
 Registering `seedkeeper`/`nfc` in `main` PRIV_REQUIRES comes with the
 menu wiring commit; page sources are picked up by the existing glob.
 
-**Simulator (`a629c58`).** Builds the whole stack in the host simulator:
+**Simulator (`1690229`).** Builds the whole stack in the host simulator:
 without a backend, card operations fail cleanly. With
 `-DKERN_SIM_PCSC=ON` (needs libpcsclite + pcscd), the PC/SC backend runs
 the pages against a real card in any CCID reader — multi-interface

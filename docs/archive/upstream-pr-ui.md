@@ -9,9 +9,9 @@
 | commit | subject |
 |---|---|
 | `0816efe` | ui: row-based keyboard sizing infrastructure |
-| `1f42d21` | ui: candidate strip + entered-words panel for seed entry |
-| `7d11b24` | ui: lv_keyboard polish - one-shot shift, caps-lock, pagination |
-| `fd3892c` | ui: amber accent FF6600 -> FF9900 |
+| `c356640` | ui: candidate strip + entered-words panel for seed entry |
+| `9c6f7bd` | ui: lv_keyboard polish - one-shot shift, caps-lock, pagination |
+| `1971ce2` | ui: amber accent FF6600 -> FF9900 |
 
 ## What and why
 
@@ -28,7 +28,7 @@ Page titles also step down a font size when they would otherwise wrap
 to two lines inside the corner-button band (e.g. "Card Secrets" at
 240px wide previously spilled into the content below).
 
-**Seed entry (`1f42d21`).** Electrum-style entry in the shared
+**Seed entry (`c356640`).** Electrum-style entry in the shared
 `ui_keyboard`: a live candidate strip above the keypad applies a word on
 tap (OK applies only an unambiguous prefix); an entered-words wrap panel
 sits above the edit line (tap a chip to edit it, long-press to delete).
@@ -46,7 +46,7 @@ the same screen as New → From SeedKeeper (the
 buttons are hidden at creation in that mode and the Load callback
 guarded).
 
-**Text/PIN keyboards (`7d11b24`).** In `input_helpers.c`'s compact
+**Text/PIN keyboards (`9c6f7bd`).** In `input_helpers.c`'s compact
 `lv_keyboard` maps: arrow-icon shift (`↑`/`↓`) with one-shot semantics,
 double-tap (400 ms) for caps-lock with the shift button drawn filled
 (located by glyph, not fixed id); Gboard-style two-page symbol
@@ -61,7 +61,7 @@ Numeric pages are remapped (page 1 `@#$_&-+()/` + `*"':;!?` + `,.`;
 page 2 `` ~`|_^-={}\ `` + `%"':;[]` + `<>`); every printable ASCII
 symbol remains reachable, `&` included.
 
-**Amber accent (`fd3892c`).** `FF6600` → `FF9900` separates the orange
+**Amber accent (`1971ce2`).** `FF6600` → `FF9900` separates the orange
 highlight ("changed but valid") from pure red errors at small sizes.
 Taste call; separate commit so it can be dropped.
 
