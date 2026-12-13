@@ -138,6 +138,20 @@ static void panel_commit(void) {
   dc.var.xres = var.xres;
   dc.var.yres = var.yres;
   int crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
+  if (crc < 0) {
+    /* Panel blanked under us (panel_power_on cleared): restore via
+     * the sysfs blank store + LED restore (the Krux fbcommit/
+     * fbmmap sequence), then retry once.  Once per failure streak. */
+    static int recovering;
+    if (!recovering) {
+      recovering = 1;
+      write_int_file("/sys/class/graphics/fb0/blank", 0);
+      write_int_file("/sys/class/leds/lcd-backlight/brightness", 255);
+      crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
+      if (crc == 0)
+        recovering = 0;
+    }
+  }
   int prc = ioctl(s_fb_fd, FBIOPAN_DISPLAY, &var);
   static int logged;
   if (!logged || crc < 0 || prc < 0) {
@@ -275,11 +289,39 @@ esp_err_t bsp_display_brightness_set(int pct) {
 }
 
 esp_err_t bsp_display_backlight_on(void) {
-  return bsp_display_brightness_set(100);
+  /* Restore via the mdss led-classdev path FIRST (the panel's own
+   * backlight control; Krux's ensure_backlight_on does the same).
+   * Order is load-bearing: lm3630_backlight_off (led=0) zeroes the
+   * driver's internal brightness and disables the chip (CONTROL=0,
+   * enable GPIO low), and lm3630_backlight_on only re-runs hw_init
+   * (GPIO on + CONTROL rewritten) when that internal brightness is
+   * still 0.  Writing the backlight-class path first presets it
+   * nonzero (the core stores the value before update_status), so
+   * hw_init never fires and the panel stays dark at any sysfs level
+   * (verified on device).  The led-off path leaves the internal
+   * brightness at 0, so led-first always satisfies the precondition;
+   * in dim/normal states the chip is already enabled and the extra
+   * hw_init-free write is harmless. */
+  write_int_file("/sys/class/leds/lcd-backlight/brightness",
+                 read_int_file("/sys/class/leds/lcd-backlight/max_brightness",
+                               255));
+  esp_err_t ret = bsp_display_brightness_set(100);
+  return ret;
 }
 
 esp_err_t bsp_display_backlight_off(void) {
-  write_int_file(BACKLIGHT, 0);
+  /* Extinguish via the mdss led classdev only (verified on
+   * device).  NEVER write 0 to the backlight-class path here:
+   * lm3630_bl's bl_set_intensity substitutes default_brightness
+   * for 0, immediately relighting the panel at the default level.
+   * And never FBIOBLANK-powerdown: mdss_fb_blank_sub clears
+   * panel_power_on, after which every MSMFB_DISPLAY_COMMIT fails
+   * EPERM and unblank restoration is unreliable (see panel_commit
+   * recovery).  The panel keeps scanning a black frame, which is
+   * fine: the LEDs are the dominant draw.  lm3630_backlight_off
+   * zeroes the driver's internal brightness; backlight_on relies
+   * on that (led path first) to re-init the chip -- see there. */
+  write_int_file("/sys/class/leds/lcd-backlight/brightness", 0);
   return ESP_OK;
 }
 

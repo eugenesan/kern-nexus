@@ -33,9 +33,9 @@
 void app_main(void);
 
 /* Kern UI entry points used by the physical power-button handler. */
-extern void ui_power_off_show_confirm(void *user_data);
-extern bool key_is_loaded(void);
+extern void session_screensaver_toggle(void);
 extern bool session_screensaver_active(void);
+extern void session_activity(void);
 
 /* Arm the kernel RAM-wipe dead man's switch.  Called only when kern
  * actually starts: in bare boots this runs after the Vol+ gate in
@@ -88,12 +88,16 @@ int main(int argc, char **argv) {
 
   app_main();
 
-  /* Physical power button: poll the key evdev node each iteration
-   * and raise the same power-off confirmation as the on-screen
-   * buttons.  Nothing else consumes KEY_POWER (LVGL's keypad map
-   * has no entry for it, and kern pages have no key-event handling),
-   * so without this the device is blind to its power button. */
-  int power_fd = open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  /* Physical power button: poll the PMIC power-key evdev node each
+   * iteration and toggle the screensaver (blank/wake), matching the
+   * usual phone power-button behavior.  Nothing else consumes
+   * KEY_POWER (LVGL's keypad map has no entry for it, and kern pages
+   * have no key-event handling), so without this the device is
+   * blind to its power button. */
+  /* qpnp_pon (the PMIC power key) is event0; gpio-keys (volume
+   * rocker) is event2 and only joins the wake poll set below. */
+  int power_fd = open("/dev/input/event0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  int vol_fd = open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   int touch_fd = open("/dev/input/event1", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   int bl_fd = open("/sys/class/backlight/lm3630/brightness",
                    O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -107,15 +111,15 @@ int main(int argc, char **argv) {
       struct input_event ev;
       while (read(power_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
         if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value == 1) {
-          static const bool unload = true;
           int klog = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
           if (klog >= 0) {
-            dprintf(klog, "kern-nexus: power button pressed (key_loaded=%d)\n",
-                    key_is_loaded() ? 1 : 0);
+            dprintf(klog, "kern-nexus: power button pressed (screensaver=%d)\n",
+                    session_screensaver_active() ? 1 : 0);
             close(klog);
           }
+          session_activity();
           lvgl_port_lock(0);
-          ui_power_off_show_confirm(key_is_loaded() ? (void *)&unload : NULL);
+          session_screensaver_toggle();
           lvgl_port_unlock();
         }
       }
@@ -151,7 +155,7 @@ int main(int argc, char **argv) {
      * blind sleeping, so wake-from-screensaver stays immediate
      * even in the 200 ms dark tier). */
     {
-      struct pollfd pfds[2];
+      struct pollfd pfds[3];
       nfds_t nf = 0;
       if (power_fd >= 0) {
         pfds[nf].fd = power_fd;
@@ -161,6 +165,12 @@ int main(int argc, char **argv) {
       }
       if (touch_fd >= 0) {
         pfds[nf].fd = touch_fd;
+        pfds[nf].events = POLLIN;
+        pfds[nf].revents = 0;
+        nf++;
+      }
+      if (vol_fd >= 0) {
+        pfds[nf].fd = vol_fd;
         pfds[nf].events = POLLIN;
         pfds[nf].revents = 0;
         nf++;
