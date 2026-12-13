@@ -15,6 +15,7 @@
 #define _DEFAULT_SOURCE 1
 
 #include "bare_init.h"
+#include "device_verify.h"
 
 #include <dirent.h>
 #include <ctype.h>
@@ -193,27 +194,45 @@ static int bare_secure_wipe_partition(const char *dev) {
 }
 
 static int bare_format_partition(const char *dev) {
-  static const char *const mkfs_candidates[] = {
-      "/sbin/mkfs.ext2", "/bin/mkfs.ext2", "/sbin/mkfs.ext4",
-      "/bin/mkfs.ext4", NULL};
-  for (int i = 0; mkfs_candidates[i]; i++) {
+  /* Prefer a journalled filesystem (power loss mid-write must not
+   * leave an unmountable ext2): busybox 1.36 has no mkfs.ext4
+   * applet, but mkfs.ext2 -j creates a journalled ext3 layout the
+   * kernel ext4 driver mounts with journal recovery.  mkfs.ext4
+   * paths stay first for a future busybox that has the applet
+   * (no symlink ships today, so the access(X_OK) probe skips them). */
+  static const struct {
+    const char *path;
+    const char *arg; /* NULL = no option argument */
+  } mkfs_candidates[] = {
+      {"/sbin/mkfs.ext4", NULL}, {"/bin/mkfs.ext4", NULL},
+      {"/sbin/mkfs.ext2", "-j"}, {"/bin/mkfs.ext2", "-j"},
+      {"/sbin/mkfs.ext2", NULL}, {"/bin/mkfs.ext2", NULL},
+      {NULL, NULL}};
+  for (int i = 0; mkfs_candidates[i].path; i++) {
     pid_t pid;
     int status;
-    if (access(mkfs_candidates[i], X_OK) != 0)
+    if (access(mkfs_candidates[i].path, X_OK) != 0)
       continue;
     /* PID1 setup set SIGCHLD to SIG_IGN (auto-reap); restore default
      * handling around the wait so the exit status is observable. */
     signal(SIGCHLD, SIG_DFL);
     pid = fork();
     if (pid == 0) {
-      char *const argv[] = {(char *)mkfs_candidates[i], (char *)dev, NULL};
-      execv(mkfs_candidates[i], argv);
+      char *argv[4];
+      int ai = 0;
+      argv[ai++] = (char *)mkfs_candidates[i].path;
+      if (mkfs_candidates[i].arg)
+        argv[ai++] = (char *)mkfs_candidates[i].arg;
+      argv[ai++] = (char *)dev;
+      argv[ai] = NULL;
+      execv(mkfs_candidates[i].path, argv);
       _exit(127);
     }
     if (pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
         WEXITSTATUS(status) == 0) {
       signal(SIGCHLD, SIG_IGN);
-      bare_log("wipe: formatted %s with %s", dev, mkfs_candidates[i]);
+      bare_log("wipe: formatted %s with %s%s", dev, mkfs_candidates[i].path,
+               mkfs_candidates[i].arg ? " -j" : "");
       return 0;
     }
     signal(SIGCHLD, SIG_IGN);
@@ -280,6 +299,103 @@ static void bare_handle_bcb_wipe(void) {
   bare_clear_bcb();
 }
 
+/* Kill in-process camd children (direct children whose cmdline is
+ * the camd argv) so nothing streams or writes logs while /data is
+ * unmounted and erased.  The bridge respawns the child on the next
+ * camera page via its existing probe-fail path.  Best effort: camd
+ * sockets/shm live on the rootfs (/tmp/kern), so a missed kill does
+ * not block the unmount. */
+static void bare_kill_camd_children(void) {
+  for (int pass = 0; pass < 2; pass++) {
+    DIR *proc = opendir("/proc");
+    pid_t self_pid = getpid();
+    int sig = pass == 0 ? SIGTERM : SIGKILL;
+
+    if (!proc)
+      break;
+    struct dirent *de;
+    while ((de = readdir(proc)) != NULL) {
+      if (!isdigit((unsigned char)de->d_name[0]))
+        continue;
+      pid_t pid = (pid_t)atoi(de->d_name);
+      if (pid == self_pid || pid == 1)
+        continue;
+      char path[64], buf[64];
+      snprintf(path, sizeof(path), "/proc/%s/cmdline", de->d_name);
+      int cf = open(path, O_RDONLY | O_CLOEXEC);
+      if (cf < 0)
+        continue;
+      ssize_t n = read(cf, buf, sizeof(buf) - 1);
+      close(cf);
+      if (n <= 0)
+        continue;
+      buf[n] = '\0';
+      /* Exec'd child argv is "kern-nexus\0--camd\0" (kern_camera_launch);
+       * the external daemon is exec'd with argv[0]="camd".  Search the
+       * whole cmdline byte range (NUL-separated argv) for either. */
+      {
+        int match = (n >= 4 && strncmp(buf, "camd", 4) == 0 &&
+                     (n == 4 || buf[4] == '\0'));
+        ssize_t k;
+        for (k = 0; !match && k + 6 <= n; k++) {
+          if (memcmp(buf + k, "--camd", 6) == 0)
+            match = 1;
+        }
+        if (!match)
+          continue;
+      }
+      bare_log("wipe: stopping camd pid %d", (int)pid);
+      kill(pid, sig);
+    }
+    closedir(proc);
+    usleep(300000);
+  }
+  unlink("/tmp/kern/camd.sock");
+  unlink("/tmp/kern/camd-ctl.sock");
+}
+
+/* Runtime counterpart of the boot-time BCB wipe (bare_handle_bcb_wipe):
+ * secure-wipe the persist partition backing /data, in place, for the
+ * Settings -> Wipe Flash flow (storage_wipe_flash on bare builds
+ * reaches this via sim_flash's full-range erase).  The BCB request is
+ * re-asserted first, so a power loss mid-wipe retries through the
+ * boot-time path (which fails closed) instead of silently dropping
+ * the wipe.  Returns 0 ok, 1 = persist is ramfs (nothing persistent
+ * to wipe; caller falls back to file-level erase), -1 failure with
+ * the BCB request left asserted. */
+int bare_wipe_persist_partition(void) {
+  const char *dev = "/dev/mmcblk0p27"; /* cache: default /data backing */
+  bare_read_cmdline();
+  if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=userdata"))
+    dev = "/dev/mmcblk0p28";
+  else if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=ramfs")) {
+    bare_log("wipe: persist=ramfs, nothing persistent to wipe");
+    return 1;
+  }
+  bare_log("wipe: runtime secure wipe of %s requested", dev);
+  bare_bcb_reassert_wipe();
+  bare_kill_camd_children();
+  sync();
+  if (umount2("/data", 0) != 0 && umount2("/data", MNT_DETACH) != 0)
+    bare_log("wipe: umount /data failed (%s); erasing anyway",
+             strerror(errno));
+  if (bare_secure_wipe_partition(dev) != 0)
+    return -1;
+  if (bare_format_partition(dev) != 0)
+    return -1;
+  if (mount(dev, "/data", "ext4", 0, NULL) != 0) {
+    bare_log("wipe: remount %s on /data failed (%s)", dev, strerror(errno));
+    return -1;
+  }
+  mkdir("/data/kern", 0700);
+  mkdir("/data/kern/nvs", 0700);
+  mkdir("/data/kern/flash", 0700);
+  bare_clear_bcb();
+  sync();
+  bare_log("wipe: %s wiped, reformatted, remounted", dev);
+  return 0;
+}
+
 static int bare_restart(const char *reason) {
   /* LINUX_REBOOT_CMD_RESTART2 carries the reason string the MSM restart
    * driver understands ("bootloader", "recovery", ...).  NULL = plain
@@ -328,6 +444,8 @@ static void shell_help(int fd) {
                   "  help                 this list\r\n"
                   "  version              kern version / build mode\r\n"
                   "  status               uptime, load, key device nodes\r\n"
+                  "  verify               run device measurement, print result\r\n"
+                  "  wipeflash            secure-wipe persist partition (dev)\r\n"
                   "  ls [path]            list a directory (default /dev)\r\n"
                   "  cat <path>           print a file (last 16 KiB if larger)\r\n"
                   "  shm                  dump camd frame header (/tmp/kern/frame)\r\n"
@@ -365,6 +483,34 @@ static void shell_status(int fd) {
     shell_print(fd, "  %-22s %s\r\n", nodes[i],
                 stat(nodes[i], &st) == 0 ? "present" : "MISSING");
   }
+}
+
+/* Run the Analyze Device measurement on demand (dev diagnostics):
+ * prints the same inputs the page compares, plus the kmsg verify
+ * lines device_verify_measure emits. */
+static void shell_verify(int fd) {
+  static const char *const src_names[] = {"NEITHER", "BOOT", "RECOVERY"};
+  device_verify_result_t r;
+  int rc = device_verify_measure(&r);
+  shell_print(fd, "verify rc=%d ok=%d running_source=%s manifest_present=%d kern_files=%d unlocked=%d\r\n",
+              rc, r.ok, (r.running_source >= 0 && r.running_source < 3)
+                            ? src_names[r.running_source]
+                            : "?",
+              r.manifest_present, r.kern_file_count, r.unlocked);
+  shell_print(fd, "  global   %02x%02x%02x%02x\r\n", r.global_sha[0],
+              r.global_sha[1], r.global_sha[2], r.global_sha[3]);
+  shell_print(fd, "  recovery %02x%02x%02x%02x\r\n", r.recovery_logical_sha[0],
+              r.recovery_logical_sha[1], r.recovery_logical_sha[2],
+              r.recovery_logical_sha[3]);
+  shell_print(fd, "  boot     %02x%02x%02x%02x\r\n", r.boot_logical_sha[0],
+              r.boot_logical_sha[1], r.boot_logical_sha[2],
+              r.boot_logical_sha[3]);
+  shell_print(fd, "  manikernel %02x%02x%02x%02x\r\n", r.manifest_kernel_sha[0],
+              r.manifest_kernel_sha[1], r.manifest_kernel_sha[2],
+              r.manifest_kernel_sha[3]);
+  shell_print(fd, "  manikern %02x%02x%02x%02x\r\n", r.manifest_kern_sha[0],
+              r.manifest_kern_sha[1], r.manifest_kern_sha[2],
+              r.manifest_kern_sha[3]);
 }
 
 static void shell_ls(int fd, const char *path) {
@@ -587,6 +733,14 @@ static void shell_dispatch(int fd, char *line) {
 #endif
   } else if (strcmp(cmd, "status") == 0) {
     shell_status(fd);
+  } else if (strcmp(cmd, "verify") == 0) {
+    shell_verify(fd);
+  } else if (strcmp(cmd, "wipeflash") == 0) {
+    /* Dev diagnostic: same path as Settings -> Wipe Flash (on bare
+     * builds a full persist-partition secure wipe + reformat). */
+    extern int storage_wipe_flash(void);
+    int rc = storage_wipe_flash();
+    shell_print(fd, "wipeflash: storage_wipe_flash() = %d\r\n", rc);
   } else if (strcmp(cmd, "ls") == 0) {
     shell_ls(fd, (arg && *arg) ? arg : "/dev");
   } else if (strcmp(cmd, "ps") == 0) {
@@ -833,9 +987,17 @@ typedef struct {
   char line[160];
   size_t len;
   int announced;
+  int prev_cr;
 } shell_transport_t;
 
 static void shell_transport_feed(shell_transport_t *t, char c) {
+  /* CRLF pairs dispatch once, not twice (second empty dispatch
+   * only re-prompts). */
+  if (c == '\n' && t->prev_cr) {
+    t->prev_cr = 0;
+    return;
+  }
+  t->prev_cr = (c == '\r');
   if (c == '\n' || c == '\r') {
     t->line[t->len] = '\0';
     shell_dispatch(t->fd, t->line);
@@ -853,6 +1015,7 @@ static void shell_transport_open(shell_transport_t *t, int fd,
                                  const char *name) {
   t->fd = fd;
   t->len = 0;
+  t->prev_cr = 0;
   t->announced = 1;
   bare_log("serial shell starting on %s (pid %d)", name, (int)getpid());
   shell_write_all(fd, "\r\nkern-nexus bare shell — type 'help'\r\n");
@@ -884,6 +1047,19 @@ int bare_shell_main(void) {
       if (transports[1].fd < 0) {
         int afd = open("/dev/ttyGS0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
         if (afd >= 0) {
+          /* Raw mode for the gadget tty: it otherwise stays in
+           * canonical+echo (9600 sane defaults), which echoes input,
+           * delivers spurious empty-line dispatches on line-coding
+           * changes, and turns Ctrl-C into SIGINT for the shell
+           * process.  The shell does its own line editing in
+           * shell_transport_feed.  Baud is ignored by f_acm and is
+           * left untouched. */
+          struct termios tio;
+          if (tcgetattr(afd, &tio) == 0) {
+            cfmakeraw(&tio);
+            tio.c_cflag |= (CLOCAL | CREAD | CS8);
+            tcsetattr(afd, TCSANOW, &tio);
+          }
           (void)bare_acm_console_init();
           shell_transport_open(&transports[1], afd, "ttyGS0");
         }
@@ -1370,12 +1546,11 @@ int bare_init_setup(void) {
   bare_read_cmdline();
   bare_mount_persist();
   /* camd (in-process child) publishes frames through /tmp/kern/frame and
-   * keeps state files in /tmp/kern; it only ever mkdir()s that one level,
-   * so /tmp itself must exist.  /data/local/tmp carries its log ring. */
+   * keeps state files and its log ring in /tmp/kern (ramdisk: no ongoing
+   * flash writes); it only ever mkdir()s that one level, so /tmp itself
+   * must exist. */
   mkdir("/tmp", 0755);
   mkdir("/tmp/kern", 0700);
-  mkdir("/data/local", 0755);
-  mkdir("/data/local/tmp", 0755);
 
   /* Fork the firmware servant NOW too (must be running before camd
    * requests the CPP blob, ~1 s after the camera child execs). */

@@ -32,4 +32,9 @@ int bare_shell_main(void);
  * Runs in its own forked child; never returns. */
 int bare_fw_main(void);
 
+/* Runtime secure wipe of the persist partition backing /data (see
+ * bare_init.c).  Returns 0 ok, 1 = ramfs persist (nothing to wipe),
+ * -1 failure (BCB request left asserted for the boot-time retry). */
+int bare_wipe_persist_partition(void);
+
 #endif /* KERN_BARE_INIT */

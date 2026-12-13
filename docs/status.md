@@ -144,6 +144,13 @@ is battery-sensitive, so don't leave a camera page open unattended.
 * **Logs go to `/dev/kmsg`**, including SeedKeeper secret labels/ids (no
   PIN/passphrase/mnemonic values were found in the log calls).  Metadata
   leak only, but keep new log lines value-free.
+* **Legacy mbedTLS SHA-256 streaming is wrong in the ARM build**
+  (verified on-device 2026-12-11: `"abc"` → `47503433…` via the legacy
+  `mbedtls_sha256_*` streaming API, correct `ba7816bf…` via PSA).
+  `device_verify` therefore hashes via PSA.  Library-internal one-shot
+  callers (SeedKeeper secure channel) work in practice; do not add new
+  external streaming users of the legacy API pending investigation of
+  the library build (mechanism unresolved; PSA path verified).
 * **Scan throughput is decode-bound**: 4 fps in a dark room, under 1 fps
   on a dense code.  AF sweeps are therefore slow; the scanner's design
   (tap = full sweep, cached sweep on the second request) absorbs it, but a

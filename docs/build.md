@@ -4,6 +4,29 @@ This is the concrete build guide for `kern-nexus`.  It assumes the
 repository is checked out at `~/Develop/src/kern-nexus` and the reference
 port at `~/Develop/src/krux-nexus`.
 
+## Quick start
+
+Build everything from scratch (dependencies, kern, camd, host tests,
+bare dev+release images, simulator) and publish the finished artifacts
+to `artifacts/`:
+
+```sh
+sudo apt install build-essential cmake libsdl2-dev libmbedtls-dev zlib1g-dev \
+  gcc-arm-linux-gnueabihf cpio xz-utils bc flex bison   # see §1 for the full list
+bash scripts/build-all.sh
+# -> artifacts/kern-nexus-bare-dev.img       (no-wipe kernel, shell; fastboot boot only)
+# -> artifacts/kern-nexus-bare-release.img   (wipe kernel, sealed; flash to recovery)
+# -> artifacts/kern_simulator                (host simulator, PC/SC backend ON)
+
+bash scripts/run-simulator.sh                # simulator, default 540x960
+fastboot boot artifacts/kern-nexus-bare-dev.img   # RAM-boot the dev image (never flash boot)
+```
+
+The deprecated recovery (TWRP-context) dev image is opt-in:
+`bash scripts/build-all.sh --recovery` or
+`bash scripts/build-image-recovery.sh --dev`.  Individual pieces are in
+§2–§4 below; simulator-only builds are in §3 ("Simulator (host)").
+
 ## 0. Build locations
 
 Generated files do not live in the checkout:
@@ -16,14 +39,17 @@ Generated files do not live in the checkout:
 This checkout's convention (see `AGENTS.md`) is `KERN_NEXUS_BUILD=/tmp/kern-nexus`,
 so the concrete paths below are under `/tmp/kern-nexus/` directly; with the
 script defaults they gain an `artifacts/build/` segment.  The one exception
-is publishing: verified final image pairs are copied to the checkout at
-`artifacts/kern-nexus-{dev,release}.img` (previous pairs rotate to
-`artifacts/<YYYYMMDD-HHMMSS>/`) — see §4 and `artifacts/README.md`.
+is publishing: verified final images are copied to the checkout at
+`artifacts/kern-nexus-bare-{dev,release}.img` (previous images rotate to
+`artifacts/<YYYYMMDD-HHMMSS>/`; `kern-nexus-recovery-dev.img` likewise when
+built) and the simulator binary to `artifacts/kern_simulator` — see §4 and
+`artifacts/README.md`.
 
 `scripts/env.sh` defines them; override with `KERN_NEXUS_TMP`,
 `KERN_NEXUS_BUILD` or `KERN_NEXUS_DEPS`.  The repository's `artifacts/`
-holds only the TWRP template and its README.  The default is tmpfs, so a
-reboot clears the build tree; re-run the dependency scripts after that.
+holds the TWRP template, its README, and the gitignored published
+images/simulator.  The default build root is tmpfs, so a reboot clears
+the build tree; re-run the dependency scripts after that.
 
 ## 1. Toolchain
 
@@ -110,8 +136,9 @@ KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh --no-wipe
 > **Heavy development: build with WIPE disabled.**  With the wipe enabled
 > (the release default), a power-off request enters the wipe-reboot path
 > and the phone ends up powered off — painful during reboot-heavy test
-> loops.  For day-to-day development use the `--no-wipe` kernel above (or
-> `KERN_WIPE=0 bash scripts/build-kernel.sh` / through `build-all.sh`).
+> loops.  For day-to-day development use the `--no-wipe` kernel above
+> (`KERN_WIPE=0 bash scripts/build-kernel.sh`); bare-dev images are
+> no-wipe by construction.
 > The switch is kernel-side (`CONFIG_MEMORY_WIPE*` off via
 > `hammerhead-dev-nowipe.list`); kern itself has no wipe toggle.  The
 > build prints and verifies the mode; publish/ship only wipe-enabled
@@ -170,8 +197,37 @@ It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.
 `scripts/build-camd.sh` builds the camera daemon (`components/camera/camd.c`)
 as a second static binary; `build-image-recovery.sh` bundles it as
 `/opt/kern/camd` next to kern and the CPP firmware.  `build-all.sh` runs
-kernel, mbedTLS, zlib, kern, camd, the host tests and both images in
-order, which is the way to prove the tree still builds from scratch.
+mbedTLS, zlib, kern, camd, the host tests, the bare dev+release images
+and the simulator in order (`--recovery` adds the deprecated recovery
+dev image), which is the way to prove the tree still builds from
+scratch.
+
+### Bare variant (shipping form)
+
+`scripts/build-image-bare.sh` builds kern as PID 1 (`/init`) in a
+minimal initramfs on the experiment kernel — no TWRP, no userspace;
+PID 1 mounts proc/sysfs/devtmpfs itself (see `design.md` §10).  This is
+the delivered signer form; the recovery variant above is dev-only and
+deprecated.
+
+```sh
+bash scripts/build-image-bare.sh --dev        # shell+busybox, no-wipe kernel (default)
+bash scripts/build-image-bare.sh --release    # no shell, no busybox, wipe kernel
+# -> artifacts/kern-nexus-bare-{dev,release}.img (published, rotating)
+```
+
+Dev is for `fastboot boot` testing only (never flash it anywhere);
+release is the image flashed to `recovery`.  The bare build differs
+from the recovery build above in four ways: `KERN_BARE_INIT=1`
+(kern as PID 1), camd compiled **in-process** (`KERN_CAMERA_IN_PROCESS=ON`
+— no external `camd` binary in the ramdisk), `KERN_BARE_SHELL` (dev
+on, release off), and `KERN_BARE_WIPE` (dev off, release on; the
+script builds/verifies the matching `ko-bare` kernel config either
+way).  Dev autostarts by default (skips the Vol+ gate;
+`--no-autostart` or `KERN_BARE_AUTOSTART=0` re-enables it).  Knobs:
+`--no-busybox`, `--no-publish`, env `KERN_BARE_PERSIST=cache|userdata|ramfs`,
+`KERN_BARE_GATE_MS=<n>`, `KERN_CAM_VERBOSE=1`, `SKIP_KERNEL=1` /
+`SKIP_KERN=1`.  Full knob details live in the script header.
 
 Host tests (no device): `bash scripts/test.sh` (sighash vectors, the
 SeedKeeper library and applet-emulator flows, cUR, QR/k_quirc and kern's
@@ -339,10 +395,12 @@ time; re-publishing an identical image is a no-op):
 |---|---|
 | `artifacts/kern-nexus-recovery-dev.img` | `boot-kern-recovery-dev.img` (`--dev`) |
 
-`build-all.sh` builds and publishes the dev image (recovery has no
-release variant; bare release is the signer image).  `--no-publish` skips the
-copy.  The bare variants follow the same scheme via
-`scripts/build-image-bare.sh` (`kern-nexus-bare-{dev,release}.img`).
+`build-all.sh` defaults to the bare images (dev+release) plus the
+simulator; the recovery dev image builds only with `--recovery`
+(recovery has no release variant; bare release is the signer image).
+`--no-publish` skips the copy on the individual builders.  The bare
+variants follow the same scheme via `scripts/build-image-bare.sh`
+(`kern-nexus-bare-{dev,release}.img`).
 `artifacts/` is gitignored (except its README and the TWRP template),
 so these are local preserved copies, not tracked releases.  Scheme
 details: `artifacts/README.md`.  (Note: `kern-nexus-recovery-dev.img` is the

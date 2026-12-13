@@ -39,8 +39,8 @@ typedef struct {
   uint8_t manifest_fw_sha[32];
   int manifest_present;
 
-  /* Which partition the running kern binary matches: 0 = boot,
-   * 1 = recovery, 2 = neither (temp/fastboot boot or mismatch).
+  /* Which partition the running kern binary matches: see the
+   * DEVICE_VERIFY_SOURCE_* enum (NEITHER/BOOT/RECOVERY).
    * "matches" = partition kernel section hash equals the manifest
    * kernel hash AND the ramdisk kern binary hash equals the
    * executing binary's hash. */
@@ -58,7 +58,7 @@ typedef struct {
    * unlocked).  The running image's manifest and source are NOT
    * inputs (shown separately), so a RAM-booted checker measures
    * the same value as the flashed install.  Raw cache/misc
-   * excluded (volatile).  Domain v3. */
+   * excluded (volatile).  Domain v4. */
   uint8_t global_sha[32];
 
   /* Lock flag from the devinfo partition (plain eMMC on

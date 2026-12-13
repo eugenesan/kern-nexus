@@ -23,7 +23,31 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
+
+/* SHA-256 via PSA.  The legacy mbedtls_sha256_* streaming entry
+ * points in the ARM library build compute wrong digests (verified
+ * on-device: "abc" -> 47503433... instead of ba7816bf..., while the
+ * PSA driver is correct), so this file uses PSA hash operations
+ * throughout, behind these thin wrappers with the old call shapes. */
+typedef psa_hash_operation_t dv_sha256_ctx;
+
+static void dv_sha256_init(dv_sha256_ctx *ctx) {
+  *ctx = (psa_hash_operation_t)PSA_HASH_OPERATION_INIT;
+  /* psa_hash_update requires a prior setup (unlike the legacy API). */
+  (void)psa_hash_setup(ctx, PSA_ALG_SHA_256);
+}
+
+static int dv_sha256_update(dv_sha256_ctx *ctx, const uint8_t *data,
+                            size_t len) {
+  return psa_hash_update(ctx, data, len) == PSA_SUCCESS ? 0 : -1;
+}
+
+static int dv_sha256_finish(dv_sha256_ctx *ctx, uint8_t out[32]) {
+  size_t olen = 0;
+  int rc = psa_hash_finish(ctx, out, 32, &olen);
+  return (rc == PSA_SUCCESS && olen == 32) ? 0 : -1;
+}
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,19 +72,26 @@
 #define DEV_DEVINFO_ALT BYNAME_DEVINFO
 #define MANIFEST_PATH "/kern_manifest"
 
-#define HASH_BUFSZ 16384
+/* Keep the read buffer small: this runs on 16-24 KiB worker stacks
+ * (power-off fingerprint, Analyze page); a 16 KiB stack buffer here
+ * overflowed them and corrupted the digests. */
+#define HASH_BUFSZ 4096
 
-static int hash_region_fd(mbedtls_sha256_context *ctx, int fd, uint64_t off,
+static int hash_region_fd(dv_sha256_ctx *ctx, int fd, uint64_t off,
                           uint64_t len) {
   uint8_t buf[HASH_BUFSZ];
-  if (off && lseek(fd, (off_t)off, SEEK_SET) < 0)
+  /* Always seek: `off` is absolute for this fd.  Skipping the seek
+   * at off==0 silently continued from the previous region's end
+   * (corrupting logical hashes), and GPT callers on the whole-disk
+   * fd must pass partition_base + relative offset. */
+  if (lseek(fd, (off_t)off, SEEK_SET) < 0)
     return -1;
   while (len) {
     size_t want = len > sizeof(buf) ? sizeof(buf) : (size_t)len;
     ssize_t n = read(fd, buf, want);
     if (n <= 0)
       return -1;
-    mbedtls_sha256_update(ctx, buf, (size_t)n);
+    dv_sha256_update(ctx, buf, (size_t)n);
     len -= (uint64_t)n;
   }
   return 0;
@@ -87,16 +118,16 @@ static int part_size(int fd, uint64_t *out) {
 static int hash_whole_part(const char *path, uint8_t out[32]) {
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   uint64_t psize = 0;
-  mbedtls_sha256_context ctx;
+  dv_sha256_ctx ctx;
   int rc = -1;
 
   if (fd < 0)
     return -1;
   if (part_size(fd, &psize) != 0)
     goto done;
-  mbedtls_sha256_init(&ctx);
+  dv_sha256_init(&ctx);
   if (hash_region_fd(&ctx, fd, 0, psize) == 0) {
-    mbedtls_sha256_finish(&ctx, out);
+    dv_sha256_finish(&ctx, out);
     rc = 0;
   }
   done:
@@ -130,25 +161,25 @@ static int bootimg_hashes(const char *path, uint8_t logical[32],
     goto done;
 
   {
-    mbedtls_sha256_context ctx;
-    mbedtls_sha256_init(&ctx);
+    dv_sha256_ctx ctx;
+    dv_sha256_init(&ctx);
     if (hash_region_fd(&ctx, fd, psize, ksize) != 0)
       goto done;
-    mbedtls_sha256_finish(&ctx, kernel_sec);
+    dv_sha256_finish(&ctx, kernel_sec);
   }
   kpages = (ksize + psize - 1) / psize;
   {
-    mbedtls_sha256_context ctx;
+    dv_sha256_ctx ctx;
     struct {
       uint64_t off, len;
     } parts[3] = {{0, psize},
                   {psize, ksize},
                   {psize + (uint64_t)kpages * psize, rsize}};
-    mbedtls_sha256_init(&ctx);
+    dv_sha256_init(&ctx);
     for (int i = 0; i < 3; i++)
       if (hash_region_fd(&ctx, fd, parts[i].off, parts[i].len) != 0)
         goto done;
-    mbedtls_sha256_finish(&ctx, logical);
+    dv_sha256_finish(&ctx, logical);
   }
   rc = 0;
 done:
@@ -202,7 +233,7 @@ static int read_manifest(device_verify_result_t *r) {
 static int hash_file(const char *path, uint8_t out[32], uint64_t *size_out) {
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   struct stat st;
-  mbedtls_sha256_context ctx;
+  dv_sha256_ctx ctx;
   int rc = -1;
 
   if (fd < 0)
@@ -210,9 +241,9 @@ static int hash_file(const char *path, uint8_t out[32], uint64_t *size_out) {
   if (fstat(fd, &st) != 0)
     goto done;
   *size_out = (uint64_t)st.st_size;
-  mbedtls_sha256_init(&ctx);
+  dv_sha256_init(&ctx);
   if (hash_region_fd(&ctx, fd, 0, (uint64_t)st.st_size) == 0) {
-    mbedtls_sha256_finish(&ctx, out);
+    dv_sha256_finish(&ctx, out);
     rc = 0;
   }
 done:
@@ -232,7 +263,7 @@ static int hash_kern_files(device_verify_result_t *r) {
   static const char *const dirs[2] = {"/data/kern/nvs", "/data/kern/flash"};
   static char paths[KERN_FILES_MAX][KERN_PATH_MAX];
   size_t count = 0;
-  mbedtls_sha256_context ctx;
+  dv_sha256_ctx ctx;
 
   memset(r->kern_files_sha, 0, sizeof(r->kern_files_sha));
   r->kern_file_count = 0;
@@ -250,8 +281,9 @@ static int hash_kern_files(device_verify_result_t *r) {
       snprintf(full, sizeof(full), "%s/%s", dirs[d], de->d_name);
       if (stat(full, &st) != 0 || !S_ISREG(st.st_mode))
         continue;
-      /* urandom.seed is rewritten with fresh entropy at every boot
-       * (stubs.c); including it would drift the fingerprint daily. */
+      /* urandom.seed: legacy per-boot seed file (stubs.c no longer
+       * writes it after the hw_random change; kept excluded so a
+       * stale file from an older build cannot drift the fingerprint). */
       if (strcmp(de->d_name, "urandom.seed") == 0)
         continue;
       /* Key by the path relative to /data for stable ordering. */
@@ -264,7 +296,7 @@ static int hash_kern_files(device_verify_result_t *r) {
   }
   qsort(paths, count, KERN_PATH_MAX, cmp_str);
 
-  mbedtls_sha256_init(&ctx);
+  dv_sha256_init(&ctx);
   for (size_t i = 0; i < count; i++) {
     char full[KERN_PATH_MAX], line[KERN_PATH_MAX + 96];
     uint8_t fh[32];
@@ -274,12 +306,12 @@ static int hash_kern_files(device_verify_result_t *r) {
       continue;
     snprintf(line, sizeof(line), "%s %llu ", paths[i],
              (unsigned long long)fsize);
-    mbedtls_sha256_update(&ctx, (const uint8_t *)line, strlen(line));
-    mbedtls_sha256_update(&ctx, fh, 32);
-    mbedtls_sha256_update(&ctx, (const uint8_t *)"\n", 1);
+    dv_sha256_update(&ctx, (const uint8_t *)line, strlen(line));
+    dv_sha256_update(&ctx, fh, 32);
+    dv_sha256_update(&ctx, (const uint8_t *)"\n", 1);
     r->kern_file_count++;
   }
-  mbedtls_sha256_finish(&ctx, r->kern_files_sha);
+  dv_sha256_finish(&ctx, r->kern_files_sha);
   return 0;
 }
 
@@ -322,6 +354,12 @@ static void dv_log(const char *fmt, ...) {
     dprintf(fd, "kern-nexus verify: %s\n", buf);
     close(fd);
   }
+}
+
+/* Short-id logging for the running-source comparisons (hashes are
+ * not secrets; /dev/kmsg is the bare-dev diagnostics channel). */
+static void dv_log_tag(const char *tag, const uint8_t sha[32]) {
+  dv_log("%s %02x%02x%02x%02x", tag, sha[0], sha[1], sha[2], sha[3]);
 }
 
 /* GPT lookup by partition name.  The on-device aboot partition is a
@@ -399,7 +437,7 @@ done:
 /* Hash a GPT partition range on the whole-disk device. */
 static int hash_gpt_part(const char *name, uint8_t out[32]) {
   uint64_t first = 0, last = 0;
-  mbedtls_sha256_context ctx;
+  dv_sha256_ctx ctx;
   int fd;
   int rc = -1;
 
@@ -408,14 +446,11 @@ static int hash_gpt_part(const char *name, uint8_t out[32]) {
   fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return -1;
-  if (lseek(fd, (off_t)(first * 512), SEEK_SET) < 0)
-    goto done;
-  mbedtls_sha256_init(&ctx);
-  if (hash_region_fd(&ctx, fd, 0, (last - first + 1) * 512) == 0) {
-    mbedtls_sha256_finish(&ctx, out);
+  dv_sha256_init(&ctx);
+  if (hash_region_fd(&ctx, fd, first * 512, (last - first + 1) * 512) == 0) {
+    dv_sha256_finish(&ctx, out);
     rc = 0;
   }
-done:
   close(fd);
   if (rc == 0)
     dv_log("gpt %s ok lba %llu..%llu", name, (unsigned long long)first,
@@ -446,26 +481,33 @@ static int gpt_bootimg_hashes(const char *name, uint8_t logical[32],
   psize = get32le(hdr + 36);
   if (!psize || (psize & (psize - 1)) || psize > sizeof(hdr) || !ksize)
     goto done;
+  /* fd is the whole disk: section offsets are partition-relative,
+   * so every hash_region_fd offset needs the partition base added.
+   * (Passing the bare relative offsets hashed from disk offset
+   * `psize` -- GPT entries -- and the running-source check could
+   * never match.) */
   {
-    mbedtls_sha256_context ctx;
-    mbedtls_sha256_init(&ctx);
-    if (hash_region_fd(&ctx, fd, psize, ksize) != 0)
+    uint64_t base = first * 512;
+    dv_sha256_ctx ctx;
+    dv_sha256_init(&ctx);
+    if (hash_region_fd(&ctx, fd, base + psize, ksize) != 0)
       goto done;
-    mbedtls_sha256_finish(&ctx, kernel_sec);
+    dv_sha256_finish(&ctx, kernel_sec);
   }
   kpages = (ksize + psize - 1) / psize;
   {
-    mbedtls_sha256_context ctx;
+    uint64_t base = first * 512;
+    dv_sha256_ctx ctx;
     struct {
       uint64_t off, len;
-    } parts[3] = {{0, psize},
-                  {psize, ksize},
-                  {psize + (uint64_t)kpages * psize, rsize}};
-    mbedtls_sha256_init(&ctx);
+    } parts[3] = {{base, psize},
+                  {base + psize, ksize},
+                  {base + psize + (uint64_t)kpages * psize, rsize}};
+    dv_sha256_init(&ctx);
     for (int i = 0; i < 3; i++)
       if (hash_region_fd(&ctx, fd, parts[i].off, parts[i].len) != 0)
         goto done;
-    mbedtls_sha256_finish(&ctx, logical);
+    dv_sha256_finish(&ctx, logical);
   }
   rc = 0;
 done:
@@ -491,18 +533,22 @@ static int find_aboot(uint8_t out[32]) {
  * inputs: a RAM-booted checker (host-supplied image) must produce
  * the same value as the flashed install measures. */
 static void compute_global(device_verify_result_t *r) {
-  mbedtls_sha256_context ctx;
-  static const char domain[] = "kern-device-fingerprint-v3";
+  dv_sha256_ctx ctx;
+  /* v4: boot/recovery logical hashes are now the documented
+   * header||kernel||ramdisk digests (the GPT hashing path used
+   * whole-disk absolute offsets for partition-relative sections),
+   * so the fingerprint value changes for identical stored state. */
+  static const char domain[] = "kern-device-fingerprint-v4";
   uint8_t unk = r->unlocked < 0 ? 0xff : (uint8_t)r->unlocked;
 
-  mbedtls_sha256_init(&ctx);
-  mbedtls_sha256_update(&ctx, (const uint8_t *)domain, sizeof(domain) - 1);
-  mbedtls_sha256_update(&ctx, r->aboot_sha, 32);
-  mbedtls_sha256_update(&ctx, r->boot_logical_sha, 32);
-  mbedtls_sha256_update(&ctx, r->recovery_logical_sha, 32);
-  mbedtls_sha256_update(&ctx, r->kern_files_sha, 32);
-  mbedtls_sha256_update(&ctx, &unk, 1);
-  mbedtls_sha256_finish(&ctx, r->global_sha);
+  dv_sha256_init(&ctx);
+  dv_sha256_update(&ctx, (const uint8_t *)domain, sizeof(domain) - 1);
+  dv_sha256_update(&ctx, r->aboot_sha, 32);
+  dv_sha256_update(&ctx, r->boot_logical_sha, 32);
+  dv_sha256_update(&ctx, r->recovery_logical_sha, 32);
+  dv_sha256_update(&ctx, r->kern_files_sha, 32);
+  dv_sha256_update(&ctx, &unk, 1);
+  dv_sha256_finish(&ctx, r->global_sha);
 }
 
 static int measure_inner(device_verify_result_t *r, int full) {
@@ -511,6 +557,9 @@ static int measure_inner(device_verify_result_t *r, int full) {
 
   if (!r)
     return -1;
+  /* PSA core must be up before hash ops (idempotent; kern startup
+   * normally already initialised it). */
+  (void)psa_crypto_init();
   memset(r, 0, sizeof(*r));
   r->running_source = DEVICE_VERIFY_SOURCE_NEITHER;
   r->unlocked = -1;
@@ -533,13 +582,13 @@ static int measure_inner(device_verify_result_t *r, int full) {
   /* Primary GPT header + entries (backup covered by the same
    * lookup succeeding at all; hash the primary region). */
   {
-    mbedtls_sha256_context ctx;
+    dv_sha256_ctx ctx;
     int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
     int gpt_ok = 0;
     if (fd >= 0) {
-      mbedtls_sha256_init(&ctx);
+      dv_sha256_init(&ctx);
       if (hash_region_fd(&ctx, fd, 512, 512 * 33) == 0) {
-        mbedtls_sha256_finish(&ctx, r->gpt_sha);
+        dv_sha256_finish(&ctx, r->gpt_sha);
         gpt_ok = 1;
       }
       close(fd);
@@ -599,6 +648,15 @@ static int measure_inner(device_verify_result_t *r, int full) {
       if (r->manifest_present) {
         int binary_ok =
             memcmp(self_hash, r->manifest_kern_sha, 32) == 0;
+        dv_log_tag("verify self kern", self_hash);
+        dv_log_tag("verify manifest kern", r->manifest_kern_sha);
+        dv_log_tag("verify manifest kernel", r->manifest_kernel_sha);
+        if (have_boot)
+          dv_log_tag("verify boot kernel_sec", boot_kernel_sec);
+        if (have_rec)
+          dv_log_tag("verify rec kernel_sec", rec_kernel_sec);
+        dv_log("verify binary_ok=%d have_boot=%d have_rec=%d", binary_ok,
+               have_boot, have_rec);
         if (binary_ok && have_boot &&
             memcmp(boot_kernel_sec, r->manifest_kernel_sha, 32) == 0)
           r->running_source = DEVICE_VERIFY_SOURCE_BOOT;
