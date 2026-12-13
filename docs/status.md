@@ -74,7 +74,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | area | state |
 |---|---|
 | boot/image | TWRP ramdisk + kern, standard/dev modes, `start-kern`, seal hides adb; `check-airgap` and `security-check` pass |
-| kern UI | display (fbdev + MSM commit), touch, keys, PIN/settings in `/data/kern` |
+| kern UI | display (fbdev + MSM commit), touch, keys, PIN/settings in `/data/kern`; physical power button: single-press screensaver toggle (400 ms delayed engage), double-press locks from any screen (design §11) |
 | camera | Y8 960×1280 frames; AE, AF, tap-to-focus, −/+ exposure, exposure/focus sliders; entropy preview with its own −/Focus/+ controls and 1:1 crop |
 | front camera | MT9M114B path exists in camd (`front` argv, kernel programs the sensor) but is **untested/unsafe** — see §2 |
 | in-process camd | Stage 1 behind `KERN_CAMERA_IN_PROCESS` (default OFF): camd linked into the kern binary and exec'd as a `--camd` child; sockets unchanged (§5) |

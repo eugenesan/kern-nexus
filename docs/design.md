@@ -515,6 +515,18 @@ cancels.  The user notes the words; the next trusted comparison
 is the RAM-booted Analyze run above.  The automatic
 session-expiry power-off is unchanged.
 
+**Physical power button.**  A single press toggles the plain
+screensaver (blank/wake; engage is delayed 400 ms so a deliberate
+double-press can be distinguished, and a touch cancels the pending
+engage).  A double-press within that window locks the device from
+any screen (`session_lock_now` → lock face with the wallet
+unloaded) — most pages have a Back button rather than the power
+menu, so this is the emergency lock path.  The power-off dialog
+itself carries a **Lock** button beside No/Yes (same lock+unload,
+noted in the dialog text: “Locking unloads the wallet”), reachable
+from the UI power buttons on home/login/PIN-unlock.  Wake from
+screensaver is immediate.
+
 **Residual risks (accepted).**  The wipe marker armed at boot
 (kernel.md §3.2) cannot cover an attacker who holds Vol-Down and
 `fastboot boot`s a RAM dumper before any kern code runs — an
