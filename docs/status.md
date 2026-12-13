@@ -444,6 +444,11 @@ back into the numbered list above.
   (§7.1 residual)
 - [ ] **XBT activation height / network constants** — blocked;
   do not invent.  (§7.9)
+- [ ] **Sync the Signed PSBT export approach with the strategy of
+  other exports** — signed-PSBT export auto-numbers
+  (`signed-<stem>-N`) and never overwrites, while mnemonic/descriptor
+  saves prompt on conflict (overwrite or abort).  Pick one consistent
+  conflict strategy across flash exports.
 
 ## 8. Branches, safe points and rollback (current)
 
