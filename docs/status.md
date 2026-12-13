@@ -151,6 +151,16 @@ is battery-sensitive, so don't leave a camera page open unattended.
   callers (SeedKeeper secure channel) work in practice; do not add new
   external streaming users of the legacy API pending investigation of
   the library build (mechanism unresolved; PSA path verified).
+* **Persist filesystem is ext2 (no journal)**.  BusyBox 1.36.1's
+  `mkfs.ext2` has no ext3/ext4 mode (`-j` is a no-op stub, verified
+  on-device via superblock flags; no extents/journal are created).
+  Power loss mid-write can corrupt the cache fs → mount fails → ramfs
+  fallback (recoverable via Wipe Flash reformat).  A journalled format
+  needs a real `mkfs.ext4` binary (e2fsprogs) in the ramdisk; the
+  mkfs candidate order in `bare_format_partition` already prefers it.
+  `BLKSECDISCARD` is also unsupported on this eMMC/kernel, so wipes
+  zero-fill the 259 MiB cache (~10 s, UI blocked behind the progress
+  dialog) before formatting.
 * **Scan throughput is decode-bound**: 4 fps in a dark room, under 1 fps
   on a dense code.  AF sweeps are therefore slow; the scanner's design
   (tap = full sweep, cached sweep on the second request) absorbs it, but a
@@ -230,7 +240,7 @@ adb push /tmp/kern-nexus/kern-nexus /opt/kern/kern-nexus
 adb push /tmp/kern-nexus/camd /opt/kern/camd
 adb shell 'chmod 755 /opt/kern/kern-nexus /opt/kern/camd;
            kill -9 $(pidof kern-nexus); kill -9 $(pidof camd);
-           rm -f /data/kern/camd.sock /data/kern/camd-ctl.sock;
+           rm -f /tmp/kern/camd.sock /tmp/kern/camd-ctl.sock;
            /sbin/start-kern'
 ```
 
@@ -260,7 +270,7 @@ copy the fresh image to `artifacts/kern-nexus-<name>.img`, rotating
 the previous file to `artifacts/<build stamp>/`.  `build-all.sh`
 publishes both recovery variants.  `--no-publish` skips the copy.
 
-Camera control socket (`/data/kern/camd-ctl.sock`, mode 0600) commands:
+Camera control socket (`/tmp/kern/camd-ctl.sock`, mode 0600) commands:
 `E` exposure+gain (4 bytes), `G` digital luma gain (1), `V` VMAX (2),
 `F` focus step (1), `A` release manual focus, `R` full refocus,
 `r` cached refocus, `q` snapshot (returns exposure, gain, luma).
@@ -269,7 +279,7 @@ Camera control socket (`/data/kern/camd-ctl.sock`, mode 0600) commands:
 
 Today's shipped shape is the external daemon: `camd` is a static binary
 spawned by `app_video_init_once`; the bridge reads frames from
-`/data/kern/camd.sock` (one ~1.2 MB Y8 copy per frame) and controls it over
+`/tmp/kern/camd.sock` (one ~1.2 MB Y8 copy per frame) and controls it over
 `camd-ctl.sock`.
 
 **Stage 1 (implemented, default OFF).**  With
@@ -280,7 +290,7 @@ spawned by `app_video_init_once`; the bridge reads frames from
 frame format (Y8 960×1280), the 300 ms fresh-frame gate and the AE/AF
 controller are unchanged.  Verified on hardware 2026-11: fresh frames,
 full refocus, QR and entropy preview, no fd leak.  Build command and log
-dumping (`camera_log_dump`, runtime/child logs under `/data/local/tmp/`,
+dumping (`camera_log_dump`, runtime/child logs under `/tmp/kern/`,
 runtime log capped at 256 KiB) are in `build.md` §3.
 Caveat: `-Dprintf=kern_camera_log` must not be used for `camd.c` (GCC
 optimizes the calls away); lifecycle logging uses explicit calls.
@@ -442,6 +452,19 @@ plus trusted-card identification and Verify Device State.
 | kern | `master` `494d560` — rebased 2026-12-10 onto the union of the three upstream branches (12 upstreamable commits at base, UI ones including the Dec 10 keyboard/editor/title fixes) + fork-only groups (build vendoring, camera/Y8, device-verify/power fingerprint, SD hiding, BCM/NCI internal, simulator platform, Analyze rename); tree vs pre-rebase `b51a7be` differs only by tools/gen_unified_sighash_vectors.py + vectors header line. Upstreamable sets on `odudex/master` `d20497f`: UI 4 on `master-upstream-ui` (`1971ce2`, PR text in `docs/archive/upstream-pr-ui.md`), unified sighash 2 on `master-upstream-ush` (`5e5bf73`, PR text in `docs/archive/upstream-pr-ush.md`); SeedKeeper 6 on `master-upstream-sk` (`1690229`, PR text in `docs/archive/upstream-pr-sk.md`, live-tested via simulator PC/SC backend) | `da597fc` (pre-audit) on `odudex/master` | `master-20261206` (`051a2f6`); `backup/master-20261209-215149` (`0ab27c8`, pre-squash UI stack; tag + bundle alongside); pre-rebase `backup/master-20261210-*` (`046a64f`, `0335737`) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
+
+Upstream PRs (2026-12-11): all three submitted PRs were declined;
+the UI one with a request to split it. `master-upstream-ui` is
+superseded by a stack on `odudex/master` `d20497f`:
+`master-upstream-ui-general` (font ladder/title step-down/amber,
+2 commits) → `master-upstream-ui-keyboard` (keyboard sizing +
+lv_keyboard polish, 2) → `master-upstream-ui-editor` (seed
+candidate strip/editor, 1). Stack tip tree is byte-identical to the
+old combined branch (verified empty diff); every branch builds in
+the simulator. Cover letters and issue drafts split into
+`docs/archive/upstream-pr-ui-{general,keyboard,editor}.md` /
+`upstream-issue-ui-{general,keyboard,editor}.md`. The USh/SK
+branches are unchanged pending the decline feedback for those PRs.
 
 Rollback to the pre-squash state:
 

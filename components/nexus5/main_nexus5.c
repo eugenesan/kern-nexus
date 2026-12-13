@@ -7,11 +7,15 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
+#include <stdbool.h>
+#include <linux/input.h>
+#include <poll.h>
 #ifdef KERN_CAMERA_IN_PROCESS
 #include "kern_camera.h"
 #endif
@@ -27,6 +31,11 @@
 #include "sim_sdcard.h"
 
 void app_main(void);
+
+/* Kern UI entry points used by the physical power-button handler. */
+extern void ui_power_off_show_confirm(void *user_data);
+extern bool key_is_loaded(void);
+extern bool session_screensaver_active(void);
 
 /* Arm the kernel RAM-wipe dead man's switch.  Called only when kern
  * actually starts: in bare boots this runs after the Vol+ gate in
@@ -79,16 +88,87 @@ int main(int argc, char **argv) {
 
   app_main();
 
+  /* Physical power button: poll the key evdev node each iteration
+   * and raise the same power-off confirmation as the on-screen
+   * buttons.  Nothing else consumes KEY_POWER (LVGL's keypad map
+   * has no entry for it, and kern pages have no key-event handling),
+   * so without this the device is blind to its power button. */
+  int power_fd = open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  int touch_fd = open("/dev/input/event1", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  int bl_fd = open("/sys/class/backlight/lm3630/brightness",
+                   O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  int dark_counter = 0;
+  bool screen_dark = false;
   for (;;) {
 #ifdef KERN_CAMERA_IN_PROCESS
     kern_camera_log_poll_dump();
 #endif
+    if (power_fd >= 0) {
+      struct input_event ev;
+      while (read(power_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
+        if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value == 1) {
+          static const bool unload = true;
+          int klog = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+          if (klog >= 0) {
+            dprintf(klog, "kern-nexus: power button pressed (key_loaded=%d)\n",
+                    key_is_loaded() ? 1 : 0);
+            close(klog);
+          }
+          lvgl_port_lock(0);
+          ui_power_off_show_confirm(key_is_loaded() ? (void *)&unload : NULL);
+          lvgl_port_unlock();
+        }
+      }
+    }
     if (!lvgl_port_lock(0))
       continue;
     uint32_t wait = lv_timer_handler();
     lvgl_port_unlock();
-    if (wait > 33)
+    /* Sleep policy (Krux lesson, krux 4167deb1 "poll keys at 30ms,
+     * 200ms when the screen is dark"): lv_timer_handler returns
+     * 0..1 ms when a timer is constantly due, which would spin this
+     * loop at ~1 kHz.  Floor the sleep at 10 ms normally, and sleep
+     * 200 ms while the screen is dark (screensaver overlay active
+     * or backlight off); the power poll above rides the same
+     * iteration either way.  Dark state rechecked periodically. */
+    if ((++dark_counter % 20) == 0) {
+      screen_dark = session_screensaver_active();
+      if (!screen_dark && bl_fd >= 0) {
+        char buf[16];
+        if (lseek(bl_fd, 0, SEEK_SET) >= 0 &&
+            read(bl_fd, buf, sizeof(buf) - 1) > 0)
+          screen_dark = (atoi(buf) == 0);
+      }
+    }
+    if (screen_dark)
+      wait = 200;
+    else if (wait < 10)
+      wait = 10;
+    else if (wait > 33)
       wait = 33;
-    usleep((wait ? wait : 1) * 1000);
+    /* Interruptible sleep: wake instantly on touch/power input
+     * (Krux polls its input fds with the same timeout instead of
+     * blind sleeping, so wake-from-screensaver stays immediate
+     * even in the 200 ms dark tier). */
+    {
+      struct pollfd pfds[2];
+      nfds_t nf = 0;
+      if (power_fd >= 0) {
+        pfds[nf].fd = power_fd;
+        pfds[nf].events = POLLIN;
+        pfds[nf].revents = 0;
+        nf++;
+      }
+      if (touch_fd >= 0) {
+        pfds[nf].fd = touch_fd;
+        pfds[nf].events = POLLIN;
+        pfds[nf].revents = 0;
+        nf++;
+      }
+      if (nf > 0)
+        poll(pfds, nf, (int)wait);
+      else
+        usleep(wait * 1000);
+    }
   }
 }

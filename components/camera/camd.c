@@ -69,7 +69,7 @@ static void cklog(const char *fmt, ...)
 	return;
 #else
 	int fd = open("/dev/kmsg", O_WRONLY | O_APPEND);
-	int tf = open("/data/local/tmp/respawn-trace.log",
+	int tf = open("/tmp/kern/respawn-trace.log",
 		       O_WRONLY | O_APPEND | O_CREAT, 0600);
 	char buf[256];
 	va_list ap;
@@ -1512,7 +1512,7 @@ static volatile unsigned frame_requests;
 #ifdef KERN_CAMERA_IN_PROCESS
 static int kern_capture_fd = -1;   /* capture node fd, for quiesce */
 static volatile int cam_clients;   /* live frame-socket clients */
-static int idle_stop_after;        /* seconds; 0 disables (shipped default) */
+static int idle_stop_after = 15;        /* seconds; 0 disables (15 s shipped default) */
 static volatile int cam_stop_req, cam_start_req;
 static volatile sig_atomic_t cam_quiesce_cancel;
 static void quiesce_cancel_handler(int sig)
@@ -2823,10 +2823,12 @@ static void *client_thread(void *arg)
 #ifdef KERN_CAMERA_IN_PROCESS
 		/* Full quiesce after a long idle period.  The camera child
 		 * exits; the kern parent respawns it on the next camera page.
-		 * Default-off: idle_stop_after == 0 leaves the shipped
-		 * continuous-stream behaviour untouched. */
-		if (idle_stop_after > 0 && idle > 3 && frame_requests > 0 &&
-		    cam_clients == 0 &&
+		 * Zero live clients is the only gate besides the idle
+		 * duration: an open page holds a client, so it can never be
+		 * torn down.  We must not also require frame_requests > 0 --
+		 * those belong to the old process in a respawned daemon, so
+		 * it would never quiesce again (Krux 3bba0f5). */
+		if (idle_stop_after > 0 && idle > 3 && cam_clients == 0 &&
 		    time(NULL) - last_request_at >= idle_stop_after)
 			kern_camera_quiesce();
 #endif
@@ -4150,7 +4152,7 @@ static void kern_camera_quiesce(void)
 	kern_camera_log("[camera] quiesce complete, child exiting\n");
 	/* The child's ring is private to this process; persist it before
 	 * _exit so the lifecycle trace survives the respawn. */
-	kern_camera_log_write("/data/local/tmp/kern-camera-child.log");
+	kern_camera_log_write("/tmp/kern/kern-camera-child.log");
 	/* Make a quick re-open see a dead socket instead of connecting to a
 	 * child that is about to exit. */
 	unlink("/tmp/kern/camd.sock");
@@ -4381,7 +4383,7 @@ int main(int argc, char **argv)
 		printf("[mode] ISP stream: PIX_VIEWFINDER (processed)\n");
 	}
 #ifdef KERN_CAMERA_IN_PROCESS
-	idle_stop_after = state_read_persist("idle_stop_after", 0, 0, 3600);
+	idle_stop_after = state_read_persist("idle_stop_after", 15, 0, 3600);
 	printf("[stream] idle stop after %ds (0 disables)\n", idle_stop_after);
 #endif
 	idle_vts = state_read_persist("idle_vts", 0, 0, 0xFFFF);

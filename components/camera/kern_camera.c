@@ -43,12 +43,13 @@ int kern_camera_log(const char *fmt, ...)
 
 	/* Append to a shared file so logs from the exec'd camera child
 	 * survive its exit; the in-memory ring only lives in one process. */
-	fd = open("/data/local/tmp/kern-camera-runtime.log",
+	(void)mkdir("/tmp/kern", 0700);
+	fd = open("/tmp/kern/kern-camera-runtime.log",
 		  O_WRONLY | O_APPEND | O_CREAT, 0600);
 	if (fd >= 0) {
 		struct stat st;
 		/* The runtime log is a bench aid, not a product log: cap it
-		 * so a long session cannot fill the data partition. */
+		 * so a long session cannot fill the ramdisk. */
 		if (fstat(fd, &st) == 0 && st.st_size < 256 * 1024 &&
 		    write(fd, line, strlen(line)) < 0)
 			(void)0;
@@ -108,17 +109,17 @@ void kern_camera_log_poll_dump(void)
 	if (time(NULL) == last_check)
 		return;
 	last_check = time(NULL);
-	if (access("/data/kern/camera_log_dump", F_OK) != 0)
+	if (access("/tmp/kern/camera_log_dump", F_OK) != 0)
 		return;
 	/* Consume the trigger first so repeated polls cannot dump twice. */
-	unlink("/data/kern/camera_log_dump");
-	kern_camera_log_write("/data/local/tmp/kern-camera.log");
+	unlink("/tmp/kern/camera_log_dump");
+	kern_camera_log_write("/tmp/kern/kern-camera.log");
 	/* Include the shared runtime log, which also holds lines written by
 	 * exec'd camera children that have since exited. */
 	{
-		FILE *in = fopen("/data/local/tmp/kern-camera-runtime.log", "r");
+		FILE *in = fopen("/tmp/kern/kern-camera-runtime.log", "r");
 		if (in) {
-			FILE *out = fopen("/data/local/tmp/kern-camera.log", "a");
+			FILE *out = fopen("/tmp/kern/kern-camera.log", "a");
 			char buf[KERN_CAMERA_LOG_LINE];
 			if (out) {
 				while (fgets(buf, sizeof(buf), in))
@@ -141,7 +142,7 @@ static void klog_line(const char *msg)
 	(void)msg;
 #else
 	int fd = open("/dev/kmsg", O_WRONLY | O_APPEND);
-	int tf = open("/data/local/tmp/respawn-trace.log",
+	int tf = open("/tmp/kern/respawn-trace.log",
 		       O_WRONLY | O_APPEND | O_CREAT, 0600);
 	if (fd >= 0) { write(fd, msg, strlen(msg)); close(fd); }
 	if (tf >= 0) { write(tf, msg, strlen(msg)); close(tf); }

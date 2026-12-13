@@ -110,7 +110,10 @@ static void panel_commit(void);
 /* LVGL renders inside lv_timer_handler(), which does not call the BSP's
  * lock/unlock pair.  Commit once after each completed render, not on a
  * timer: MSMFB_DISPLAY_COMMIT waits for pending commits, so a 16 ms timer
- * can block the LVGL thread behind the display driver. */
+ * can block the LVGL thread behind the display driver.  The commit is
+ * also what latches the newly rendered frame: this fb driver does not
+ * scan out direct-mode writes until a commit lands (removing it leaves
+ * the panel showing the init-cleared page forever). */
 static void display_render_ready_cb(lv_event_t *event) {
   (void)event;
   panel_commit();
@@ -200,8 +203,21 @@ static void flush_swap_cb(lv_display_t *disp, const lv_area_t *area,
                                    (area->y1 + y) * (ptrdiff_t)s_fb_stride +
                                    area->x1 * 4);
       const uint32_t *srow = src + y * w;
+      int32_t x = 0;
 
-      for (int32_t x = 0; x < w; x++) {
+      /* SWAR: swap R/B for two pixels at once when both rows are
+       * 8-byte aligned (the common full-width case). */
+      if (((uintptr_t)dst & 7) == 0 && ((uintptr_t)srow & 7) == 0) {
+        uint64_t *d64 = (uint64_t *)dst;
+        const uint64_t *s64 = (const uint64_t *)srow;
+        for (; x + 1 < w; x += 2) {
+          uint64_t p = s64[x / 2];
+          d64[x / 2] = (p & 0xFF00FF00FF00FF00ULL) |
+                       ((p & 0x00FF000000FF0000ULL) >> 16) |
+                       ((p & 0x000000FF000000FFULL) << 16);
+        }
+      }
+      for (; x < w; x++) {
         uint32_t px = srow[x];
         dst[x] = (px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) |
                  ((px & 0x000000FFu) << 16);

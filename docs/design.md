@@ -193,7 +193,7 @@ The kernel loads it through `request_firmware`/the MSM CPP driver.
 
 **Current shape.**  `camd` is a static binary in `/opt/kern`, spawned at
 boot by `app_video_init_once`, serving frames request/response on
-`/data/kern/camd.sock` (one Y8 copy per frame), controls on
+`/tmp/kern/camd.sock` (one Y8 copy per frame), controls on
 `camd-ctl.sock`, plus a shared-memory publish for the supervisor.  The
 AE/AF controller is in the bridge, not in camd: it seeds the exposure
 from camd's cached sensor state, waits after each change, requires two
