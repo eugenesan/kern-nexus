@@ -113,7 +113,7 @@ int main(int argc, char **argv) {
    * usual phone power-button behavior.  Nothing else consumes
    * KEY_POWER (LVGL's keypad map has no entry for it, and kern pages
    * have no key-event handling), so without this the device is
-   * blind to its power button.  Engage is delayed 500 ms: a second
+   * blind to its power button.  Engage is delayed 400 ms: a second
    * press inside that window locks the device from any screen
    * (most pages have a Back button top-left, not the power menu, so
    * without this there is no emergency lock/power-off access from
@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
              * touches cancel the pending engage. */
             drain_fd(touch_fd);
             drain_fd(vol_fd);
-            pending_power_deadline_ms = now_ms + 500;
+            pending_power_deadline_ms = now_ms + 400;
           }
           lvgl_port_unlock();
         }
