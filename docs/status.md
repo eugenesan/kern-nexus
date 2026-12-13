@@ -476,7 +476,7 @@ plus trusted-card identification and Verify Device State.
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
 | outer | `master` (`469314d` + pointer/docs commits) — topic-squashed 2026-12-12, kern pointer now on linearized kern (below) | `ddc26c1` | `backup/master-20261212-pre-squash2` (`68300f0`) |
-| kern | `master` — 18 topic commits directly on `odudex/master` `5494d6b` (regrouped 2026-12-13 from the 62-commit linear replay; tree identical to merged tip `563a61c`). Former PR-branch commits live flat in this history; `master-upstream-*` branches deleted locally (recreate when resubmitting) | `5494d6b` | `backup/master-20261213-pre-linearize` (`563a61c`); `backup/master-20261213-pre-regroup` (`393da4b`) |
+| kern | `master` — 18 topic commits directly on `odudex/master` `5494d6b` (regrouped 2026-12-13, then Unload Seed/Mnemonic surgically removed from every tree — Lock supersedes it; final tree = merged tip `563a61c` minus that entry). Former PR-branch commits live flat in this history; `master-upstream-*` branches deleted locally (recreate when resubmitting) | `5494d6b` | `backup/master-20261213-pre-surgery` (`1b1f922`); `backup/master-20261213-pre-linearize` (`563a61c`) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
 
