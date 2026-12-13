@@ -44,6 +44,28 @@
 #include <signal.h>
 #include <time.h>
 
+#include <unistd.h> /* for camd_write_all below (also included later) */
+
+/* Write all bytes or fail (frame-socket writes must not silently
+ * truncate/desync on partial writes).  Callers ignore the result
+ * beyond this retry loop, as before. */
+static int camd_write_all(int fd, const void *buf, size_t len) {
+  const uint8_t *p = buf;
+  while (len > 0) {
+    ssize_t w = write(fd, p, len);
+    if (w < 0) {
+      if (errno == EINTR)
+        continue;
+      return -1;
+    }
+    if (w == 0)
+      return -1;
+    p += w;
+    len -= (size_t)w;
+  }
+  return 0;
+}
+
 /*
  * A delivered build has no debug stream.  The print sites below are the
  * camera's trace -- frame counts, geometry, exposure, AF scores -- and
@@ -3865,7 +3887,7 @@ static void *socket_thread(void *arg)
 				 * per-frame work on, without sending one. */
 				note_frame_request();
 				frame_requests++;
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (buf[0] == 'F') {
 				unsigned char hdr[32];
 				note_frame_request();
@@ -3923,23 +3945,23 @@ static void *socket_thread(void *arg)
 					hdr[26] = ((ysz)>>16)&0xff; hdr[27] = ((ysz)>>24)&0xff;
 					hdr[28] = (uvsz) & 0xff; hdr[29] = ((uvsz)>>8)&0xff;
 					hdr[30] = ((uvsz)>>16)&0xff; hdr[31] = ((uvsz)>>24)&0xff;
-					write(cfd, hdr, 32);
-					write(cfd, copy, ysz + uvsz);
+					camd_write_all(cfd, hdr, 32);
+					camd_write_all(cfd, copy, ysz + uvsz);
 					free(copy);
 				} else {
 					hdr[31] = 1;
-					write(cfd, hdr, 32);
+					camd_write_all(cfd, hdr, 32);
 				}
 			} else if (buf[0] == 'R') {
 				printf("[af] full refocus request (frame socket)\n");
 				refocus_full = 1;
 				refocus_request = 1;
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (buf[0] == 'r') {
 				printf("[af] cached refocus request (frame socket)\n");
 				refocus_full = 0;
 				refocus_request = 1;
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (buf[0] == 'C') {
 				/* A QR retry: the rectangle is in preview
 				 * pixels; publish it 1:1 from the last
@@ -3954,7 +3976,7 @@ static void *socket_thread(void *arg)
 					printf("[crop] (%d,%d,%d,%d) -> %s\n",
 					       px, py, pw, ph,
 					       rc == 0 ? "ok" : "fail");
-					write(cfd, rc == 0 ? "OK" : "ER", 2);
+					camd_write_all(cfd, rc == 0 ? "OK" : "ER", 2);
 				}
 			} else if (buf[0] == 'W') {
 				unsigned char p[3];
@@ -3963,7 +3985,7 @@ static void *socket_thread(void *arg)
 					r.addr = (p[0] << 8) | p[1];
 					r.data = p[2];
 					r.delay = 0;
-					write(cfd, sensor_write_regs(&r, 1) == 0 ?
+					camd_write_all(cfd, sensor_write_regs(&r, 1) == 0 ?
 					      "OK" : "ER", 2);
 				}
 			} else if (buf[0] == 'E') {
@@ -4027,7 +4049,7 @@ static void *socket_thread(void *arg)
 						       e1 & 0xff, e2 & 0xff,
 						       g1 & 0xff, g2 & 0xff);
 					}
-					write(cfd, erc == 0 ? "OK" : "ER", 2);
+					camd_write_all(cfd, erc == 0 ? "OK" : "ER", 2);
 				}
 			} else if (buf[0] == 'G') {
 				unsigned char p[1];
@@ -4039,7 +4061,7 @@ static void *socket_thread(void *arg)
 						g = 4;
 					luma_gain = g;
 					printf("[cam] luma gain %d\n", g);
-					write(cfd, "OK", 2);
+					camd_write_all(cfd, "OK", 2);
 				}
 			} else if (buf[0] == 'V') {
 				unsigned char p[2];
@@ -4062,10 +4084,10 @@ static void *socket_thread(void *arg)
 							printf("[sensor] VMAX set to 0x%02x%02x\n",
 							       high & 0xff, low & 0xff);
 					}
-					write(cfd, rc == 0 ? "OK" : "ER", 2);
+					camd_write_all(cfd, rc == 0 ? "OK" : "ER", 2);
 				}
 			} else if (buf[0] == 'Q' || buf[0] == 'S') {
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 				/* The init supervisor starts a fresh camd for every
 				 * camera session: reusing the CPP queue across
 				 * sessions leaves the second preview dark. */
@@ -4208,7 +4230,7 @@ static void *ctl_thread(void *arg)
 						printf("[sensor] E exp=0x%04x gain=0x%04x (ctl)\n",
 						       nexp, ngain);
 					}
-					write(cfd, erc == 0 ? "OK" : "ER", 2);
+					camd_write_all(cfd, erc == 0 ? "OK" : "ER", 2);
 				}
 			} else if (c == 'q') {
 				/* The exposure and gain the sensor is last
@@ -4227,7 +4249,7 @@ static void *ctl_thread(void *arg)
 				r[3] = (unsigned char)(g >> 8);
 				r[4] = (unsigned char)(g & 0xff);
 				r[5] = (unsigned char)luma_gain;
-				write(cfd, r, sizeof(r));
+				camd_write_all(cfd, r, sizeof(r));
 			} else if (c == 'A') {
 				/* Release a fixed focus position: the lens
 				 * goes back to the sweep state machine, which
@@ -4238,7 +4260,7 @@ static void *ctl_thread(void *arg)
 				focus_step = -1;
 				focus_move_request = 0;
 				printf("[af] auto focus\n");
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (c == 'F') {
 				/* A manual focus position: the lens is moved
 				 * by the frame thread, which owns the
@@ -4250,23 +4272,23 @@ static void *ctl_thread(void *arg)
 						step = ACT_TOTAL_STEPS - 1;
 					focus_step = step;
 					focus_move_request = 1;
-					write(cfd, "OK", 2);
+					camd_write_all(cfd, "OK", 2);
 				}
 			} else if (c == 'R') {
 				printf("[af] full refocus request (ctl)\n");
 				refocus_full = 1;
 				refocus_request = 1;
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (c == 'r') {
 				printf("[af] cached refocus request (ctl)\n");
 				refocus_full = 0;
 				refocus_request = 1;
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (c == '0') {
 #ifdef KERN_CAMERA_IN_PROCESS
 				kern_camera_quiesce();
 #endif
-				write(cfd, "OK", 2);
+				camd_write_all(cfd, "OK", 2);
 			} else if (c == 'C') {
 				/* A QR retry: the rectangle is in preview
 				 * pixels; publish it 1:1 from the last
@@ -4281,10 +4303,10 @@ static void *ctl_thread(void *arg)
 					printf("[crop] (%d,%d,%d,%d) -> %s\n",
 					       px, py, pw, ph,
 					       rc == 0 ? "ok" : "fail");
-					write(cfd, rc == 0 ? "OK" : "ER", 2);
+					camd_write_all(cfd, rc == 0 ? "OK" : "ER", 2);
 				}
 			} else {
-				write(cfd, "ER", 2);
+				camd_write_all(cfd, "ER", 2);
 			}
 		}
 		close(cfd);

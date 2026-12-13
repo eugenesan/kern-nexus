@@ -11,7 +11,6 @@ design, this document is what is true today.
 | linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
 | dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
 | release image | `artifacts/kern-nexus-bare-release.img` (published sealed build; recovery is dev-only) |
-| previous images | `artifacts/<YYYYMMDD-HHMMSS>/kern-nexus-{dev,release}.img` (rotated by the builders' integrated publish step; see `artifacts/README.md`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
 
@@ -38,8 +37,8 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
 * Settings/PIN live in `/data/kern` as in Krux; never persist seeds or
   plaintext secrets.  Build products go under `/tmp/kern-nexus`, never into
   the checkout — except published final images, which live at
-  `artifacts/kern-nexus-{dev,release}.img` (previous pairs rotate to
-  `artifacts/<build stamp>/`; see `artifacts/README.md`).
+  `artifacts/kern-nexus-{dev,release}.img` (each publish overwrites
+  the previous image; see `artifacts/README.md`).
   For heavy development, build the kernel with WIPE disabled
   (`scripts/build-kernel.sh --no-wipe`) so reboots/power-off requests in
   test loops can't trigger the wipe power-off path (§4).
@@ -91,6 +90,14 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ## 2. Known limitations and rough edges
 
+* **At-rest PIN/backup security is NOT guaranteed on Nexus 5 (audit
+  note)**: no hardware root of trust and no real eFuse here — the PIN
+  verifier, its HMAC salt key, fail counters and settings are plain
+  files on the cache partition (`/data/kern/nvs/`), and stored
+  backups (KEF envelopes in `/data/kern/flash/`) are bounded only by
+  their backup-password entropy against offline attack on a copied
+  file. Anyone able to copy `/data` can brute-force the PIN offline
+  and bypass counters/delays. Detail: design §11 audit note.
 * **SD/file UI hidden (2026-12-08)**: SD menu entries are removed
   (no SD slot on Nexus 5); storage code retained for upstream parity.
 * **Userspace wipe (mostly done 2026-12-08)**: port components now
@@ -266,8 +273,8 @@ verifies which mode it produced).
 **Publishing.**  The image builders publish directly:
 `scripts/build-image-recovery.sh --dev|--release` (and
 `scripts/build-image-bare.sh --dev|--release` for the bare variants)
-copy the fresh image to `artifacts/kern-nexus-<name>.img`, rotating
-the previous file to `artifacts/<build stamp>/`.  `build-all.sh`
+copy the fresh image to `artifacts/kern-nexus-<name>.img`,
+overwriting the previous file (no archiving).  `build-all.sh`
 publishes both recovery variants.  `--no-publish` skips the copy.
 
 Camera control socket (`/tmp/kern/camd-ctl.sock`, mode 0600) commands:

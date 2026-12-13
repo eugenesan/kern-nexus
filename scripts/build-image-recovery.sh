@@ -19,8 +19,8 @@
 # match the variant); KERNEL_IMG/KERNEL_CFG override the kernel paths
 # (wipe config is still verified).  KERN_BIN overrides the kern binary.
 #
-# Standard mode publishes the fresh image to artifacts/ (the previous
-# file rotates to artifacts/<build stamp>/; see scripts/publish-lib.sh).
+# Standard mode publishes the fresh image to artifacts/, overwriting
+# the previous file (see scripts/publish-lib.sh).
 # Legacy compat: positional [standard|dev] still accepted (dev = the
 # devmode image), KERN_SEAL overrides the variant seal default, and
 # KERN_PUBLISH_IMAGES=0 is equivalent to --no-publish.

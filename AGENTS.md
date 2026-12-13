@@ -31,8 +31,8 @@ Hard rules:
   reason.  Exception: published final images live at
   `artifacts/kern-nexus-{dev,release}.img` (bare variants:
   `kern-nexus-bare-{dev,release}.img`) via the integrated publish
-  step in `scripts/build-image-{recovery,bare}.sh` (previous images
-  rotate to `artifacts/<YYYYMMDD-HHMMSS>/`).
+  step in `scripts/build-image-{recovery,bare}.sh` (each publish
+  overwrites the previous image; no rotation/archiving).
 * Heavy development: build the kernel with WIPE disabled
   (`scripts/build-kernel.sh --no-wipe` or `KERN_WIPE=0`) so test-loop
   reboots/power-off requests can't trigger the wipe power-off path.

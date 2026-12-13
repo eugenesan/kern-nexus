@@ -37,4 +37,8 @@ int bare_fw_main(void);
  * -1 failure (BCB request left asserted for the boot-time retry). */
 int bare_wipe_persist_partition(void);
 
+/* Filesystem check of the persist partition (Check Flash flow).
+ * Returns fsck exit status (0 clean, 1 corrected) or -1 unavailable. */
+int bare_check_persist_fsck(void);
+
 #endif /* KERN_BARE_INIT */

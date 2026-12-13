@@ -161,10 +161,15 @@ EOF
 # Static busybox (scripts/build-busybox.sh) as /bin/sh for the native
 # shell's `sh` command (dev/shell builds).  Release (KERN_BARE_SHELL=OFF)
 # ships no shell and no /bin applets -- only /sbin/busybox with the
-# mkfs.ext2 symlink, invoked by PID1 with fixed argv after a BCB
-# --wipe_data secure erase reformats the persist partition.  There is
-# no exec path to it from kern's UI or serial (release has neither).
+# mkfs.ext2 symlink plus the static e2fsck as fsck.ext2, invoked with
+# fixed argv by PID1 (BCB --wipe_data reformat) and by kern's Check
+# Flash flow (user tap in Device Settings > Security; no shell, no
+# user-supplied arguments).  Busybox has no ext2 fsck applet.
 BUSYBOX_BIN="$KERN_NEXUS_BUILD/busybox-armhf"
+FSCK_BIN="$KERN_NEXUS_BUILD/fsck-armhf"
+if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ] && [ ! -x "$FSCK_BIN" ]; then
+    bash "$ROOT/scripts/build-fsck.sh"
+fi
 if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
     [ -x "$BUSYBOX_BIN" ] || bash scripts/build-busybox.sh
     if [ -x "$BUSYBOX_BIN" ]; then
@@ -192,6 +197,9 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
                            fallocate fstrim test true false printf rx; do
                     echo "slink /bin/$app busybox 777 0 0"
                 done
+                if [ -x "$FSCK_BIN" ]; then
+                    echo "file /bin/fsck.ext2 $FSCK_BIN 755 0 0"
+                fi
             } >> "$LIST"
             echo "bare image: busybox included ($BUSYBOX_BIN)"
         else
@@ -199,8 +207,11 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
                 echo "dir /sbin 755 0 0"
                 echo "file /sbin/busybox $BUSYBOX_BIN 755 0 0"
                 echo "slink /sbin/mkfs.ext2 busybox 777 0 0"
+                if [ -x "$FSCK_BIN" ]; then
+                    echo "file /sbin/fsck.ext2 $FSCK_BIN 755 0 0"
+                fi
             } >> "$LIST"
-            echo "bare image: busybox mkfs-only included (BCB wipe reformat)"
+            echo "bare image: busybox mkfs/fsck-only included (BCB wipe reformat, Check Flash)"
         fi
     fi
 fi

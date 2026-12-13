@@ -433,9 +433,38 @@ every firmware update, and pairing required a card write (the
 device RAM.  The parked branch is the reference if a simpler
 PBE envelope is ever wanted.
 
+**Audit note — at-rest secrets on the Nexus 5 are not guaranteed.**
+There is no hardware root of trust and no real eFuse on this port,
+and audits/user documents must not claim forensic-copy resistance
+for the PIN or for stored backups:
+
+* **PIN.** The verifier is PBKDF2-HMAC-SHA256 over a salt derived via
+  HMAC(KEY5), but KEY5 is emulated as a plain file
+  (`efuse_hmac.key`) in the same `/data/kern/nvs/` directory as
+  `pin_hash`. Anyone able to copy `/data` (recovery, unlocked
+  bootloader, chip-off) therefore has salt + verifier and can
+  brute-force the PIN offline (the PIN space is small; PBKDF2 only
+  slows this linearly). The fail counter, delays and wipe threshold
+  live in the same files, so copying/resetting state bypasses them.
+  The PIN is an interactive access gate, not at-rest confidentiality.
+* **Settings/local state.** Plain serialized files on the cache
+  partition. The simulator "encrypted" NVS mode does not encrypt the
+  files, and enrollment is skipped entirely off-ESP.
+* **Stored backups.** KEF envelopes under `/data/kern/flash/` are
+  AES-256 with PBKDF2-HMAC-SHA256 from the user-chosen backup
+  password — security is exactly password entropy × iterations
+  against offline attack on a copied envelope, with no device
+  binding. A short or numeric backup password is trivially broken.
+* **Anti-phishing words** are device-bound only against attackers
+  without a state copy (the KEY5 file is inside the copy).
+* What does hold: an attacker who must interact through the UI
+  faces the delays/counters, and wallet secrets resident on
+  SeedKeeper cards (tier 0) are protected by the card secure
+  channel, never by local storage.
+
 ### Analyze Device
 
-Settings → Security → **Analyze Device** measures the
+About → **Analyze Device** measures the
 flashed state on a worker task.  Partitions are located by name
 via the on-device GPT (the `aboot` partition is a raw LK segment
 image — the `BOOTLDR!` container magic exists only in the factory

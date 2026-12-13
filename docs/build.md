@@ -40,8 +40,8 @@ This checkout's convention (see `AGENTS.md`) is `KERN_NEXUS_BUILD=/tmp/kern-nexu
 so the concrete paths below are under `/tmp/kern-nexus/` directly; with the
 script defaults they gain an `artifacts/build/` segment.  The one exception
 is publishing: verified final images are copied to the checkout at
-`artifacts/kern-nexus-bare-{dev,release}.img` (previous images rotate to
-`artifacts/<YYYYMMDD-HHMMSS>/`; `kern-nexus-recovery-dev.img` likewise when
+`artifacts/kern-nexus-bare-{dev,release}.img` (each publish overwrites
+the previous image; `kern-nexus-recovery-dev.img` likewise when
 built) and the simulator binary to `artifacts/kern_simulator` — see §4 and
 `artifacts/README.md`.
 
@@ -213,7 +213,7 @@ deprecated.
 ```sh
 bash scripts/build-image-bare.sh --dev        # shell+busybox, no-wipe kernel (default)
 bash scripts/build-image-bare.sh --release    # no shell, no busybox, wipe kernel
-# -> artifacts/kern-nexus-bare-{dev,release}.img (published, rotating)
+# -> artifacts/kern-nexus-bare-{dev,release}.img (published)
 ```
 
 Dev is for `fastboot boot` testing only (never flash it anywhere);
@@ -388,8 +388,7 @@ $KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
 
 **Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the
 standard-mode builds above also publish to `artifacts/` (previous file
-rotated unchanged to `artifacts/<YYYYMMDD-HHMMSS>/`, named by its build
-time; re-publishing an identical image is a no-op):
+overwritten, not archived; re-publishing an identical image is a no-op):
 
 | published name | source build output |
 |---|---|
@@ -413,7 +412,7 @@ devmode image.)
 ```sh
 bash scripts/build-image-bare.sh --dev        # shell+busybox, no-wipe kernel (default)
 bash scripts/build-image-bare.sh --release    # no shell, no busybox, wipe kernel
-# -> artifacts/kern-nexus-bare-{dev,release}.img (published, rotating)
+# -> artifacts/kern-nexus-bare-{dev,release}.img (published)
 ```
 
 Dev is for `fastboot boot` testing; release is the one to flash to

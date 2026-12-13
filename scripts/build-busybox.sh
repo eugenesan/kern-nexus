@@ -29,8 +29,15 @@ if [ -x "$OUT" ] && [ "${BUSYBOX_FORCE:-0}" != "1" ]; then
 fi
 
 mkdir -p "$SRCROOT"
+# Download cache lives in artifacts/downloads/ in the checkout (on
+# disk, survives /tmp wipes) instead of the tmpfs build tree.
+CACHE_DIR="$ROOT/artifacts/downloads"
+mkdir -p "$CACHE_DIR"
+TARBALL="$CACHE_DIR/busybox-${VER}.tar.bz2"
+if [ ! -f "$TARBALL" ] && [ -f "$SRCROOT/busybox-${VER}.tar.bz2" ]; then
+    cp -f "$SRCROOT/busybox-${VER}.tar.bz2" "$TARBALL"
+fi
 if [ ! -d "$SRC_DIR" ]; then
-    TARBALL="$SRCROOT/busybox-${VER}.tar.bz2"
     if [ ! -f "$TARBALL" ]; then
         echo "busybox: fetching $URL"
         curl -fL "$URL" -o "$TARBALL"

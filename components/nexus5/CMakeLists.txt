@@ -1,6 +1,24 @@
 cmake_minimum_required(VERSION 3.16)
 project(kern_nexus C)
 
+# App version shown on About (and used as the disclaimer-ack key in
+# esp_app_get_description): describe the kern submodule against the
+# upstream release tags (e.g. 0.0.23-48-ge39d8c1), falling back to a
+# static dev label.  The simulator build keeps its "sim-dev" stub
+# default (macro undefined there).
+find_program(GIT_EXECUTABLE git)
+if(GIT_EXECUTABLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../kern/.git")
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR}/../../kern
+            describe --tags --always
+    OUTPUT_VARIABLE KERN_APP_VERSION
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+endif()
+if(NOT KERN_APP_VERSION)
+  set(KERN_APP_VERSION "nexus5-dev")
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
@@ -266,6 +284,7 @@ target_compile_definitions(kern-nexus PRIVATE
     K_QUIRC_ADAPTIVE_THRESHOLD
     K_QUIRC_BILINEAR_THRESHOLD
     WALLY_ABI_NO_ELEMENTS
+    KERN_APP_VERSION="${KERN_APP_VERSION}"
     BUILD_MINIMAL=1
     BUILD_STANDARD_SECP=1
     $<$<BOOL:${KERN_DEV_FILES}>:KERN_DEV_FILES=1>

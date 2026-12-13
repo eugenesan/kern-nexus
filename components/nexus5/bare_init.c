@@ -129,7 +129,16 @@ static void bare_clear_bcb(void) {
  * Vol+ gate and before /data is mounted, so even a gate timeout
  * cannot skip it. */
 static int bare_bcb_wipe_requested(void) {
-  int fd = open("/dev/mmcblk0p15", O_RDONLY | O_CLOEXEC);
+  /* Retry briefly on ENOENT: this runs right after the devtmpfs mount
+   * and the eMMC node can lag population on cold boots; a missed open
+   * here would skip a requested wipe and the later bare_clear_bcb()
+   * would erase the request unactioned. */
+  int fd = -1;
+  for (int attempt = 0; attempt < 10 && fd < 0; attempt++) {
+    fd = open("/dev/mmcblk0p15", O_RDONLY | O_CLOEXEC);
+    if (fd < 0 && errno == ENOENT)
+      usleep(200 * 1000);
+  }
   char buf[832]; /* command[32] + status[32] + recovery[768], trimmed */
   ssize_t r;
   if (fd < 0) {
@@ -274,7 +283,7 @@ static void bare_handle_bcb_wipe(void) {
   sync();
   devs[ndev++] = "/dev/mmcblk0p27"; /* cache: default /data backing */
   bare_read_cmdline();
-  if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=userdata"))
+  if (strstr(g_cmdline, "kern_bare.persist=userdata"))
     devs[ndev++] = "/dev/mmcblk0p28";
   for (int i = 0; i < ndev; i++) {
     if (bare_secure_wipe_partition(devs[i]) == 0) {
@@ -354,6 +363,64 @@ static void bare_kill_camd_children(void) {
   unlink("/tmp/kern/camd-ctl.sock");
 }
 
+/* Filesystem check of the persist partition (Check Flash flow).
+ * Only meaningful when /data did not mount (volatile session: the
+ * partition is then unmounted and safe to check).  Fixed argv, no
+ * shell.  The tool is a real static e2fsck shipped in the ramdisk
+ * (busybox has no ext2 fsck: its fsck applet only dispatches to a
+ * helper that does not exist).  Returns the e2fsck exit status
+ * (0 = clean, 1/2 = corrected) or -1 when no fsck tool is available
+ * / fork failed. */
+int bare_check_persist_fsck(void) {
+  const char *dev = "/dev/mmcblk0p27"; /* cache: default /data backing */
+  bare_read_cmdline();
+  if (strstr(g_cmdline, "kern_bare.persist=userdata"))
+    dev = "/dev/mmcblk0p28";
+  /* persist=ramfs (explicit/test): still check the cache device --
+   * harmless on a healthy fs and exercises the real flow. */
+  static const char *candidates[] = {"/sbin/fsck.ext2", "/bin/fsck.ext2",
+                                     NULL};
+  const char *tool = NULL;
+  for (int i = 0; candidates[i]; i++) {
+    if (access(candidates[i], X_OK) == 0) {
+      tool = candidates[i];
+      break;
+    }
+  }
+  if (!tool) {
+    bare_log("fsck: no fsck tool available for %s", dev);
+    return -1;
+  }
+  /* PID1 setup set SIGCHLD to SIG_IGN (auto-reap); restore default
+   * handling around the wait so the exit status is observable. */
+  signal(SIGCHLD, SIG_DFL);
+  pid_t pid = fork();
+  if (pid == 0) {
+    int fd = open("/dev/null", O_WRONLY);
+    if (fd >= 0) {
+      dup2(fd, 1);
+      dup2(fd, 2);
+    }
+    char *argv[4];
+    argv[0] = (char *)tool;
+    argv[1] = "-y";
+    argv[2] = (char *)dev;
+    argv[3] = NULL;
+    execv(tool, argv);
+    _exit(127);
+  }
+  int status = 0;
+  pid_t w = (pid > 0) ? waitpid(pid, &status, 0) : -1;
+  signal(SIGCHLD, SIG_IGN);
+  if (w != pid || !WIFEXITED(status)) {
+    bare_log("fsck: %s on %s failed to run", tool, dev);
+    return -1;
+  }
+  int rc = WEXITSTATUS(status);
+  bare_log("fsck: %s %s -> %d", tool, dev, rc);
+  return rc;
+}
+
 /* Runtime counterpart of the boot-time BCB wipe (bare_handle_bcb_wipe):
  * secure-wipe the persist partition backing /data, in place, for the
  * Settings -> Wipe Flash flow (storage_wipe_flash on bare builds
@@ -366,9 +433,9 @@ static void bare_kill_camd_children(void) {
 int bare_wipe_persist_partition(void) {
   const char *dev = "/dev/mmcblk0p27"; /* cache: default /data backing */
   bare_read_cmdline();
-  if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=userdata"))
+  if (strstr(g_cmdline, "kern_bare.persist=userdata"))
     dev = "/dev/mmcblk0p28";
-  else if (g_cmdline && strstr(g_cmdline, "kern_bare.persist=ramfs")) {
+  else if (strstr(g_cmdline, "kern_bare.persist=ramfs")) {
     bare_log("wipe: persist=ramfs, nothing persistent to wipe");
     return 1;
   }
@@ -1410,11 +1477,25 @@ static int bare_cmdline_int(const char *key, int def) {
   return atoi(p + strlen(pat));
 }
 
+/* Mark a volatile (ramfs) /data so kern can warn the user that
+ * PIN/settings will not persist (see session_warn_data_volatile_once
+ * in kern).  The marker lives on the ramfs itself: a later successful
+ * mount (e.g. Wipe Flash reformat + remount) covers it automatically. */
+static void bare_mark_data_volatile(void) {
+  int fd = open("/data/.kern-volatile", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd >= 0) {
+    ssize_t w = write(fd, "1\n", 2);
+    (void)w;
+    close(fd);
+  }
+}
+
 static void bare_mount_persist(void) {
   const char *dev = NULL;
   const char *kind = "cache";
   if (strstr(g_cmdline, "kern_bare.persist=ramfs")) {
     bare_log("persist=ramfs: /data is volatile rootfs");
+    bare_mark_data_volatile();
     return;
   }
   if (strstr(g_cmdline, "kern_bare.persist=userdata")) {
@@ -1424,13 +1505,25 @@ static void bare_mount_persist(void) {
     dev = "/dev/mmcblk0p27"; /* cache: ext4, not FBE-encrypted, expendable */
   }
   mkdir("/data", 0755);
-  if (mount(dev, "/data", "ext4", 0, NULL) == 0) {
-    bare_log("mounted %s (%s) on /data (persistent)", dev, kind);
-  } else {
-    /* Never format: fall back to ramfs /data for this boot. */
-    bare_log("MOUNT FAILED %s on /data: %s (falling back to ramfs; not formatting)",
-             dev, strerror(errno));
+  /* Retry briefly: on cold boots the eMMC node/probe can lag devtmpfs
+   * population, and one failed mount silently degrades /data to ramfs
+   * for the whole boot (PIN/settings "lost" until the next boot --
+   * observed on release after a wipe-poweroff cycle).  First-attempt
+   * success (the common case) pays no delay. */
+  for (int attempt = 0; attempt < 10; attempt++) {
+    if (mount(dev, "/data", "ext4", 0, NULL) == 0) {
+      bare_log("mounted %s (%s) on /data (persistent)", dev, kind);
+      return;
+    }
+    int err = errno;
+    if (attempt == 0)
+      bare_log("mount %s on /data failed: %s (retrying)", dev, strerror(err));
+    usleep(200 * 1000);
   }
+  /* Never format: fall back to ramfs /data for this boot. */
+  bare_log("MOUNT FAILED %s on /data: %s (falling back to ramfs; not formatting)",
+           dev, strerror(errno));
+  bare_mark_data_volatile();
 }
 
 static int vol_key_down(int fd) {
