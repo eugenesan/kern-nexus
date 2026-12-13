@@ -288,6 +288,14 @@ esp_err_t bsp_display_brightness_set(int pct) {
   return ESP_OK;
 }
 
+int bsp_display_brightness_get(void) {
+  int maximum = read_int_file(BACKLIGHT_MAX, 255);
+  int value = read_int_file(BACKLIGHT, -1);
+  if (value < 0 || maximum <= 0)
+    return -1;
+  return value * 100 / maximum;
+}
+
 esp_err_t bsp_display_backlight_on(void) {
   /* Restore via the mdss led-classdev path FIRST (the panel's own
    * backlight control; Krux's ensure_backlight_on does the same).
