@@ -285,15 +285,15 @@ esp_err_t bsp_display_brightness_set(int pct) {
     pct = 100;
   int maximum = read_int_file(BACKLIGHT_MAX, 255);
   write_int_file(BACKLIGHT, maximum * pct / 100);
+  /* Keep the mdss LED-path level in sync: after any LED-path write
+   * (backlight_on/off), the next panel commit reapplies the stored
+   * LED level, which would override this class-path level (saver
+   * wake jumped to max despite the correct class value). */
+  int led_maximum =
+      read_int_file("/sys/class/leds/lcd-backlight/max_brightness", 255);
+  write_int_file("/sys/class/leds/lcd-backlight/brightness",
+                 led_maximum * pct / 100);
   return ESP_OK;
-}
-
-int bsp_display_brightness_get(void) {
-  int maximum = read_int_file(BACKLIGHT_MAX, 255);
-  int value = read_int_file(BACKLIGHT, -1);
-  if (value < 0 || maximum <= 0)
-    return -1;
-  return value * 100 / maximum;
 }
 
 esp_err_t bsp_display_backlight_on(void) {
