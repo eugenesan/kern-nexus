@@ -5,17 +5,18 @@
  * in the FreeRTOS app task and the LVGL port owns the timer task.  Here we
  * call it once and then run the LVGL timer loop on the main thread.
  */
+#include <fcntl.h>
+#include <linux/input.h>
+#include <poll.h>
+#include <time.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <fcntl.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <string.h>
-#include <stdbool.h>
-#include <linux/input.h>
-#include <poll.h>
 #ifdef KERN_CAMERA_IN_PROCESS
 #include "kern_camera.h"
 #endif
@@ -23,8 +24,8 @@
 #include "bare_init.h"
 #endif
 
-#include "esp_lvgl_port.h"
 #include "esp_log.h"
+#include "esp_lvgl_port.h"
 #include "lvgl.h"
 #include "sim_flash.h"
 #include "sim_nvs.h"
@@ -35,7 +36,15 @@ void app_main(void);
 /* Kern UI entry points used by the physical power-button handler. */
 extern void session_screensaver_toggle(void);
 extern bool session_screensaver_active(void);
+extern bool screensaver_is_active(void);
 extern void session_activity(void);
+extern void session_lock_now(void);
+
+static int64_t monotonic_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 /* Arm the kernel RAM-wipe dead man's switch.  Called only when kern
  * actually starts: in bare boots this runs after the Vol+ gate in
@@ -93,7 +102,11 @@ int main(int argc, char **argv) {
    * usual phone power-button behavior.  Nothing else consumes
    * KEY_POWER (LVGL's keypad map has no entry for it, and kern pages
    * have no key-event handling), so without this the device is
-   * blind to its power button. */
+   * blind to its power button.  Engage is delayed 500 ms: a second
+   * press inside that window locks the device from any screen
+   * (most pages have a Back button top-left, not the power menu, so
+   * without this there is no emergency lock/power-off access from
+   * deep pages).  Dismiss (wake) stays immediate. */
   /* qpnp_pon (the PMIC power key) is event0; gpio-keys (volume
    * rocker) is event2 and only joins the wake poll set below. */
   int power_fd = open("/dev/input/event0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -103,6 +116,7 @@ int main(int argc, char **argv) {
                    O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   int dark_counter = 0;
   bool screen_dark = false;
+  int64_t pending_power_deadline_ms = 0; /* delayed-engage deadline, 0=none */
   for (;;) {
 #ifdef KERN_CAMERA_IN_PROCESS
     kern_camera_log_poll_dump();
@@ -111,6 +125,7 @@ int main(int argc, char **argv) {
       struct input_event ev;
       while (read(power_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
         if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value == 1) {
+          int64_t now_ms = monotonic_ms();
           int klog = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
           if (klog >= 0) {
             dprintf(klog, "kern-nexus: power button pressed (screensaver=%d)\n",
@@ -119,7 +134,27 @@ int main(int argc, char **argv) {
           }
           session_activity();
           lvgl_port_lock(0);
-          session_screensaver_toggle();
+          if (screensaver_is_active()) {
+            /* Wake immediately; cancel any pending delayed engage. */
+            pending_power_deadline_ms = 0;
+            session_screensaver_toggle();
+          } else if (pending_power_deadline_ms &&
+                     now_ms < pending_power_deadline_ms) {
+            /* Double press within 500 ms: lock from any screen
+             * (most pages have a Back button, not the power menu). */
+            pending_power_deadline_ms = 0;
+            int klog2 = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+            if (klog2 >= 0) {
+              dprintf(klog2,
+                      "kern-nexus: power button double-press: locking\n");
+              close(klog2);
+            }
+            session_lock_now();
+          } else {
+            /* First press: arm the delayed engage so a rapid second
+             * press can lock instead (no screensaver flash). */
+            pending_power_deadline_ms = now_ms + 500;
+          }
           lvgl_port_unlock();
         }
       }
@@ -128,6 +163,16 @@ int main(int argc, char **argv) {
       continue;
     uint32_t wait = lv_timer_handler();
     lvgl_port_unlock();
+    /* Fire a pending delayed screensaver engage whose window elapsed
+     * with no second press (and no intervening touch). */
+    if (pending_power_deadline_ms &&
+        monotonic_ms() >= pending_power_deadline_ms) {
+      pending_power_deadline_ms = 0;
+      lvgl_port_lock(0);
+      if (!screensaver_is_active())
+        session_screensaver_toggle();
+      lvgl_port_unlock();
+    }
     /* Sleep policy (Krux lesson, krux 4167deb1 "poll keys at 30ms,
      * 200ms when the screen is dark"): lv_timer_handler returns
      * 0..1 ms when a timer is constantly due, which would spin this
@@ -150,6 +195,14 @@ int main(int argc, char **argv) {
       wait = 10;
     else if (wait > 33)
       wait = 33;
+    /* Wake in time to fire a pending delayed engage. */
+    if (pending_power_deadline_ms) {
+      int64_t remain = pending_power_deadline_ms - monotonic_ms();
+      if (remain < 0)
+        remain = 0;
+      if (remain < (int64_t)wait)
+        wait = (uint32_t)remain;
+    }
     /* Interruptible sleep: wake instantly on touch/power input
      * (Krux polls its input fds with the same timeout instead of
      * blind sleeping, so wake-from-screensaver stays immediate
@@ -157,6 +210,7 @@ int main(int argc, char **argv) {
     {
       struct pollfd pfds[3];
       nfds_t nf = 0;
+      int touch_idx = -1;
       if (power_fd >= 0) {
         pfds[nf].fd = power_fd;
         pfds[nf].events = POLLIN;
@@ -164,6 +218,7 @@ int main(int argc, char **argv) {
         nf++;
       }
       if (touch_fd >= 0) {
+        touch_idx = (int)nf;
         pfds[nf].fd = touch_fd;
         pfds[nf].events = POLLIN;
         pfds[nf].revents = 0;
@@ -175,9 +230,13 @@ int main(int argc, char **argv) {
         pfds[nf].revents = 0;
         nf++;
       }
-      if (nf > 0)
+      if (nf > 0) {
         poll(pfds, nf, (int)wait);
-      else
+        /* Touch cancels a pending delayed engage: the user is
+         * actively using the device, not pressing power. */
+        if (touch_idx >= 0 && (pfds[touch_idx].revents & POLLIN))
+          pending_power_deadline_ms = 0;
+      } else
         usleep(wait * 1000);
     }
   }
