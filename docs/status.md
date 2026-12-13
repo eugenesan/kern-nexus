@@ -449,6 +449,21 @@ back into the numbered list above.
   (`signed-<stem>-N`) and never overwrites, while mnemonic/descriptor
   saves prompt on conflict (overwrite or abort).  Pick one consistent
   conflict strategy across flash exports.
+- [ ] **External storage via USB OTG (parked exploration)** — wire
+  USB mass storage into the upstream SD-card functionality
+  (`/sdcard` locations) on Nexus 5.  Kernel already has DWC3+xHCI
+  host and USB_STORAGE/SCSI/SD compiled in; missing: `CONFIG_VFAT_FS`
+  and exFAT are unset (symbols exist in the 3.4 tree), OTG role
+  switching is unset (`CONFIG_USB_OTG`/`USB_MSM_OTG` off; dwc3-otg
+  is in source), bare userspace has no partition scan/mount
+  management (devtmpfs gives nodes; the GPT parser from
+  device_verify is reusable; mount target would be the sim_sdcard
+  root, currently a plain directory on cache), and SD UI entries
+  are hidden in the fork.  Upstream ESP uses an SDMMC slot via
+  FATFS — no USB-MSC support to port, so this is Nexus-specific
+  work.  Debug constraint: the one USB port is gadget XOR host, so
+  ACM is unavailable while storage is active; UART shell remains
+  usable for debugging.
 
 ## 8. Branches, safe points and rollback (current)
 
