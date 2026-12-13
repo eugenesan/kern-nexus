@@ -475,8 +475,8 @@ plus trusted-card identification and Verify Device State.
 
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
-| outer | `master` `469314d` — topic-squashed 2026-12-12 (4 commits over forkpoint `ddc26c1`; tree identical to pre-squash, kern gitlink repointed to squashed kern tip) | `ddc26c1` | `backup/master-20261212-pre-squash2` (`68300f0`, pre-squash tip) |
-| kern | `master` `1cabd55` — topic-squashed 2026-12-12 (6 topic commits over forkpoint `22c10df`, tree-identical splice; `master-upstream-*` branches untouched and now based on pre-squash history — rebase when pushed) | `22c10df` | `backup/master-20261212-pre-squash2` (`d712b16`, pre-squash tip) |
+| outer | `master` (`469314d` + pointer/docs commits) — topic-squashed 2026-12-12, kern pointer now on linearized kern (below) | `ddc26c1` | `backup/master-20261212-pre-squash2` (`68300f0`) |
+| kern | `master` `c67ebfb` — LINEARIZED 2026-12-13: 6 topic commits directly on `odudex/master` `5494d6b` (replayed original history + post-merge commits, editor conflicts resolved per upstream grid; tree identical to pre-linearize merged tip `563a61c`). Upstream PR branches (`master-upstream-*`) deleted locally per decision (declined; recreate when resubmitting) — backups remain under `backup/*-20261210-*` | `5494d6b` (`odudex/master`) | `backup/master-20261213-pre-linearize` (`563a61c`); `backup/master-20261212-pre-squash2` (`d712b16`) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
 
