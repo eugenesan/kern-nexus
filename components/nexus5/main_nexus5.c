@@ -46,6 +46,17 @@ static int64_t monotonic_ms(void) {
   return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+/* Discard queued events on our private input fds.  LVGL's evdev
+ * reads its own fds; ours are only poll-wake sources, and leaving
+ * copies queued makes poll() return instantly forever (busy spin)
+ * and would falsely cancel a pending delayed engage (stale taps
+ * from before the power press). */
+static void drain_fd(int fd) {
+  char buf[256];
+  while (fd >= 0 && read(fd, buf, sizeof(buf)) > 0)
+    ;
+}
+
 /* Arm the kernel RAM-wipe dead man's switch.  Called only when kern
  * actually starts: in bare boots this runs after the Vol+ gate in
  * bare_init_setup() (a gate timeout never reaches here); in TWRP
@@ -152,7 +163,11 @@ int main(int argc, char **argv) {
             session_lock_now();
           } else {
             /* First press: arm the delayed engage so a rapid second
-             * press can lock instead (no screensaver flash). */
+             * press can lock instead (no screensaver flash).  Drain
+             * stale touch/volume queues first so only genuinely new
+             * touches cancel the pending engage. */
+            drain_fd(touch_fd);
+            drain_fd(vol_fd);
             pending_power_deadline_ms = now_ms + 500;
           }
           lvgl_port_unlock();
@@ -211,6 +226,7 @@ int main(int argc, char **argv) {
       struct pollfd pfds[3];
       nfds_t nf = 0;
       int touch_idx = -1;
+      int vol_idx = -1;
       if (power_fd >= 0) {
         pfds[nf].fd = power_fd;
         pfds[nf].events = POLLIN;
@@ -225,6 +241,7 @@ int main(int argc, char **argv) {
         nf++;
       }
       if (vol_fd >= 0) {
+        vol_idx = (int)nf;
         pfds[nf].fd = vol_fd;
         pfds[nf].events = POLLIN;
         pfds[nf].revents = 0;
@@ -233,9 +250,15 @@ int main(int argc, char **argv) {
       if (nf > 0) {
         poll(pfds, nf, (int)wait);
         /* Touch cancels a pending delayed engage: the user is
-         * actively using the device, not pressing power. */
-        if (touch_idx >= 0 && (pfds[touch_idx].revents & POLLIN))
+         * actively using the device, not pressing power.  Drain
+         * our copies either way so poll does not spin on stale
+         * queued events (LVGL evdev has its own fds). */
+        if (touch_idx >= 0 && (pfds[touch_idx].revents & POLLIN)) {
+          drain_fd(touch_fd);
           pending_power_deadline_ms = 0;
+        }
+        if (vol_idx >= 0 && (pfds[vol_idx].revents & POLLIN))
+          drain_fd(vol_fd);
       } else
         usleep(wait * 1000);
     }
