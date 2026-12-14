@@ -441,8 +441,13 @@ hook) and no longer includes `nfc.h`; the secure channel
 (`ESP_LOG`/`esp_fill_random` on ESP-IDF, `/dev/kmsg`/`/dev/urandom`
 fallbacks on POSIX) and gets its raw ECDH x from `kern_ecdh_raw_x()`.
 `components/nfc/nfc.c` dispatches `kern_nfc_open/bring_up/transceive` to a
-backend (BCM2079x/NCI first; PN532 a documented stub), and both components
-carry IDF `CMakeLists.txt` (`nfc` also a `Kconfig` backend choice).
+backend (BCM2079x/NCI on Nexus 5, PC/SC in the simulator), and both
+components carry IDF `CMakeLists.txt`.  The NFC component is
+fork-only: upstream declined NFC integration (external-device
+policy), so the planned PN532 ESP backend (items 5–6 below) was
+dropped along with its stub; the kernel BCM2079x driver provides
+framed transport only (`CONFIG_NFC` off — no kernel NCI core), with
+the NCI protocol implemented in `nfc_nci.c`.
 
 **Remaining upstream patch series:**
 
@@ -454,14 +459,13 @@ carry IDF `CMakeLists.txt` (`nfc` also a `Kconfig` backend choice).
 4. `ui: add the SeedKeeper pages` — card menu, load/new/backup flows;
    also add `seedkeeper`/`nfc` to upstream `main/CMakeLists.txt`
    `PRIV_REQUIRES` when the pages are upstreamed.
-5. `nfc: add the PN532 backend` (~300–400 lines: I2C `0x24`, IRQ/reset
-   GPIOs, `SAMConfiguration`, `InListPassiveTarget` 106 kbps type A in
-   `bring_up`, `InDataExchange` in `transmit`; 128-byte SeedKeeper chunks
-   fit one frame; report RF loss as a distinct "link lost" so the pages'
-   re-`bring_up()` + PIN re-verify path runs).
+5. ~~`nfc: add the PN532 backend`~~ — dropped: upstream declined NFC
+   entirely (external-device policy); the component is fork-only
+   with BCM2079x (Nexus) + PC/SC (simulator) backends.
 6. Optional: RC522 backend — an ISO14443A frontend, so the host must
    implement RATS and ISO-DEP block framing over a 64-byte FIFO
-   (~500–800 lines, more timing-sensitive); PN532 first.
+   (~500–800 lines, more timing-sensitive).  Also dropped with
+   item 5 (fork-only NFC).
 
 Link supervision belongs in the backend: the secure channel's `GET_STATUS`
 keepalive exists because the BCM2079x drops an idle ISO-DEP link after

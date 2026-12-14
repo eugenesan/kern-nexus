@@ -252,8 +252,13 @@ The applet layer is transport-neutral (`seedkeeper_transport.h` APDU
 vtable with an optional `reactivate` hook; secure channel behind
 `SEEDKEEPER_SECURE_CHANNEL`, raw ECDH x from `kern_ecdh_raw_x()` in the
 libwally component).  `components/nfc/nfc.c` dispatches reader lifecycle
-calls to a backend — BCM2079x/NCI is the shipped backend, PN532 is a
-documented stub.  Upstream-adoption notes: [bitcoin.md](bitcoin.md#5-upstream-adoption-and-other-nfc-readers).
+calls to a backend — BCM2079x/NCI is the shipped backend (Nexus 5
+only; the kernel driver is framed transport over `/dev/bcm2079x`
+with `CONFIG_NFC` off, and `nfc_nci.c` is the NCI protocol layer on
+top), PC/SC serves the simulator.  The component is fork-only:
+upstream declined NFC integration (external-device policy), and
+the never-implemented PN532 ESP stub backend was removed.
+Upstream-adoption notes: [bitcoin.md](bitcoin.md#5-upstream-adoption-and-other-nfc-readers).
 
 ## 8. Unified opt-in sighash — corrected specification
 
