@@ -372,23 +372,22 @@ current state: [status.md](status.md).
   as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
   touched by kern.  Full assessment:
   [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
-* **LPASS/VENUS/QSEECOM (kernel config)**: `CONFIG_MSM_PIL_LPASS_QDSP6V5`
-  (audio DSP), `CONFIG_MSM_PIL_VENUS` (video-codec Hexagon) and
-  `CONFIG_QSEECOM` (Qualcomm TEE communicator, `/dev/qseecom`) remain
-  `=y` by ROM-profile inheritance.  Bare kern has no client for any of
-  them (no audio, no VIDC, no keystore), so no LPASS/Venus firmware is
-  requested and no TZ app is loaded at boot; a dev kernel with all
-  three forced off boots and passes camera + NFC (tested
-  2026-12-14), so they are inert dead weight, not requirements.
-  QSEECOM specifically: enabling it only registers the misc char
-  device; the driver talks to the TEE scheduler over SCM **only on
-  ioctl from userspace**, and kern-as-PID1 never opens it.  Residual
-  concern is attack surface (3.5k-line ioctl parser + SCM channel to
-  the TEE in a sealed signer), not activation: Qualcomm's fused
-  secure-boot chain means arbitrary TZ apps will not load anyway, and
-  a future real use (e.g. hardware-sealed storage) would want the
-  driver present.  Decision: keep `=y` for now; strip via keep-list
-  `=n` if a minimal-surface release is preferred — boot-tested safe.
+* **LPASS/VENUS/QSEECOM (kernel config)**: bare builds strip
+  `CONFIG_MSM_PIL_LPASS_QDSP6V5` (audio DSP) and `CONFIG_MSM_PIL_VENUS`
+  (video-codec Hexagon) via the generated bare keep-list in
+  `scripts/build-image-bare.sh` — bare kern has no client for either,
+  and a forced-off dev kernel boots with camera + NFC working
+  (tested 2026-12-14).  `CONFIG_QSEECOM` (Qualcomm TEE communicator,
+  `/dev/qseecom`) remains `=y` for now: enabling it only registers
+  the misc char device; the driver talks to the TEE scheduler over
+  SCM **only on ioctl from userspace**, kern-as-PID1 never opens it,
+  and Qualcomm's fused secure-boot chain means arbitrary TZ apps
+  will not load anyway.  Residual concern is attack surface
+  (3.5k-line ioctl parser + SCM channel to the TEE in a sealed
+  signer), not activation; a future real use (e.g.
+  hardware-sealed storage) would want the driver present.  Strip
+  via keep-list `=n` too if a minimal-surface release is preferred
+  — also boot-tested safe.
 * **Signer unit vs dev platform**: most devices will run kern as a dev
   platform with Android intact (the recovery variant is dev-only;
   the bare variant boots alongside Android).  A *signer* unit --

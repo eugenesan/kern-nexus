@@ -81,6 +81,16 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     sed 's/^CONFIG_DEVTMPFS=n/CONFIG_DEVTMPFS=y/' \
         "$ROOT/components/linux/profiles/hammerhead-keep.list" \
         > "$PROFDIR/keep-bare.list"
+    # Bare kern has no audio or video-codec client, so the LPASS and
+    # Venus PIL drivers are dead weight in this variant.  Force them
+    # off here (bare-only; the tracked keep-list/profile remain the
+    # general ROM-oriented defaults).  Device-tested 2026-12-14:
+    # camera and NFC work with both off.  QSEECOM is intentionally
+    # retained for now; see docs/design.md §10.
+    cat >> "$PROFDIR/keep-bare.list" <<'EOF'
+CONFIG_MSM_PIL_LPASS_QDSP6V5=n
+CONFIG_MSM_PIL_VENUS=n
+EOF
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KEEPLISTS="$PROFDIR/keep-bare.list"
     # The only dev/release kernel delta is the wipe (devtmpfs =y in
@@ -97,6 +107,11 @@ KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
 grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
     echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
+# Bare-only PIL strip (see keep-bare.list generation above).  Guard
+# against SKIP_KERNEL=1 reusing a kernel built before this strip.
+grep -q '^# CONFIG_MSM_PIL_LPASS_QDSP6V5 is not set' "$KERNEL_OUT_BARE/.config" &&
+grep -q '^# CONFIG_MSM_PIL_VENUS is not set' "$KERNEL_OUT_BARE/.config" || {
+    echo "!! bare kernel does not have LPASS/VENUS stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
 if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
     grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
     grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
