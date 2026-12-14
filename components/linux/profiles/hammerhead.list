@@ -37,13 +37,17 @@ CONFIG_WIRELESS
 CONFIG_WEXT_CORE
 CONFIG_WEXT_PROC
 CONFIG_NL80211_TESTMODE
-CONFIG_BCMFMAC
+# CONFIG_BCMFMAC
 CONFIG_LIBRA_SDIOIF
 # [absent in this kernel]
-CONFIG_CFG80211_MAC80211
-CONFIG_CFG80211_P2P
-CONFIG_CFG80211_TSM
-CONFIG_WIRELESS_EXT
+# CONFIG_CFG80211_MAC80211
+# CONFIG_CFG80211_P2P
+# CONFIG_CFG80211_TSM
+# CONFIG_WIRELESS_EXT exists (linux/net/wireless/Kconfig:1) but is a
+# prompt-free bool selected nothing-visible: kconfig omits it from
+# .config entirely, so listing it only produced NOT FOUND noise.
+# WEXT_CORE/WEXT_PROC above are the symbols that actually gate it.
+# CONFIG_WIRELESS_EXT
 
 # ===========================================================================
 # Bluetooth
@@ -70,7 +74,7 @@ CONFIG_BT_HCIBTSDIO
 CONFIG_BT_HCIUART
 CONFIG_BT_HCIVHCI
 # [absent in this kernel]
-CONFIG_AF_BLUETOOTH
+# CONFIG_AF_BLUETOOTH
 CONFIG_AF_RXRPC
 
 # ===========================================================================
@@ -146,8 +150,8 @@ CONFIG_MSM_RMNET_USB
 
 # Brings up the modem subsystem plumbing and its on-device test facility.
 CONFIG_MODEM_SUPPORT
-CONFIG_MDM9607
-CONFIG_MDM9607_SLIM
+# CONFIG_MDM9607
+# CONFIG_MDM9607_SLIM
 
 # ---------------------------------------------------------------------------
 # TIER 2 -- OPTIONAL, and there is a real reason to leave these alone.
@@ -214,9 +218,9 @@ CONFIG_USB_HSO
 CONFIG_USB_IPHETH
 CONFIG_USB_SIERRA_NET
 # [absent in this kernel]
-CONFIG_USB_NET_NEWMI
-CONFIG_USB_NET_CDC_MBIM
-CONFIG_USB_NET_AMAZON
+# CONFIG_USB_NET_NEWMI
+# CONFIG_USB_NET_CDC_MBIM
+# CONFIG_USB_NET_AMAZON
 
 # ===========================================================================
 # Bridging / tethering plumbing
@@ -230,8 +234,8 @@ CONFIG_BRIDGE_EBT_BROUTE
 # ===========================================================================
 # Other IP tunnelling found on the running device (/sys/class/net/sit0)
 # ===========================================================================
-CONFIG_IPIP
-CONFIG_SIT
+# CONFIG_IPIP
+# CONFIG_SIT
 
 # ===========================================================================
 # Deliberately KEPT
@@ -251,14 +255,14 @@ CONFIG_SIT
 # The kernel tree carries KernelSU on this branch; the delivered signer runs
 # as root from the ramdisk and does not need it.  Force it and its helpers
 # off so the build cannot silently keep the root-hook surface.
-CONFIG_KSU
-CONFIG_KSU_KPROBES_KSUD
-CONFIG_KSU_TAMPER_SYSCALL_TABLE
-CONFIG_KSU_FEATURE_SULOG
-CONFIG_KSU_FEATURE_ADBROOT
-CONFIG_KSU_DEBUG
-CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED
-CONFIG_KSU_LSM_SECURITY_HOOKS
+# CONFIG_KSU
+# CONFIG_KSU_KPROBES_KSUD
+# CONFIG_KSU_TAMPER_SYSCALL_TABLE
+# CONFIG_KSU_FEATURE_SULOG
+# CONFIG_KSU_FEATURE_ADBROOT
+# CONFIG_KSU_DEBUG
+# CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED
+# CONFIG_KSU_LSM_SECURITY_HOOKS
 
 # ===========================================================================
 # Loadable modules and the Android RAM console

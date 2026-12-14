@@ -537,6 +537,7 @@ ok "profile applied and verified"
 echo ""
 echo "   confirm for yourself before compiling:"
 echo "     grep -E 'PIL_MSS|RMNET_BAM|BCMDHD|CFG80211|^CONFIG_BT' $OUT/.config"
+echo "   (full kernel config: $OUT/.config; strip log: $OUT.profile.log)"
 echo ""
 
 [ "$DO_BUILD" = "0" ] && { step "config only (--config) -- no compile"; exit 0; }
@@ -561,15 +562,24 @@ done
 ok "$IMG  ($(stat -c %s "$IMG") bytes)"
 
 # ------------------------------------------------------------- sanity
-step "7. what is actually in the image's config"
+# Kern-nexus bare check: the radio/cellular drivers must be gone, the
+# camera stack and the BCM2079x NFC transport must be present.  LPASS /
+# VENUS / QSEECOM are printed for visibility only: they are compiled in
+# by ROM-profile inheritance and have no client in bare kern (no audio,
+# no video-codec, no keystore); whether to strip them is decided per
+# docs/design.md, not required for the image to be correct.
+step "7. kern-relevant config check"
 for s in MSM_PIL_MSS_QDSP6V5 MSM_RMNET_BAM BCMDHD CFG80211 BT_RFCOMM \
-         MSM_PIL_LPASS_QDSP6V5 MSM_PIL_VENUS NFC_BCM2079X QSEECOM; do
+         NFC_BCM2079X MSM_CPP MSMB_CAMERA \
+         MSM_PIL_LPASS_QDSP6V5 MSM_PIL_VENUS QSEECOM; do
     v=$(grep -E "^(CONFIG_$s=|# CONFIG_$s )" "$OUT/.config" 2>/dev/null | head -1)
     printf '   %-26s %s\n' "$s" "${v:-<absent>}"
 done
 echo ""
-echo "   LPASS_QDSP6V5 (audio) and VENUS (GPU) must be =y -- if they are not,"
-echo "   something selected through CONFIG_MSM_PIL and the audio path is gone."
+echo "   Required off : MSS modem, RMNET, BCMHD Wi-Fi, cfg80211, BT (no radio)."
+echo "   Required on  : NFC_BCM2079X transport (framed /dev/bcm2079x only;"
+echo "                  CONFIG_NFC kernel NCI core stays off), camera/CPP."
+echo "   LPASS/VENUS/QSEECOM: ROM inheritance, no bare-kern client (see above)."
 
 if [ -n "$INSTALL_TO" ]; then
     step "8. install into the device tree"
@@ -586,13 +596,17 @@ echo "   kernel : $IMG"
 echo "   config : $OUT/.config"
 echo "   logs   : $OUT.log  $OUT.profile.log  $OUT.build.log"
 echo ""
-echo "   NEXT: flash it and check, in this order:"
-echo "     1. it boots at all"
+echo "   NEXT (bare kern): boot the packed image and check, in this order:"
+echo "     1. it boots at all (fastboot boot for dev; flash recovery only"
+echo "        for the published release image -- never flash boot)"
 echo "     2. /sys/bus/platform/drivers has NO pil-q6v5-mss entry"
-echo "     3. ls /firmware/image/modem.* still shows the files (that is fine --"
-echo "        nothing loads them) but nothing in dmesg mentions pil or baseband"
-echo "     4. audio works (LPASS) and the GPU is alive (Venus)"
-echo "     5. GPS and sensors still work -- they share the SMD IPC transport"
+echo "     3. modem firmware files may exist on the firmware partition;"
+echo "        nothing must load them (no MSS driver, no pil/baseband log)"
+echo "     4. camera/QR works (CPP + ISPF/CSIPHY are the required path)"
+echo "     5. NFC SeedKeeper flow works (/dev/bcm2079x transport present)"
+echo "   Audio, GPS, sensors, Venus video and Android keystore are NOT"
+echo "   kern requirements; LPASS/VENUS/QSEECOM above are inert ROM"
+echo "   inheritance unless/until a bare-kern client appears."
 echo ""
 
 test -f "$OUT/arch/arm/boot/zImage-dtb"

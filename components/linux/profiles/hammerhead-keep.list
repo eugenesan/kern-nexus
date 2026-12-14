@@ -185,7 +185,9 @@ CONFIG_MSM_CSI22_HEADER=n
 # is imx072/imx074/mt9d11x/mt9p012/ov5640/ov7692/s5k3e2fx/...), so it
 # cannot drive this phone's camera at all. Off.
 CONFIG_MSM_CAMERA=n
-CONFIG_MSM_CAMERA_V4L2=n
+# CONFIG_MSM_CAMERA_V4L2=n was here: the symbol does not exist in this
+# tree (no such Kconfig entry), so forcing it off only produced
+# "NOT FOUND in defconfig" noise, and it is absent from .config anyway.
 
 # The ISP-interface variant that only applies to MSM_CSI22_HEADER platforms.
 CONFIG_MSM_ISPIF_V1=n
@@ -193,4 +195,6 @@ CONFIG_MSM_ISPIF_V1=n
 # Debug printk in the camera drivers: large, and it is a lot of log on a
 # device with no console.
 CONFIG_MSMB_CAMERA_DEBUG=n
-CONFIG_MSM_CAMERA_DEBUG=n
+# CONFIG_MSM_CAMERA_DEBUG=n was here: likewise nonexistent in this tree
+# (the real debug symbol is MSMB_CAMERA_DEBUG above); removed with
+# CONFIG_MSM_CAMERA_V4L2 to silence NOT FOUND noise.
