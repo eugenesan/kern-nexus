@@ -435,6 +435,15 @@ back into the numbered list above.
   `feature/sealed-vault-pairing-20261208`: Argon2d PIN-sealed bundle
   + enforceable pairing.  Superseded on master (design §11);
   revive only in redesigned simple-PBE form.  (§7.12)
+- [ ] **TrustZone/QSEECOM as KEY5 analog (parked 2026-12-14)** —
+  investigated and deferred: the kernel driver is generic (only
+  hard-coded image is `cmnlib`; app names/protocols come from
+  Android userspace, not in-tree); dev builds retain
+  `CONFIG_QSEECOM=y` for bench experiments, release strips it.
+  A TEE-backed key (Keymaster TA) would need TA images shipped in
+  the ramdisk + a client protocol implementation, and the unlocked
+  bootloader caps the trust gain over the file-backed KEY5.  See
+  design §10 (LPASS/VENUS/QSEECOM bullet).
 - [ ] **KDBX-method envelope** — optional later task: reuse the
   parked branch's AES-GCM (or KDBX outer construction) for
   backup/store encryption; not required for `.kdbx` file format.
