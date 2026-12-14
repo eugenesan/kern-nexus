@@ -476,12 +476,20 @@ back into the numbered list above.
   main loop acts on by stopping the UI/camd and execve()ing from
   PID 1 itself — or refuse relaunch while the UI is alive.
   Observed during the 2026-12-13 PSBT load test.
+  Also: `uart_exec.py`'s reboot resync (`exit` first) confuses the
+  native shell — power-cycle to fastboot manually; shell `reboot`
+  is likewise unreliable (user-confirmed 2026-12-13).
 - [ ] **Save unsigned PSBT to flash (candidate)** — the review
   flow has no pre-sign save/export, here or upstream (upstream
   `scan_psbt_review.c` likewise has no save; the export choice is
   post-sign only).  If wanted: a review-screen entry writing the
   current PSBT bytes through the existing export writer before
   signing.  Not implemented (checked 2026-12-13).
+- [ ] **Post-wipe slider/state reset (minor)** — after Wipe
+  Flash the settings/pin handles reopen fresh, so pages like
+  brightness initialize from defaults while the panel keeps its
+  hardware level until moved (observed 2026-12-13).  Cosmetic;
+  consider re-applying the persisted brightness after wipe.
 
 ## 8. Branches, safe points and rollback (current)
 
