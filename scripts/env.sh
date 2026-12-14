@@ -19,10 +19,34 @@
 #   KERN_NEXUS_TMP="$PWD/.kn-build" bash scripts/build-all.sh --clean
 
 KERN_NEXUS_TMP="${KERN_NEXUS_TMP:-${TMPDIR:-/tmp}/kern-nexus}"
+# Canonicalize the selected target, including ".", before deriving
+# child paths.  Several build scripts change directory and would
+# otherwise resolve a relative target in the wrong directory.
+# (-m permits a not-yet-created target and resolves symlinks in the
+# existing prefix.)
+KERN_NEXUS_TMP="$(realpath -m -- "$KERN_NEXUS_TMP")"
+# Individual root overrides are used as-is; canonicalize them too so
+# kern_clean_target's prefix checks compare like with like.
+case "${KERN_NEXUS_ARTIFACTS:-}" in
+    "") ;;
+    *) KERN_NEXUS_ARTIFACTS="$(realpath -m -- "$KERN_NEXUS_ARTIFACTS")" ;;
+esac
 KERN_NEXUS_ARTIFACTS="${KERN_NEXUS_ARTIFACTS:-$KERN_NEXUS_TMP/artifacts}"
 KERN_NEXUS_BUILD="${KERN_NEXUS_BUILD:-$KERN_NEXUS_ARTIFACTS/build}"
 KERN_NEXUS_DEPS="${KERN_NEXUS_DEPS:-$KERN_NEXUS_ARTIFACTS/deps}"
 KERN_NEXUS_TESTS="${KERN_NEXUS_TESTS:-$KERN_NEXUS_ARTIFACTS/tests}"
+case "${KERN_NEXUS_BUILD:-}" in
+    "") ;;
+    *) KERN_NEXUS_BUILD="$(realpath -m -- "$KERN_NEXUS_BUILD")" ;;
+esac
+case "${KERN_NEXUS_DEPS:-}" in
+    "") ;;
+    *) KERN_NEXUS_DEPS="$(realpath -m -- "$KERN_NEXUS_DEPS")" ;;
+esac
+case "${KERN_NEXUS_TESTS:-}" in
+    "") ;;
+    *) KERN_NEXUS_TESTS="$(realpath -m -- "$KERN_NEXUS_TESTS")" ;;
+esac
 
 export KERN_NEXUS_TMP KERN_NEXUS_ARTIFACTS KERN_NEXUS_BUILD KERN_NEXUS_DEPS KERN_NEXUS_TESTS
 
