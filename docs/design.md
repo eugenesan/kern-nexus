@@ -378,16 +378,14 @@ current state: [status.md](status.md).
   `scripts/build-image-bare.sh` — bare kern has no client for either,
   and a forced-off dev kernel boots with camera + NFC working
   (tested 2026-12-14).  `CONFIG_QSEECOM` (Qualcomm TEE communicator,
-  `/dev/qseecom`) remains `=y` for now: enabling it only registers
-  the misc char device; the driver talks to the TEE scheduler over
-  SCM **only on ioctl from userspace**, kern-as-PID1 never opens it,
-  and Qualcomm's fused secure-boot chain means arbitrary TZ apps
-  will not load anyway.  Residual concern is attack surface
-  (3.5k-line ioctl parser + SCM channel to the TEE in a sealed
-  signer), not activation; a future real use (e.g.
-  hardware-sealed storage) would want the driver present.  Strip
-  via keep-list `=n` too if a minimal-surface release is preferred
-  — also boot-tested safe.
+  `/dev/qseecom`) is stripped in **release** bare builds only and
+  retained (`=y`) in dev, so TEE experiments remain possible on the
+  bench: enabling it only registers the misc char device; the driver
+  talks to the TEE scheduler over SCM **only on ioctl from
+  userspace**, kern-as-PID1 never opens it, and Qualcomm's fused
+  secure-boot chain means arbitrary TZ apps will not load anyway.
+  Residual concern in dev is attack surface (3.5k-line ioctl parser
+  + SCM channel to the TEE), not activation; release removes it.
 * **Signer unit vs dev platform**: most devices will run kern as a dev
   platform with Android intact (the recovery variant is dev-only;
   the bare variant boots alongside Android).  A *signer* unit --

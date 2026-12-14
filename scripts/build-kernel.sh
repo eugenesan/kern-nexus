@@ -565,8 +565,8 @@ ok "$IMG  ($(stat -c %s "$IMG") bytes)"
 # Kern-nexus bare check: the radio/cellular drivers must be gone, the
 # camera stack and the BCM2079x NFC transport must be present.  Bare
 # builds also strip LPASS/VENUS (no audio/video-codec client; see
-# scripts/build-image-bare.sh).  QSEECOM is printed for visibility and
-# retained for now per docs/design.md §10.
+# scripts/build-image-bare.sh).  QSEECOM is stripped in release bare
+# builds only and retained in dev (see docs/design.md §10).
 step "7. kern-relevant config check"
 for s in MSM_PIL_MSS_QDSP6V5 MSM_RMNET_BAM BCMDHD CFG80211 BT_RFCOMM \
          NFC_BCM2079X MSM_CPP MSMB_CAMERA \
@@ -578,7 +578,7 @@ echo ""
 echo "   Required off : MSS modem, RMNET, BCMHD Wi-Fi, cfg80211, BT (no radio)."
 echo "   Required on  : NFC_BCM2079X transport (framed /dev/bcm2079x only;"
 echo "                  CONFIG_NFC kernel NCI core stays off), camera/CPP."
-echo "   Bare builds  : LPASS/VENUS off (above); QSEECOM retained for now."
+echo "   Bare builds  : LPASS/VENUS off (above); QSEECOM off in release only."
 
 if [ -n "$INSTALL_TO" ]; then
     step "8. install into the device tree"
@@ -604,8 +604,8 @@ echo "        nothing must load them (no MSS driver, no pil/baseband log)"
 echo "     4. camera/QR works (CPP + ISPF/CSIPHY are the required path)"
 echo "     5. NFC SeedKeeper flow works (/dev/bcm2079x transport present)"
 echo "   Audio, GPS, sensors, Venus video and Android keystore are NOT"
-echo "   kern requirements.  Bare builds strip LPASS/VENUS; QSEECOM is"
-echo "   retained (inert without a client) per docs/design.md §10."
+echo "   kern requirements.  Bare builds strip LPASS/VENUS; release also"
+echo "   strips QSEECOM (dev retains it) per docs/design.md §10."
 echo ""
 
 test -f "$OUT/arch/arm/boot/zImage-dtb"
