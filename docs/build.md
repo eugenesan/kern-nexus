@@ -337,9 +337,14 @@ sudo apt install build-essential cmake libsdl2-dev   # base build
 sudo apt install libpcsclite-dev pcscd libccid       # only for the PC/SC NFC build
 ```
 
-LVGL and mbedTLS come from the simulator CMake's FetchContent on first
-configure (network needed once, or a pre-populated
-`managed_components/`). Build and publish to `artifacts/kern_simulator`
+LVGL comes from in-tree sources only: `-DLVGL_DIR`, then
+`managed_components/lvgl__lvgl` if present, then the pinned vendored
+submodule `kern/third_party/lvgl` (v9.5.0, shared with the Nexus
+build).  The simulator never fetches it.  mbedTLS likewise comes
+from the local install in `$KERN_NEXUS_DEPS` (or a system
+`libmbedtls-dev`); only the dependency tarball scripts populate
+`artifacts/downloads/` on a cold cache.  Build and publish to
+`artifacts/kern_simulator`
 with the wrapper script (also run by `build-all.sh`):
 
 ```sh
