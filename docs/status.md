@@ -464,6 +464,24 @@ back into the numbered list above.
   work.  Debug constraint: the one USB port is gadget XOR host, so
   ACM is unavailable while storage is active; UART shell remains
   usable for debugging.
+- [ ] **Relaunch/push-kern two-kern race (parked 2026-12-13)** —
+  the native-shell `relaunch` execs the pushed binary in the
+  serial shell child, while the running kern UI lives in PID 1,
+  so both instances run at once (contending fbdev/touch/camd;
+  recovery is a complete power-off + fastboot boot).
+  `push-kern.py` also races its post-transfer md5 capture (the
+  binary itself transfers intact; verify md5 in a fresh shell
+  session before relaunch).  Fix direction: PID1-coordinated
+  relaunch — shell posts a request (signal/file) that the PID 1
+  main loop acts on by stopping the UI/camd and execve()ing from
+  PID 1 itself — or refuse relaunch while the UI is alive.
+  Observed during the 2026-12-13 PSBT load test.
+- [ ] **Save unsigned PSBT to flash (candidate)** — the review
+  flow has no pre-sign save/export, here or upstream (upstream
+  `scan_psbt_review.c` likewise has no save; the export choice is
+  post-sign only).  If wanted: a review-screen entry writing the
+  current PSBT bytes through the existing export writer before
+  signing.  Not implemented (checked 2026-12-13).
 
 ## 8. Branches, safe points and rollback (current)
 
