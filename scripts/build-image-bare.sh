@@ -13,7 +13,8 @@
 #            zlib, busybox, fsck) under $KERN_NEXUS_BUILD/$KERN_NEXUS_DEPS
 #            first, then build from source.  Deps are rebuilt by the
 #            dep scripts (cached tarballs in artifacts/downloads/).
-#            Published images in artifacts/ are NOT removed.
+#            Sibling entries below the target's artifacts/ directory
+#            are preserved.
 #
 #   --dev      shell + busybox, no-wipe kernel (default)
 #              -> artifacts/kern-nexus-bare-dev.img

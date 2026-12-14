@@ -20,8 +20,8 @@ communicate.  The NFC driver is deliberately kept.
 
 Usage:
     python3 scripts/misc/check-airgap.py \
-        --config /tmp/kern-nexus/artifacts/build/ko/.config \
-        --ramdisk /tmp/kern-nexus/artifacts/build/ramdisk-kern-bundled
+        --config $KERN_NEXUS_BUILD/ko/.config \
+        --ramdisk $KERN_NEXUS_BUILD/ramdisk-kern-bundled
 """
 import argparse
 import os

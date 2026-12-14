@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 
 SRC="$ROOT/kern/components/cUR"
-WORK="${CUR_TEST_BUILD:-$KERN_NEXUS_BUILD/cur}"
+WORK="${CUR_TEST_BUILD:-$KERN_NEXUS_TESTS/cur}"
 [ -d "$SRC/src" ] || { echo "no cUR at $SRC (submodule not checked out)" >&2; exit 1; }
 
 rm -rf "$WORK"

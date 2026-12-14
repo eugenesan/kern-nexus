@@ -26,9 +26,13 @@ Hard rules:
 * The standard sealed image hides `adbd`; use `start-adb`/`start-serial`.
 * Copy only necessary components from `../krux-nexus`; record the source
   commit and deviations in `components/<name>/README.md`.
-* Build products go under `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`), never
-  into the checkout.  `kern/components/cUR` takes `BUILD=` for the same
-  reason.  Exception: published final images live at
+* Build products go under the selected target's
+  `artifacts/{build,deps,tests}` (`KERN_NEXUS_TMP`, default
+  `${TMPDIR:-/tmp}/kern-nexus`), never as loose scratch in the
+  checkout.  `--clean` removes only those three generated roots and
+  preserves sibling artifacts below the target's `artifacts/`.
+  `kern/components/cUR` takes `BUILD=` for the same reason.
+  Exception: published final images live at
   `artifacts/kern-nexus-{dev,release}.img` (bare variants:
   `kern-nexus-bare-{dev,release}.img`) via the integrated publish
   step in `scripts/build-image-{recovery,bare}.sh` (each publish

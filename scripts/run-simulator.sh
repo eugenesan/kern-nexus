@@ -6,7 +6,7 @@
 #
 # Defaults: 540x960 (wave_43-class panel; the simulator's own --width/
 # --height defaults are board-sized, this pins a readable window).
-# Data persists under ${KERN_SIM_DATA:-/tmp/kern-sim-data} unless
+# Data persists under ${KERN_SIM_DATA:-$KERN_NEXUS_TESTS/simulator-data} unless
 # --data-dir is given.  The published binary is built WITH the PC/SC
 # NFC backend (KERN_SIM_PCSC=ON): it needs libpcsclite and a running
 # pcscd that can open the reader (udev MODE=0666 for the reader, or
@@ -15,6 +15,7 @@
 # operations fail cleanly as "NFC device unavailable".
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/env.sh"
 BIN="$ROOT/artifacts/kern_simulator"
 
 [ -x "$BIN" ] || {
@@ -25,7 +26,7 @@ BIN="$ROOT/artifacts/kern_simulator"
 
 WIDTH=540
 HEIGHT=960
-DATA_DIR="${KERN_SIM_DATA:-/tmp/kern-sim-data}"
+DATA_DIR="${KERN_SIM_DATA:-$KERN_NEXUS_TESTS/simulator-data}"
 EXTRA=()
 while [ $# -gt 0 ]; do
     case "$1" in

@@ -15,6 +15,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import os
 import re
 import select
 import sys
@@ -115,7 +116,15 @@ def main():
     ap.add_argument("--dev", default="/dev/ttyUSB0",
                     help="serial device (UART preferred: the ACM tty "
                          "wedges busybox sh after interrupted grabs)")
-    ap.add_argument("--outdir", default="/tmp/opencode")
+    ap.add_argument("--outdir",
+                    default=os.path.join(
+                        os.environ.get(
+                            "KERN_NEXUS_TESTS",
+                            os.path.join(
+                                os.environ.get("KERN_NEXUS_TMP", "/tmp/kern-nexus"),
+                                "artifacts",
+                                "tests")),
+                        "shots"))
     ap.add_argument("--full", action="store_true",
                     help="keep native resolution instead of halving")
     ap.add_argument("--raw", action="store_true",

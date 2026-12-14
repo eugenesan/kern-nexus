@@ -1,0 +1,76 @@
+diff --git a/Makefile b/Makefile
+index 294af84..923e717 100644
+--- a/Makefile
++++ b/Makefile
+@@ -15,39 +15,50 @@ ifeq ($(WERROR),1)
+   CFLAGS += -Werror
+ endif
+ 
++# Selected target's generated tests root (artifacts/tests).
++KERN_NEXUS_TMP ?= /tmp/kern-nexus
++KERN_NEXUS_TESTS ?= $(KERN_NEXUS_TMP)/artifacts/tests
++TEST_OUT ?= $(KERN_NEXUS_TESTS)/bip138
++
+ SOURCES = src/bip138_varint.c src/bip138_secret.c src/bip138_paths.c \
+           src/bip138_payload.c src/bip138_container.c src/bip138_base64.c
+-OBJECTS = $(SOURCES:.c=.o)
+-LIB = src/libbip138.a
++OBJECTS = $(patsubst src/%.c,$(TEST_OUT)/%.o,$(SOURCES))
++LIB = $(TEST_OUT)/libbip138.a
+ 
+-TEST_CRYPTO = test/test_crypto.o
+-TESTS = test/test_vectors test/test_api test/test_regressions
++TEST_CRYPTO = $(TEST_OUT)/test_crypto.o
++TESTS = $(TEST_OUT)/test_vectors $(TEST_OUT)/test_api $(TEST_OUT)/test_regressions
+ TEST_LIBS = -lmbedcrypto
+ 
+ all: $(LIB) $(TESTS)
+ 
+ $(LIB): $(OBJECTS)
++	@mkdir -p $(TEST_OUT)
+ 	ar rcs $@ $^
+ 
+-src/%.o: src/%.c include/bip138.h src/bip138_internal.h
++$(TEST_OUT)/%.o: src/%.c include/bip138.h src/bip138_internal.h
++	@mkdir -p $(TEST_OUT)
+ 	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $<
+ 
+ $(TEST_CRYPTO): test/test_crypto.c test/test_crypto.h include/bip138.h
++	@mkdir -p $(TEST_OUT)
+ 	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $<
+ 
+-test/test_vectors: test/test_vectors.c test/vectors.h $(TEST_CRYPTO) $(LIB)
++$(TEST_OUT)/test_vectors: test/test_vectors.c test/vectors.h $(TEST_CRYPTO) $(LIB)
++	@mkdir -p $(TEST_OUT)
+ 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(TEST_CRYPTO) $(LIB) $(LDFLAGS) $(TEST_LIBS)
+ 
+-test/test_api: test/test_api.c test/vectors.h $(TEST_CRYPTO) $(LIB)
++$(TEST_OUT)/test_api: test/test_api.c test/vectors.h $(TEST_CRYPTO) $(LIB)
++	@mkdir -p $(TEST_OUT)
+ 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(TEST_CRYPTO) $(LIB) $(LDFLAGS) $(TEST_LIBS)
+ 
+-test/test_regressions: test/test_regressions.c $(TEST_CRYPTO) $(LIB)
++$(TEST_OUT)/test_regressions: test/test_regressions.c $(TEST_CRYPTO) $(LIB)
++	@mkdir -p $(TEST_OUT)
+ 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(TEST_CRYPTO) $(LIB) $(LDFLAGS) $(TEST_LIBS)
+ 
+ run: $(TESTS)
+-	./test/test_vectors
+-	./test/test_api
+-	./test/test_regressions
++	$(TEST_OUT)/test_vectors
++	$(TEST_OUT)/test_api
++	$(TEST_OUT)/test_regressions
+ 
+ vectors:
+ 	python3 test/gen_vectors.py
+@@ -57,6 +68,8 @@ check32:
+ 	$(CC) $(CFLAGS) $(INCLUDES) -m32 -Werror=type-limits -fsyntax-only $(SOURCES) test/test_regressions.c
+ 
+ clean:
+-	rm -f $(OBJECTS) $(LIB) $(TEST_CRYPTO) $(TESTS)
++	rm -f $(SOURCES:.c=.o) src/libbip138.a test/test_crypto.o \
++		test/test_vectors test/test_api test/test_regressions \
++		$(OBJECTS) $(LIB) $(TEST_CRYPTO) $(TESTS)
+ 
+ .PHONY: all run vectors check32 clean

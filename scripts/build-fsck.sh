@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fetch and cross-build a static ARM e2fsck for the bare-init image.
 #
-#   KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-fsck.sh
+#   (build root via scripts/env.sh: $KERN_NEXUS_BUILD, default
+#   /tmp/kern-nexus/artifacts/build; override with KERN_NEXUS_TMP)
 #   FSCK_FORCE=1   rebuild even if the binary already exists
 #   --clean        wipe build tree + binary first (implies force)
 #

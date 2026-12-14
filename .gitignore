@@ -1,5 +1,9 @@
 artifacts/
 build/
+# Optional project-local target root (KERN_NEXUS_TMP=$PWD/.kn-build).
+# Generated output occupies only its artifacts/{build,deps,tests};
+# sibling artifacts in the checkout are not build output.
+.kn-build/
 third_party/
 *.o
 *.a

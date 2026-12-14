@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Build a kern-nexus recovery boot image (TWRP ramdisk + kern payload).
 #
-#   bash scripts/build-image-recovery.sh [--dev|--release] [--no-publish]
+#   bash scripts/build-image-recovery.sh [--dev|--release] [--no-publish] [--clean]
+#
+#   --clean  remove only this variant's generated kernel output and
+#            ramdisk/image outputs below artifacts/build, then rebuild
+#            what this script builds.  Sibling artifacts are preserved.
 #
 #   --dev      dev standard image (adb on, default) -> artifacts/kern-nexus-recovery-dev.img
 #              no-wipe kernel ($KERN_NEXUS_BUILD/ko-dev), so reboot-heavy
@@ -33,6 +37,7 @@ usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 MODE=standard
 VARIANT=dev
 PUBLISH=1
+CLEAN=0
 [ "${KERN_PUBLISH_IMAGES:-1}" = "0" ] && PUBLISH=0
 for arg in "$@"; do
     case "$arg" in
@@ -42,6 +47,7 @@ for arg in "$@"; do
             echo "  a release signer is the bare variant (scripts/build-image-bare.sh --release)" >&2
             exit 2 ;;
         --devmode) MODE=dev ;;
+        --clean) CLEAN=1 ;;
         --no-publish) PUBLISH=0 ;;
         standard) MODE=standard ;;
         dev) MODE=dev ;;
@@ -63,6 +69,21 @@ fi
 KERNEL_IMG_SET="${KERNEL_IMG:+1}"
 KERNEL_IMG="${KERNEL_IMG:-$KERNEL_OUT_VARIANT/arch/arm/boot/zImage-dtb}"
 KERNEL_CFG="${KERNEL_CFG:-$KERNEL_OUT_VARIANT/.config}"
+if [ "$CLEAN" = "1" ]; then
+    if [ "${SKIP_KERNEL:-0}" = "1" ] || [ -n "$KERNEL_IMG_SET" ]; then
+        echo "build-image-recovery: --clean conflicts with SKIP_KERNEL/KERNEL_IMG (unsetting both)" >&2
+        SKIP_KERNEL=0
+        KERNEL_IMG_SET=""
+        KERNEL_IMG="$KERNEL_OUT_VARIANT/arch/arm/boot/zImage-dtb"
+        KERNEL_CFG="$KERNEL_OUT_VARIANT/.config"
+    fi
+    kern_clean_target "$KERNEL_OUT_VARIANT"
+    if [ "$MODE" = "standard" ]; then
+        kern_clean_target "$KERN_NEXUS_BUILD/ramdisk-kern-bundled"             "$KERN_NEXUS_BUILD/boot-kern-recovery-dev.img"
+    else
+        kern_clean_target "$KERN_NEXUS_BUILD/ramdisk-kern"             "$KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img"
+    fi
+fi
 wipe_matches_variant() {
     [ -f "$1" ] || return 1
     if [ "$VARIANT" = "dev" ]; then

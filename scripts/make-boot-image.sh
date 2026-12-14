@@ -33,7 +33,7 @@ KERNEL=${2:-$KERN_NEXUS_BUILD/ko/arch/arm/boot/zImage-dtb}
 OUT=${3:-$KERN_NEXUS_BUILD/boot-kern.img}
 RAMDISK=${RAMDISK:-$KERN_NEXUS_BUILD/ramdisk-kern}
 EXTRA_CMDLINE=${EXTRA_CMDLINE:-}
-WORK=${WORK:-/tmp/opencode/kern-boot}
+WORK=${WORK:-$KERN_NEXUS_BUILD/kern-boot}
 
 [ -f "$TEMPLATE" ] || { echo "no template boot image at $TEMPLATE" >&2; exit 1; }
 # Pin the template: only its header fields (addresses, page size,

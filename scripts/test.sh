@@ -15,8 +15,8 @@ if [ -f "$HOST_MBEDTLS/include/psa/crypto.h" ] &&
     echo "using host mbedTLS from $HOST_MBEDTLS"
 fi
 
-# kern's QR test links cUR; keep its objects out of the submodule.
-export UR_BUILD="${UR_BUILD:-$KERN_NEXUS_BUILD/cur-test}"
+# kern's QR test links cUR; keep its objects in the generated tests root.
+export UR_BUILD="${UR_BUILD:-$KERN_NEXUS_TESTS/cur-test}"
 make -C "$ROOT/kern/components/seedkeeper/test" test
 bash "$ROOT/scripts/build-cur-tests.sh"
 if [ -x "$ROOT/kern/scripts/test.sh" ]; then

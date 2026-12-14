@@ -29,27 +29,54 @@ The deprecated recovery (TWRP-context) dev image is opt-in:
 
 ## 0. Build locations
 
-Generated files do not live in the checkout:
+Generated build output is localized below a caller-selected target
+root (`$KERN_NEXUS_TMP`, default `${TMPDIR:-/tmp}/kern-nexus`), in
+exactly three generated roots:
 
 | path | what |
 |---|---|
-| `$KERN_NEXUS_BUILD` | kernel `O=` (`ko/`), CMake tree, binaries, images |
-| `$KERN_NEXUS_DEPS` | static mbedTLS and zlib installs |
+| `$KERN_NEXUS_TMP/artifacts/build` (`$KERN_NEXUS_BUILD`) | kernel `O=` (`ko/`), CMake trees, binaries, unpublished images, boot-image scratch |
+| `$KERN_NEXUS_TMP/artifacts/deps` (`$KERN_NEXUS_DEPS`) | static mbedTLS and zlib installs |
+| `$KERN_NEXUS_TMP/artifacts/tests` (`$KERN_NEXUS_TESTS`) | host-test objects/binaries, cUR work, k_quirc build, simulator runtime data and screen grabs |
 
-This checkout's convention (see `AGENTS.md`) is `KERN_NEXUS_BUILD=/tmp/kern-nexus`,
-so the concrete paths below are under `/tmp/kern-nexus/` directly; with the
-script defaults they gain an `artifacts/build/` segment.  The one exception
-is publishing: verified final images are copied to the checkout at
+`$KERN_NEXUS_BUILD`, `$KERN_NEXUS_DEPS` and `$KERN_NEXUS_TESTS` may be
+overridden individually; when they are, those paths become the
+generated roots.  Other entries below the target's `artifacts/`
+directory—downloads, devtools, published images, the TWRP template,
+README, and any user files—are sibling artifacts, not build output.
+
+Publishing is the one deliberate copy out of the generated roots:
+verified final images are copied to the repository checkout at
 `artifacts/kern-nexus-bare-{dev,release}.img` (each publish overwrites
 the previous image; `kern-nexus-recovery-dev.img` likewise when
-built) and the simulator binary to `artifacts/kern_simulator` — see §4 and
-`artifacts/README.md`.
+built), and the simulator binary to `artifacts/kern_simulator`—see §4
+and `artifacts/README.md`.  The repository's `artifacts/` holds the
+TWRP template, its README, and the gitignored published
+images/simulator.  The default target is on tmpfs, so a reboot clears
+generated output; re-run the dependency scripts after that.
 
-`scripts/env.sh` defines them; override with `KERN_NEXUS_TMP`,
-`KERN_NEXUS_BUILD` or `KERN_NEXUS_DEPS`.  The repository's `artifacts/`
-holds the TWRP template, its README, and the gitignored published
-images/simulator.  The default build root is tmpfs, so a reboot clears
-the build tree; re-run the dependency scripts after that.
+For a project-local target outside system `/tmp`:
+
+```sh
+export KERN_NEXUS_TMP="$PWD/.kn-build"   # gitignored; see .gitignore
+bash scripts/build-all.sh --clean
+```
+
+`--clean` removes and recreates only
+`<target>/artifacts/{build,deps,tests}`.  `kern_clean_target` in
+`scripts/env.sh` additionally refuses any individual target outside
+those three roots.  Downloads, devtools, published images, the TWRP
+template and every other sibling below `<target>/artifacts/` are
+preserved, wherever the target root points.
+
+**Disk space.** Measured on this machine (2026-12-14): a bare-dev
+build tree is ~1 GB (kernel `O=` dir ~660 MB); a full `build-all`
+tree (dev+release kernels sequentially in the shared `ko-bare`,
+simulator, tests, all variants) is ~2.5 GB.  Budget **≥3 GB** for
+the build root, plus ccache if enabled (~1–5 GB, default max 5 GB
+in `~/.cache/ccache`; the kernel/kern builds use it via
+PATH-prefixed compiler names).  The default root is tmpfs: count it
+against RAM as well as disk.
 
 ## 1. Toolchain
 
@@ -124,13 +151,13 @@ board commits), configured by the tree defconfig plus
 `components/linux/profiles/` (see `components/linux/README.md`).
 
 ```sh
-KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh
-# -> /tmp/kern-nexus/ko/arch/arm/boot/zImage-dtb
+bash scripts/build-kernel.sh            # wipe-enabled (release default)
+# -> $KERN_NEXUS_BUILD/ko/arch/arm/boot/zImage-dtb
+#    (default: /tmp/kern-nexus/artifacts/build/ko/...)
 
 # Development: no RAM wipe on poweroff (no second boot / power-off).
-KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kernel.sh --no-wipe
-# -> /tmp/kern-nexus/ko/.config
-# -> /tmp/kern-nexus/ko.build.log
+bash scripts/build-kernel.sh --no-wipe
+# from-scratch kernel build: add --clean (wipes only the ko dir)
 ```
 
 > **Heavy development: build with WIPE disabled.**  With the wipe enabled
@@ -173,8 +200,8 @@ The kernel features the port depends on:
 ## 3. kern (the C binary)
 
 ```sh
-KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-kern.sh
-# -> /tmp/kern-nexus/kern-nexus
+bash scripts/build-kern.sh
+# -> $KERN_NEXUS_BUILD/kern-nexus
 ```
 
 The script configures `components/nexus5` with
@@ -247,8 +274,8 @@ Expected output: ELF 32-bit ARM, statically linked, no `NEEDED` entries.
 Check with:
 
 ```sh
-file /tmp/kern-nexus/kern-nexus
-arm-linux-gnueabihf-readelf -d /tmp/kern-nexus/kern-nexus | grep NEEDED
+file "$KERN_NEXUS_BUILD/kern-nexus"
+arm-linux-gnueabihf-readelf -d "$KERN_NEXUS_BUILD/kern-nexus" | grep NEEDED
 ```
 
 ### In-process camd (experimental, default OFF)
@@ -260,16 +287,16 @@ remains the shipped default.  Build it in a separate tree so the shipped
 binary is untouched:
 
 ```sh
-cmake -S components/nexus5 -B /tmp/kern-nexus/nexus5-inproc \
+cmake -S components/nexus5 -B "$KERN_NEXUS_BUILD/nexus5-inproc" \
   -DCMAKE_TOOLCHAIN_FILE=$PWD/components/nexus5/toolchain-armhf.cmake \
   -DCMAKE_BUILD_TYPE=Release \
-  -DMBEDTLS_ROOT=/tmp/kern-nexus/artifacts/deps/mbedtls-armhf \
-  -DZLIB_ROOT=/tmp/kern-nexus/artifacts/deps/zlib-armhf \
+  -DMBEDTLS_ROOT="$KERN_NEXUS_DEPS/mbedtls-armhf" \
+  -DZLIB_ROOT="$KERN_NEXUS_DEPS/zlib-armhf" \
   -DKERN_CAMERA_IN_PROCESS=ON
-cmake --build /tmp/kern-nexus/nexus5-inproc -j8
+cmake --build "$KERN_NEXUS_BUILD/nexus5-inproc" -j8
 ```
 
-`build-image-recovery.sh` then picks it up with `KERN_BIN=/tmp/kern-nexus/nexus5-inproc/kern-nexus`
+`build-image-recovery.sh` then picks it up with `KERN_BIN="$KERN_NEXUS_BUILD/nexus5-inproc/kern-nexus"`
 (dev images only; `fastboot boot`, never flash `boot`).
 
 The in-process camera does not write to stdout (the recovery service
@@ -298,7 +325,7 @@ for the host. The published binary lives at `artifacts/kern_simulator`
 defaults to a 540×960 window and a persistent data dir:
 
 ```sh
-bash scripts/run-simulator.sh                 # 540x960, /tmp/kern-sim-data
+bash scripts/run-simulator.sh                 # 540x960, $KERN_NEXUS_TESTS/simulator-data
 bash scripts/run-simulator.sh 320x480         # explicit size
 bash scripts/run-simulator.sh --width 1024 --height 600 --data-dir /tmp/sim-x
 ```
@@ -377,13 +404,13 @@ must not take the wipe power-off path). The image script builds the
 variant kernel when it is missing or its wipe config does not match, and
 verifies the config either way; `SKIP_KERNEL=1` skips the build.
 
-The script builds the init stub (into `/tmp/kern-nexus`, not
+The script builds the init stub (into `$KERN_NEXUS_BUILD`, not
 `components/init-stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
 firmware, and then makes the boot image:
 
 ```
 $KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
-/tmp/kern-nexus/boot-kern-recovery-dev.img  # --dev (recovery is dev-only)
+$KERN_NEXUS_BUILD/boot-kern-recovery-dev.img  # --dev (recovery is dev-only)
 ```
 
 **Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the
@@ -465,14 +492,14 @@ Development: boot without writing a partition:
 
 ```sh
 adb reboot bootloader
-fastboot boot /tmp/kern-nexus/boot-kern-recovery-devmode.img
+fastboot boot "$KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img"
 ```
 
 Delivered signer firmware: write **recovery only** (bare release):
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery /tmp/kern-nexus/boot-kern-bare-release.img
+fastboot flash recovery "$KERN_NEXUS_BUILD/boot-kern-bare-release.img"
 ```
 
 Then choose **Recovery mode** in the bootloader.  **Never flash `boot`.**
@@ -509,8 +536,8 @@ The manual loop used while working on the camera or SeedKeeper, when the
 image on the device is already current:
 
 ```sh
-adb push /tmp/kern-nexus/kern-nexus /opt/kern/kern-nexus
-adb push /tmp/kern-nexus/camd /opt/kern/camd
+adb push "$KERN_NEXUS_BUILD/kern-nexus" /opt/kern/kern-nexus
+adb push "$KERN_NEXUS_BUILD/camd" /opt/kern/camd
 adb shell 'chmod 755 /opt/kern/kern-nexus /opt/kern/camd;
            kill -9 $(pidof kern-nexus); kill -9 $(pidof camd);
            rm -f /data/kern/camd.sock /data/kern/camd-ctl.sock;
