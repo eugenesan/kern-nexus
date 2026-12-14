@@ -4,7 +4,13 @@
 # check; build products go under $KERN_NEXUS_BUILD and the finished
 # images/binary publish to artifacts/.
 #
-#   bash scripts/build-all.sh [--recovery]
+#   bash scripts/build-all.sh [--recovery] [--clean]
+#
+#   --clean  wipe $KERN_NEXUS_BUILD and $KERN_NEXUS_DEPS first (the
+#            roots from scripts/env.sh; default under /tmp/kern-nexus),
+#            for a from-source rebuild without manual rm.  Published
+#            images in artifacts/ and tarballs in artifacts/downloads/
+#            are NOT removed.
 #
 # Bare images are the default (shipping) form.  The recovery
 # (TWRP-context) dev image is deprecated and builds only with
@@ -16,15 +22,28 @@ cd "$ROOT"
 source "$ROOT/scripts/env.sh"
 
 RECOVERY=0
+CLEAN=0
 for arg in "$@"; do
     case "$arg" in
         --recovery) RECOVERY=1 ;;
+        --clean) CLEAN=1 ;;
         -h|--help)
             sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) echo "build-all: unknown argument '$arg'" >&2; exit 2 ;;
     esac
 done
+
+if [ "$CLEAN" = "1" ]; then
+    # Whole build+deps roots (guarded to stay under $KERN_NEXUS_TMP,
+    # which env.sh derives; artifacts/ in the checkout is untouched).
+    case "$KERN_NEXUS_BUILD" in
+        "$KERN_NEXUS_TMP"/*) rm -rf -- "$KERN_NEXUS_BUILD" "$KERN_NEXUS_DEPS" ;;
+        *) echo "build-all: refusing --clean outside KERN_NEXUS_TMP: $KERN_NEXUS_BUILD" >&2; exit 2 ;;
+    esac
+    mkdir -p "$KERN_NEXUS_BUILD" "$KERN_NEXUS_DEPS"
+    echo "clean: wiped $KERN_NEXUS_BUILD and $KERN_NEXUS_DEPS"
+fi
 
 bash scripts/build-mbedtls.sh
 bash scripts/build-mbedtls-host.sh   # pinned 3.6.7 for host core/bip138 tests

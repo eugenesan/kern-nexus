@@ -3,6 +3,7 @@
 #
 #   KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-busybox.sh
 #   BUSYBOX_FORCE=1   rebuild even if the binary already exists
+#   --clean           wipe build tree + binary first (implies force)
 #
 # Source tarball and build tree live under $KERN_NEXUS_BUILD (never in
 # the checkout); the result is $KERN_NEXUS_BUILD/busybox-armhf, a
@@ -16,6 +17,8 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 
 VER="${BUSYBOX_VERSION:-1.36.1}"
 URL="https://busybox.net/downloads/busybox-${VER}.tar.bz2"
@@ -23,7 +26,11 @@ SRCROOT="$KERN_NEXUS_BUILD/busybox-src"
 SRC_DIR="$SRCROOT/busybox-${VER}"
 OUT="$KERN_NEXUS_BUILD/busybox-armhf"
 
-if [ -x "$OUT" ] && [ "${BUSYBOX_FORCE:-0}" != "1" ]; then
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$SRCROOT" "$OUT"
+fi
+
+if [ -x "$OUT" ] && [ "${BUSYBOX_FORCE:-0}" != "1" ] && [ "$CLEAN" != "1" ]; then
     echo "busybox: already built at $OUT (BUSYBOX_FORCE=1 to rebuild)"
     exit 0
 fi

@@ -3,6 +3,10 @@
 #
 #   bash scripts/build-kernel.sh [--no-wipe|--wipe] [builder options]
 #   KERNEL_OUT=/path/to/ko bash scripts/build-kernel.sh --no-wipe
+#   bash scripts/build-kernel.sh --clean [--no-wipe|--wipe]
+#       --clean wipes the kernel output dir (default
+#       $KERN_NEXUS_BUILD/ko) before configuring, for a from-scratch
+#       kernel build without manual rm.
 #
 # Single entry point: the kern-nexus preamble (defaults: tree, output
 # dir, wipe selection, keep-lists) followed by the air-gap builder body
@@ -17,11 +21,13 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 NO_WIPE="${KERN_WIPE:-1}"
+CLEAN=0
 REST=()
 for arg in "$@"; do
     case "$arg" in
         --no-wipe) NO_WIPE=0 ;;
         --wipe)    NO_WIPE=1 ;;
+        --clean) CLEAN=1 ;;
         *)         REST+=("$arg") ;;
     esac
 done
@@ -49,6 +55,9 @@ fi
 # builder's default list prefers it); kern-nexus deltas over it live in
 # hammerhead-keep.list.  DEFCONFIG_NAME env still overrides.
 
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$OUT"
+fi
 mkdir -p "$OUT"
 
 # --- builder body (formerly components/linux/build-kernel.sh) ---

@@ -9,9 +9,16 @@
 # overrides the source tree.)
 #
 # Output: $KERN_NEXUS_DEPS/mbedtls-armhf/{include,lib} (default /tmp)
+# --clean wipes this script's build tree, source extract and install first.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$KERN_NEXUS_BUILD/mbedtls" "${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
+    [ -n "${MBEDTLS_SRC:-}" ] || kern_clean_target "$KERN_NEXUS_BUILD/mbedtls-src"
+fi
 VER="${MBEDTLS_VERSION:-3.6.7}"
 if [ -n "${MBEDTLS_SRC:-}" ]; then
     SRC="$MBEDTLS_SRC"
@@ -37,6 +44,7 @@ else
 fi
 BUILD="${MBEDTLS_BUILD:-$KERN_NEXUS_BUILD/mbedtls}"
 PREFIX="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
+
 
 [ -f "$SRC/CMakeLists.txt" ] || {
     echo "no mbedTLS source at $SRC (set MBEDTLS_SRC)" >&2

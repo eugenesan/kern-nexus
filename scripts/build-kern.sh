@@ -4,9 +4,15 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 
 BUILD="${BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5}"
 OUT="${KERN_BIN:-$KERN_NEXUS_BUILD/kern-nexus}"
+
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$BUILD" "$OUT"
+fi
 export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
 export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
 

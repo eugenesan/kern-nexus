@@ -3,6 +3,7 @@
 #
 #   KERN_NEXUS_BUILD=/tmp/kern-nexus bash scripts/build-fsck.sh
 #   FSCK_FORCE=1   rebuild even if the binary already exists
+#   --clean        wipe build tree + binary first (implies force)
 #
 # Source tarball and build tree live under $KERN_NEXUS_BUILD (never in
 # the checkout); the result is $KERN_NEXUS_BUILD/fsck-armhf, a
@@ -16,6 +17,8 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 
 VER="${E2FSPROGS_VERSION:-1.47.2}"
 URL="https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v${VER}/e2fsprogs-${VER}.tar.xz"
@@ -23,7 +26,11 @@ SRCROOT="$KERN_NEXUS_BUILD/e2fsprogs-src"
 SRC_DIR="$SRCROOT/e2fsprogs-${VER}"
 OUT="$KERN_NEXUS_BUILD/fsck-armhf"
 
-if [ -x "$OUT" ] && [ "${FSCK_FORCE:-0}" != "1" ]; then
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$SRCROOT" "$OUT"
+fi
+
+if [ -x "$OUT" ] && [ "${FSCK_FORCE:-0}" != "1" ] && [ "$CLEAN" != "1" ]; then
     echo "fsck: already built at $OUT (FSCK_FORCE=1 to rebuild)"
     exit 0
 fi

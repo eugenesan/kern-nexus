@@ -8,6 +8,12 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$KERN_NEXUS_BUILD/zlib" "${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
+    [ -n "${ZLIB_SRC:-}" ] || kern_clean_target "$KERN_NEXUS_BUILD/zlib-src"
+fi
 VER="${ZLIB_VERSION:-1.3.1}"
 if [ -n "${ZLIB_SRC:-}" ]; then
     SRC="$ZLIB_SRC"
@@ -33,6 +39,7 @@ else
 fi
 PREFIX="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
 BUILD="${ZLIB_BUILD:-$KERN_NEXUS_BUILD/zlib}"
+
 
 [ -f "$SRC/configure" ] || { echo "no zlib source at $SRC" >&2; exit 1; }
 rm -rf "$BUILD"; mkdir -p "$BUILD"

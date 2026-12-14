@@ -4,7 +4,10 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 OUT="${CAMD_BIN:-$KERN_NEXUS_BUILD/camd}"
+[ "$CLEAN" = "1" ] && kern_clean_target "$OUT"
 CC=${CC:-arm-linux-gnueabihf-gcc}
 DEFS=""
 [ "${KERN_RELEASE:-1}" = "1" ] && DEFS="-DKRUX_RELEASE"

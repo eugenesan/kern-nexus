@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the host simulator and publish artifacts/kern_simulator.
 #
-#   bash scripts/build-simulator.sh [--pcsc|--no-pcsc] [--no-publish]
+#   bash scripts/build-simulator.sh [--pcsc|--no-pcsc] [--no-publish] [--clean]
 #
 # Default is the PC/SC NFC backend ON (needs libpcsclite-dev at build
 # time and a running pcscd at run time; see docs/build.md).  --no-pcsc
@@ -14,11 +14,13 @@ source "$ROOT/scripts/env.sh"
 
 PCSC=${KERN_SIM_PCSC:-1}
 PUBLISH=1
+CLEAN=0
 for arg in "$@"; do
     case "$arg" in
         --pcsc) PCSC=1 ;;
         --no-pcsc) PCSC=0 ;;
         --no-publish) PUBLISH=0 ;;
+        --clean) CLEAN=1 ;;
         -h|--help)
             sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
@@ -28,6 +30,7 @@ done
 
 if [ "$PCSC" = "1" ]; then PCSC_CMAKE=ON; else PCSC_CMAKE=OFF; fi
 BUILD_DIR="$KERN_NEXUS_BUILD/simulator-build"
+[ "$CLEAN" = "1" ] && kern_clean_target "$BUILD_DIR"
 echo "simulator: configuring (KERN_SIM_PCSC=$PCSC_CMAKE) in $BUILD_DIR"
 cmake -S "$ROOT/kern/simulator" -B "$BUILD_DIR" -DKERN_SIM_PCSC="$PCSC_CMAKE"
 cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"

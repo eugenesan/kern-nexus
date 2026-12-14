@@ -5,9 +5,15 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
+CLEAN=0
+for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 
 # Source: pinned release tarball cached in artifacts/downloads/
 # (same as build-mbedtls.sh; MBEDTLS_SRC overrides).
+if [ "$CLEAN" = "1" ]; then
+    kern_clean_target "$KERN_NEXUS_BUILD/mbedtls-host" "${MBEDTLS_HOST_ROOT:-$KERN_NEXUS_DEPS/mbedtls-host}"
+    [ -n "${MBEDTLS_SRC:-}" ] || kern_clean_target "$KERN_NEXUS_BUILD/mbedtls-src"
+fi
 VER="${MBEDTLS_VERSION:-3.6.7}"
 if [ -n "${MBEDTLS_SRC:-}" ]; then
     SRC="$MBEDTLS_SRC"
@@ -33,6 +39,7 @@ else
 fi
 BUILD="${MBEDTLS_HOST_BUILD:-$KERN_NEXUS_BUILD/mbedtls-host}"
 PREFIX="${MBEDTLS_HOST_ROOT:-$KERN_NEXUS_DEPS/mbedtls-host}"
+
 
 [ -f "$SRC/CMakeLists.txt" ] || {
     echo "no mbedTLS source at $SRC (set MBEDTLS_SRC)" >&2

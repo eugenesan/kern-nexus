@@ -6,6 +6,14 @@
 #
 #   bash scripts/build-image-bare.sh [--dev|--release] [--autostart]
 #                                    [--no-busybox] [--no-autostart] [--no-publish]
+#                                    [--clean]
+#
+#   --clean  wipe this variant's kernel out dir, kern build dir,
+#            ramdisk work dir and the dep installs/libs (mbedTLS,
+#            zlib, busybox, fsck) under $KERN_NEXUS_BUILD/$KERN_NEXUS_DEPS
+#            first, then build from source.  Deps are rebuilt by the
+#            dep scripts (cached tarballs in artifacts/downloads/).
+#            Published images in artifacts/ are NOT removed.
 #
 #   --dev      shell + busybox, no-wipe kernel (default)
 #              -> artifacts/kern-nexus-bare-dev.img
@@ -26,6 +34,7 @@ source "$ROOT/scripts/env.sh"
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 VARIANT=dev
 PUBLISH=1
+CLEAN=0
 for arg in "$@"; do
     case "$arg" in
         --dev) VARIANT=dev ;;
@@ -33,6 +42,7 @@ for arg in "$@"; do
         --autostart) KERN_BARE_AUTOSTART=1 ;;
         --no-autostart) KERN_BARE_AUTOSTART=0 ;;
         --no-busybox) KERN_BARE_BUSYBOX=0 ;;
+        --clean) CLEAN=1 ;;
         --no-publish) PUBLISH=0 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "build-image-bare: unknown argument '$arg'" >&2; usage >&2; exit 2 ;;
@@ -59,6 +69,30 @@ BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
 KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
 OUT="$KERN_NEXUS_BUILD/boot-kern-bare-${VARIANT}.img"
+
+if [ "$CLEAN" = "1" ]; then
+    if [ "${SKIP_KERNEL:-0}" = "1" ] || [ "${SKIP_KERN:-0}" = "1" ]; then
+        echo "build-image-bare: --clean conflicts with SKIP_KERNEL/SKIP_KERN (unsetting both)" >&2
+        SKIP_KERNEL=0; SKIP_KERN=0
+    fi
+    export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
+    export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
+    # Variant kernel + kern build + ramdisk scratch, then the dep
+    # installs/binaries this image consumes (rebuilt below from the
+    # cached tarballs).  Guarded by kern_clean_target (env.sh).
+    kern_clean_target "$KERNEL_OUT_BARE" "$BUILD_DIR" "$KERN_NEXUS_BUILD/bare-rd" \
+        "$KERN_NEXUS_BUILD/bare-profile" \
+        "$MBEDTLS_ROOT" "$ZLIB_ROOT" \
+        "$KERN_NEXUS_BUILD/busybox-armhf" "$KERN_NEXUS_BUILD/fsck-armhf" \
+        "$KERN_NEXUS_BUILD/mbedtls" "$KERN_NEXUS_BUILD/mbedtls-src" \
+        "$KERN_NEXUS_BUILD/zlib" "$KERN_NEXUS_BUILD/zlib-src" \
+        "$KERN_NEXUS_BUILD/busybox-src" "$KERN_NEXUS_BUILD/e2fsprogs-src" \
+        "$KERN_BIN_BARE" "$OUT"
+    # Dependencies (bare image needs mbedTLS/zlib; busybox/fsck are
+    # rebuilt by the ramdisk step below when missing).
+    bash "$ROOT/scripts/build-mbedtls.sh"
+    bash "$ROOT/scripts/build-zlib.sh"
+fi
 
 [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
 
