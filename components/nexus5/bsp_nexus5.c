@@ -458,6 +458,11 @@ esp_err_t bsp_display_brightness_set(int pct) {
 }
 
 esp_err_t bsp_display_backlight_on(void) {
+  /* Mainline has only the backlight-class device; restore the panel
+   * pipeline first (it may have been blanked by backlight_off) so the
+   * first frame lands on a powered display. */
+  if (access("/sys/class/leds/lcd-backlight/brightness", F_OK) != 0)
+    write_int_file("/sys/class/graphics/fb0/blank", 0);
   /* Restore via the mdss led-classdev path FIRST (the panel's own
    * backlight control; Krux's ensure_backlight_on does the same).
    * Order is load-bearing: lm3630_backlight_off (led=0) zeroes the
@@ -504,6 +509,13 @@ esp_err_t bsp_display_backlight_off(void) {
     const char *bl = backlight_file("brightness", bl_buf, sizeof(bl_buf));
     if (bl)
       write_int_file(bl, 0);
+    /* Mainline fbdev/DRM: a black frame with the backlight off still
+     * keeps the panel powered and the MDP/DSI clocks running.  Power
+     * the display pipeline down too; mainline unblank restores DSI and
+     * MDSS cleanly (verified on device: mdss genpd suspends and DSI
+     * clocks/rails turn off).  3.4 uses the LED path above and must
+     * not take this path (FBIOBLANK powerdown breaks its commits). */
+    write_int_file("/sys/class/graphics/fb0/blank", 4);
   }
   return ESP_OK;
 }

@@ -182,11 +182,16 @@ none are mainline‑only in mechanism:
   considering mainline‑k1 mergeable to anything.
 - Remaining work list (priority order, detail in
   `android-nexus/docs/k1-progress.md` “Remaining work”):
-  OIS identification (now identified from 3.4 DTS:
-  `qcom,ois@48` on CCI0; Rohm BU24205 / OnSemi LC898111
-  both built in 3.4 defconfigs — on‑device ID read pending),
-  proper `link_freq` computation (360 MHz placeholder),
-  EEPROM last. Parked: front camera (MT9M114B), GPU,
+  OIS identification (SOLVED 2026‑12‑16: OnSemi LC898111A,
+  EEPROM 0x50 reg 0x0700 = 0x01; OIS chip at 0x24 responds),
+  proper `link_freq` (SOLVED 2026‑12‑16: 323.2 MHz computed
+  from IMX179 PLL regs, same for binned/full; re-verified
+  streaming on mainline101), EEPROM node (SOLVED 2026‑12‑16:
+  24c64 8 KiB on CCI0 0x50 via at24 read-only, with a shared
+  `camera-power` regulator platform driver so EEPROM reads
+  power the module on demand; verified idle and during
+  streaming on mainline105).  Remaining cleanup: temporary
+  diagnostics still in tree. Parked: front camera (MT9M114B), GPU,
   Android 17 port, RAM‑wipe.  NFC beyond chip level is
   **tested/works** on mainline (user-confirmed 2026‑12‑16).
 - `/tmp` is a 7.8 GB tmpfs shared by kernel objects, kern

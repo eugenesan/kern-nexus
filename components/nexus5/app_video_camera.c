@@ -12,7 +12,6 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -349,8 +348,6 @@ static void ae_apply(void) {
 /* One step of the controller, from the frame just read.  `sweeping` says
  * the autofocus is measuring: its sharpness scores are only comparable
  * within one exposure, so the exposure holds still until it is done. */
-static void diagk(const char *fmt, ...);
-
 static void ae_step(const uint8_t *y, size_t len, int sweeping) {
   int level, clipped_pct = 0;
   int error, factor;
@@ -564,8 +561,6 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
   ae_prev_changed = (ae_exp != entry_exp || ae_gain != entry_gain ||
                      ae_luma != entry_luma);
   ae_prev_level = level;
-  diagk("kern-nexus ae: lvl=%d clip=%d exp=%d gain=%d luma=%d\n",
-        level, clipped_pct, ae_exp, ae_gain, ae_luma);
   ae_apply();
   /* Pegged-bright steps are blind geometry (the level cannot
    * respond until the raw signal unclips), not measurements to
@@ -695,27 +690,11 @@ static int shm_attach(void) {
   return 0;
 }
 
-/* DIAG (temporary): kmsg logging for the camd spawn/keepalive chain. */
-static void diagk(const char *fmt, ...) {
-  int fd = open("/dev/kmsg", O_WRONLY);
-  if (fd >= 0) {
-    va_list ap; va_start(ap, fmt);
-    vdprintf(fd, fmt, ap); va_end(ap);
-    close(fd);
-  }
-}
-
 static void *camera_thread(void *arg) {
   (void)arg;
-  diagk("kern-nexus camera: thread start (shm_attach rc=%d)\n",
-        shm_attach());
-  int ka_fail_logged = 0;
-  int conn_fail_logged = 0;
+  (void)shm_attach();
   while (!s_stop) {
     struct shm_frame_hdr *h = (struct shm_frame_hdr *)s_shm_base;
-    uint64_t t0 = mono_ns(), t1, t2, t3, t4;
-    static uint64_t a_ka, a_cp, a_ae, a_cb, a_all;
-    static int prof_n;
     uint32_t seq;
     uint32_t w, hgt, ysz, fseq, sweeping;
     uint64_t pub;
@@ -726,10 +705,6 @@ static void *camera_thread(void *arg) {
       char reply[2];
       if (write(s_sock, "A", 1) != 1 ||
           read_exact(s_sock, reply, sizeof(reply)) != 0) {
-        if (!ka_fail_logged) {
-          ka_fail_logged = 1;
-          diagk("kern-nexus camera: keepalive FAILED errno=%d\n", errno);
-        }
         close(s_sock);
         s_sock = -1;
       }
@@ -737,17 +712,10 @@ static void *camera_thread(void *arg) {
     if (s_sock < 0) {
       s_sock = connect_camd();
       if (s_sock < 0) {
-        if (conn_fail_logged < 5) {
-          conn_fail_logged++;
-          diagk("kern-nexus camera: connect_camd failed errno=%d\n",
-                errno);
-        }
         usleep(200000);
         continue;
       }
-      diagk("kern-nexus camera: connect_camd ok fd=%d\n", s_sock);
     }
-    t1 = mono_ns();
     if (!h) {
       if (shm_attach() != 0) {
         usleep(200000);
@@ -809,7 +777,6 @@ static void *camera_thread(void *arg) {
       usleep((useconds_t)app_frame_delay_ms * 1000);
       continue;
     }
-    t2 = mono_ns();
     memcpy(s_frame_buf, s_shm_base + sizeof(struct shm_frame_hdr), ysz);
     /* Re-check the seqlock after the copy: if the writer published a
      * new frame mid-copy the buffer is torn -- drop it. */
@@ -818,27 +785,12 @@ static void *camera_thread(void *arg) {
       usleep((useconds_t)app_frame_delay_ms * 1000);
       continue;
     }
-    t3 = mono_ns();
-
     ae_step(s_frame_buf, ysz, sweeping ? 1 : 0);
-    t4 = mono_ns();
     if (s_cb && !s_stop) {
       s_w = w;
       s_h = hgt;
       /* Callback borrows the buffer and consumes it in-call. */
       s_cb(s_frame_buf, 0, w, hgt, ysz);
-    }
-    a_ka += t1 - t0;
-    a_cp += t3 - t2;
-    a_ae += t4 - t3;
-    a_cb += mono_ns() - t4;
-    a_all += mono_ns() - t0;
-    if (++prof_n >= 100) {
-      diagk("kern-nexus prof ka=%.1f cp=%.1f ae=%.1f cb=%.1f all=%.1f ms\n",
-            a_ka / prof_n / 1e6, a_cp / prof_n / 1e6,
-            a_ae / prof_n / 1e6, a_cb / prof_n / 1e6,
-            a_all / prof_n / 1e6);
-      prof_n = 0; a_ka = a_cp = a_ae = a_cb = a_all = 0;
     }
     usleep((useconds_t)app_frame_delay_ms * 1000);
   }
@@ -917,7 +869,6 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
      * teardown and keeps the existing stream alive. */
     kern_camera_cancel_quiesce();
     probe = connect_camd();
-    diagk("kern-nexus camera: start probe fd=%d errno=%d\n", probe, errno);
     if (probe < 0) {
       unlink(CAMD_SOCK);
       unlink(CAMD_CTL_SOCK);
@@ -949,14 +900,12 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
   ae_start();
   {
     int pcre = pthread_create(&s_thread, NULL, camera_thread, NULL);
-    diagk("kern-nexus camera: start pthread_create rc=%d\n", pcre);
     if (pcre != 0) {
       pthread_mutex_unlock(&s_video_lock);
       return ESP_FAIL;
     }
   }
   s_running = 1;
-  diagk("kern-nexus camera: start ok (running)\n");
   pthread_mutex_unlock(&s_video_lock);
   return ESP_OK;
 }

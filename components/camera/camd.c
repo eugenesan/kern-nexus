@@ -3190,7 +3190,6 @@ static void *client_thread(void *arg)
 			buf.sequence = mseq;
 			buf.bytesused = mused;
 			{
-				static unsigned long ml_seen, ml_dropped;
 				long long age_ms = -1;
 
 				if (mts_ns) {
@@ -3199,9 +3198,6 @@ static void *client_thread(void *arg)
 					if (now >= mts_ns)
 						age_ms = (long long)((now - mts_ns) / 1000000ULL);
 				}
-				if ((++ml_seen % 100) == 0)
-					printf("[client] ML frame seq=%u age=%lldms dropped=%lu\n",
-					       mseq, age_ms, ml_dropped);
 				/* Drop frames that sat in the vb2 ring while
 				 * userspace was busy (AF scoring slows the
 				 * client below the sensor rate): publishing
@@ -3211,7 +3207,6 @@ static void *client_thread(void *arg)
 				 * AE decide on a scene that has changed.
 				 * Requeue and take the next, fresher frame. */
 				if (age_ms > 200) {
-					ml_dropped++;
 					camd_ml_qbuf(midx);
 					continue;
 				}
@@ -4041,11 +4036,8 @@ static void *client_thread(void *arg)
 								 * than landing on a meaningless edge
 								 * step. */
 								if (last_focus_step >= 0) {
-									printf("[af] flat sweep, keep step %d\n",
-									       last_focus_step);
 									actuator_move(last_focus_step);
 								} else {
-									printf("[af] flat sweep, default step 0\n");
 									actuator_move(0);
 									last_focus_step = 0;
 								}
@@ -4348,7 +4340,6 @@ static void *socket_thread(void *arg)
 	if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { perror("bind"); return NULL; }
 	listen(sfd, 4);
 	chmod("/tmp/kern/camd.sock", 0600);
-	kern_camera_log("[camera] socket_thread listening\n");
 
 	for (;;) {
 		cfd = accept(sfd, NULL, NULL);
