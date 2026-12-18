@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build the hammerhead mainline kernel from the mainline tree (default
-# ../android-nexus/linux-7.3, branch hammerhead/7.3; falls back to
-# ../android-nexus/linux, branch hammerhead/6.16) using the tracked
+# Build the hammerhead mainline kernel from the shared mainline tree
+# (default ../linux, branch hammerhead/7.3; hammerhead/6.16 is also in
+# that tree) using the tracked
 # full-config snapshot in components/linux/profiles/ (currently the 7.3
 # config; the 6.16 snapshot is kept as hammerhead-mainline-6.16.config).
 #
@@ -9,8 +9,7 @@
 #
 # Env, all optional:
 #   KERNEL_MAINLINE_TREE  mainline kernel source tree
-#                         (default: ../android-nexus/linux-7.3 if present,
-#                          else ../android-nexus/linux)
+#                         (default: ../linux)
 #   KERNEL_OUT            O= build directory
 #                         (default: $KERN_NEXUS_BUILD/ko-mainline;
 #                          build-image-bare.sh sets its own ko-mainline-bare)
@@ -27,7 +26,7 @@ source "$ROOT/scripts/env.sh"
 
 TREE="${KERNEL_MAINLINE_TREE:-}"
 if [ -z "$TREE" ]; then
-    for c in "$ROOT/../android-nexus/linux-7.3" "$ROOT/../android-nexus/linux" "$ROOT/linux-mainline" "$ROOT/linux"; do
+    for c in "$ROOT/../linux" "$ROOT/linux-mainline" "$ROOT/linux"; do
         if [ -f "$c/Makefile" ] && grep -Eq '^VERSION = (6|7)$' "$c/Makefile"; then
             TREE="$c"
             break

@@ -12,8 +12,7 @@
 #                          KERN_KERNEL).  mainline supports --dev (shell;
 #                          fastboot boot) and --release (no shell; wipe
 #                          kernel; flash to recovery).  It builds
-#                          ../android-nexus/linux-7.3 (falling back to
-#                          ../android-nexus/linux, or
+#                          ../linux (adjacent shared Linux tree, or
 #                          KERNEL_MAINLINE_TREE) with the tracked config
 #                          snapshot and publishes a distinct
 #                          kern-nexus-bare-mainline-*.img.
@@ -86,13 +85,13 @@ fi
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
 if [ "$KERNEL_KIND" = "mainline" ]; then
     if [ -z "${KERNEL_MAINLINE_TREE:-}" ]; then
-        for c in "$ROOT/../android-nexus/linux-7.3" "$ROOT/../android-nexus/linux"; do
+        for c in "$ROOT/../linux"; do
             if [ -f "$c/Makefile" ]; then
                 KERNEL_MAINLINE_TREE="$c"
                 break
             fi
         done
-        KERNEL_MAINLINE_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/../android-nexus/linux}"
+        KERNEL_MAINLINE_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/../linux}"
     fi
     [ -f "$KERNEL_MAINLINE_TREE/Makefile" ] || {
         echo "build-image-bare: no mainline kernel tree at $KERNEL_MAINLINE_TREE (set KERNEL_MAINLINE_TREE)" >&2

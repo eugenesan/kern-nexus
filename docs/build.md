@@ -198,9 +198,9 @@ and board commits), configured by the tree defconfig plus
 
 The same image builders can also build **mainline** bare images
 (`--kernel mainline` / `KERN_KERNEL=mainline`).  The mainline kernel
-tree lives outside this repo at `../android-nexus/linux-7.3` by default
-(branch `hammerhead/7.3`; falls back to `../android-nexus/linux` for
-6.16, or override with `KERNEL_MAINLINE_TREE`); its build uses the full
+tree lives outside this repo at `../linux` by default (shared mainline
+repo; branch `hammerhead/7.3`, with `hammerhead/6.16` also in the same
+tree, or override with `KERNEL_MAINLINE_TREE`); its build uses the full
 7.3 config snapshot
 `components/linux/profiles/hammerhead-mainline.config` via
 `scripts/build-kernel-mainline.sh` (refresh with `save-config`; the
@@ -223,7 +223,7 @@ wipe-capable boot wipe and power off.
 bash scripts/build-image-bare.sh --dev
 bash scripts/build-image-bare.sh --release
 
-# mainline bare dev/release images (kernel tree default ../android-nexus/linux-7.3)
+# mainline bare dev/release images (kernel tree default ../linux)
 bash scripts/build-image-bare.sh --dev --kernel mainline
 bash scripts/build-image-bare.sh --release --kernel mainline
 ```
