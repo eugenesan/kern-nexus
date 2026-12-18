@@ -1,11 +1,11 @@
 /*
- * camd_ml.c -- mainline (V4L2/media-controller) transport for camd.
- * See camd_ml.h.  Pipeline setup mirrors scripts/camtest.c (the
+ * camd_v4l2.c -- mainline (V4L2/media-controller) transport for camd.
+ * See camd_v4l2.h.  Pipeline setup mirrors scripts/camtest.c (the
  * proven hammerhead mainline recipe); everything here is rear
  * camera only (csiphy0 path), binned or full by S_FMT size.
  */
 #define _GNU_SOURCE
-#include "camd_ml.h"
+#include "camd_v4l2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,7 +85,7 @@ static int ml_ioctl(const char *tag, int fd, unsigned long req, void *arg)
 	int ret = ioctl(fd, req, arg);
 
 	if (ret)
-		fprintf(stderr, "[camd-ml] %s: %s\n", tag, strerror(errno));
+		fprintf(stderr, "[camd] %s: %s\n", tag, strerror(errno));
 	return ret;
 }
 
@@ -125,7 +125,7 @@ static int ml_open_media(void)
 
 	ml_mfd = open("/dev/media0", O_RDWR);
 	if (ml_mfd < 0) {
-		fprintf(stderr, "[camd-ml] open /dev/media0: %s\n",
+		fprintf(stderr, "[camd] open /dev/media0: %s\n",
 			strerror(errno));
 		return -1;
 	}
@@ -179,7 +179,7 @@ static int ml_open_media(void)
 			if (ioctl(ml_mfd, MEDIA_IOC_SETUP_LINK, &desc) == 0)
 				found_path = 1;
 			else
-				fprintf(stderr, "[camd-ml] link %s -> %s: %s\n",
+				fprintf(stderr, "[camd] link %s -> %s: %s\n",
 					sn, dn, strerror(errno));
 		}
 	}
@@ -247,7 +247,7 @@ static int ml_open_video(int w, int h)
 		}
 	}
 	if (ml_vfd < 0) {
-		fprintf(stderr, "[camd-ml] no usable video node\n");
+		fprintf(stderr, "[camd] no usable video node\n");
 		return -1;
 	}
 	{
@@ -265,7 +265,7 @@ static int ml_open_video(int w, int h)
 		if (ml_ioctl("video S_FMT", ml_vfd, VIDIOC_S_FMT, &vf) < 0)
 			return -1;
 		if (vf.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_SBGGR10P) {
-			fprintf(stderr, "[camd-ml] S_FMT negotiated %.4s, "
+			fprintf(stderr, "[camd] S_FMT negotiated %.4s, "
 				"want SBGGR10P\n",
 				(char *)&vf.fmt.pix_mp.pixelformat);
 			return -1;
@@ -305,7 +305,7 @@ static int ml_open_video(int w, int h)
 						 MAP_SHARED, ml_vfd,
 						 planes[0].m.mem_offset);
 				if (ml_map[b] == MAP_FAILED) {
-					fprintf(stderr, "[camd-ml] mmap %u: %s\n",
+					fprintf(stderr, "[camd] mmap %u: %s\n",
 						b, strerror(errno));
 					return -1;
 				}
@@ -325,7 +325,7 @@ static int ml_open_video(int w, int h)
 	return 0;
 }
 
-int camd_ml_open(int width, int height)
+int camd_v4l2_open(int width, int height)
 {
 	char sdev[64];
 	struct ml_v4l2_subdev_format sfmt;
@@ -340,12 +340,12 @@ int camd_ml_open(int width, int height)
 		return -1;
 
 	if (ml_find_sensor_subdev(sdev, sizeof(sdev)) < 0) {
-		fprintf(stderr, "[camd-ml] sensor subdev (0-0010) not found\n");
+		fprintf(stderr, "[camd] sensor subdev (0-0010) not found\n");
 		return -1;
 	}
 	ml_sfd = open(sdev, O_RDWR);
 	if (ml_sfd < 0) {
-		fprintf(stderr, "[camd-ml] open %s: %s\n", sdev,
+		fprintf(stderr, "[camd] open %s: %s\n", sdev,
 			strerror(errno));
 		return -1;
 	}
@@ -363,27 +363,27 @@ int camd_ml_open(int width, int height)
 	if (ml_open_video(width, height) < 0)
 		return -1;
 
-	camd_ml_read_exposure_gain(&ml_exp_cache, &ml_gain_cache);
+	camd_v4l2_read_exposure_gain(&ml_exp_cache, &ml_gain_cache);
 
 	if (ml_ioctl("STREAMON", ml_vfd, VIDIOC_STREAMON, &bt) < 0) {
 		/* One retry: a respawn after quiesce can hit a
 		 * transient CCI timeout in the sensor's first
 		 * register writes; a second attempt seconds
 		 * later normally succeeds. */
-		fprintf(stderr, "[camd-ml] STREAMON retry\n");
+		fprintf(stderr, "[camd] STREAMON retry\n");
 		usleep(200000);
 		ioctl(ml_vfd, VIDIOC_STREAMOFF, &bt);
 		if (ml_ioctl("STREAMON", ml_vfd, VIDIOC_STREAMON, &bt) < 0)
 			return -1;
 	}
 	ml_streaming = 1;
-	fprintf(stderr, "[camd-ml] streaming %dx%d stride=%u bufs=%d "
+	fprintf(stderr, "[camd] streaming %dx%d stride=%u bufs=%d "
 		"exp=0x%x gain=0x%x\n", width, height, ml_stride, ml_nbuf,
 		ml_exp_cache, ml_gain_cache);
 	return 0;
 }
 
-void camd_ml_close(void)
+void camd_v4l2_close(void)
 {
 	enum v4l2_buf_type bt = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
 
@@ -392,29 +392,29 @@ void camd_ml_close(void)
 	ml_streaming = 0;
 }
 
-int camd_ml_fd(void)
+int camd_v4l2_fd(void)
 {
 	return ml_vfd;
 }
 
-int camd_ml_sensor_fd(void)
+int camd_v4l2_sensor_fd(void)
 {
 	return ml_sfd;
 }
 
-int camd_ml_buf_count(void)
+int camd_v4l2_buf_count(void)
 {
 	return ml_nbuf;
 }
 
-void *camd_ml_buf_base(int index)
+void *camd_v4l2_buf_base(int index)
 {
 	if (index < 0 || index >= ml_nbuf)
 		return NULL;
 	return ml_map[index];
 }
 
-int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
+int camd_v4l2_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
 		  uint64_t *ts_ns)
 {
 	struct v4l2_buffer buf;
@@ -437,7 +437,7 @@ int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
 	return 0;
 }
 
-int camd_ml_qbuf(int index)
+int camd_v4l2_qbuf(int index)
 {
 	struct v4l2_buffer buf;
 	struct v4l2_plane planes[VIDEO_MAX_PLANES];
@@ -452,7 +452,7 @@ int camd_ml_qbuf(int index)
 	return ioctl(ml_vfd, VIDIOC_QBUF, &buf);
 }
 
-unsigned char *camd_ml_unpack8(int index)
+unsigned char *camd_v4l2_unpack8(int index)
 {
 	unsigned char *src;
 	unsigned x, y;
@@ -524,7 +524,7 @@ unsigned char *camd_ml_unpack8(int index)
 	return ml_stage;
 }
 
-int camd_ml_set_exposure_gain(int exp, int gain)
+int camd_v4l2_set_exposure_gain(int exp, int gain)
 {
 	struct v4l2_control c;
 	int rc = 0;
@@ -548,7 +548,7 @@ int camd_ml_set_exposure_gain(int exp, int gain)
 	return rc;
 }
 
-int camd_ml_read_exposure_gain(int *exp, int *gain)
+int camd_v4l2_read_exposure_gain(int *exp, int *gain)
 {
 	struct v4l2_control c;
 
@@ -619,7 +619,7 @@ static int ml_open_lens(void)
 		if (fd < 0)
 			continue;
 		ml_lfd = fd;
-		fprintf(stderr, "[camd-ml] lens %s opened\n", path);
+		fprintf(stderr, "[camd] lens %s opened\n", path);
 		closedir(d);
 		return 0;
 	}
@@ -627,7 +627,7 @@ static int ml_open_lens(void)
 	return -1;
 }
 
-int camd_ml_actuator_init(int step)
+int camd_v4l2_actuator_init(int step)
 {
 	/* Lazy: do not touch the chip before streaming (it is
 	 * unpowered then).  Record the parked step only. */
@@ -635,7 +635,7 @@ int camd_ml_actuator_init(int step)
 	return 0;
 }
 
-int camd_ml_actuator_move(int step)
+int camd_v4l2_actuator_move(int step)
 {
 	struct v4l2_control c;
 
@@ -646,7 +646,7 @@ int camd_ml_actuator_move(int step)
 		c.id = V4L2_CID_FOCUS_ABSOLUTE;
 		c.value = ml_act_code(step);
 		if (ioctl(ml_lfd, VIDIOC_S_CTRL, &c) < 0) {
-		fprintf(stderr, "[camd-ml] FOCUS_ABSOLUTE(%d): %s\n",
+		fprintf(stderr, "[camd] FOCUS_ABSOLUTE(%d): %s\n",
 			c.value, strerror(errno));
 		return -1;
 	}

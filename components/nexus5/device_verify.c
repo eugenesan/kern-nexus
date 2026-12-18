@@ -5,13 +5,14 @@
  *   aboot    p??  0x80000    bootloader container
  *   boot     p18/p19 candidate  0x1600000  (stock Android; untouched)
  *   recovery p20  0x1600000  kern release lives here
- *   misc     p15  BCB
- *   cache    p27  ext4, kern /data backing in bare builds
+ *   misc     p15  devinfo lock flag at +0x4010 (never hashed)
+ *   cache    p27  ext4, kern /data backing in bare builds (never hashed:
+ *                 the stable /data/kern file hash below covers its state)
  *   devinfo  (lock flag; located via the by-name symlink when present)
  *
  * The boot partition number varies by SKU/firmware layout, so boot
- * is probed at p18 and p19 and accepted when its kernel section
- * matches the manifest kernel hash; recovery is p20 (known).
+ * is probed at p18 and p19 for an ANDROID! image; recovery is p20
+ * (known).
  */
 #ifdef KERN_BARE_INIT
 #define _DEFAULT_SOURCE 1
@@ -68,9 +69,7 @@ static int dv_sha256_finish(dv_sha256_ctx *ctx, uint8_t out[32]) {
 #define DEV_RECOVERY "/dev/mmcblk0p20"
 #define DEV_RECOVERY_ALT BYNAME_RECOVERY
 #define DEV_MISC "/dev/mmcblk0p15"
-#define DEV_CACHE "/dev/mmcblk0p27"
 #define DEV_DEVINFO_ALT BYNAME_DEVINFO
-#define MANIFEST_PATH "/kern_manifest"
 
 /* Keep the read buffer small: this runs on 16-24 KiB worker stacks
  * (power-off fingerprint, Analyze page); a 16 KiB stack buffer here
@@ -140,10 +139,9 @@ static uint32_t get32le(const uint8_t *p) {
          ((uint32_t)p[3] << 24);
 }
 
-/* Logical boot-image hash + kernel-section hash for one partition.
+/* Logical boot-image hash for one partition.
  * Returns 0 when the partition holds an ANDROID! image. */
-static int bootimg_hashes(const char *path, uint8_t logical[32],
-                          uint8_t kernel_sec[32]) {
+static int bootimg_hashes(const char *path, uint8_t logical[32]) {
   uint8_t hdr[8192];
   uint32_t ksize, rsize, psize, kpages;
   int fd;
@@ -160,13 +158,6 @@ static int bootimg_hashes(const char *path, uint8_t logical[32],
   if (!psize || (psize & (psize - 1)) || psize > sizeof(hdr) || !ksize)
     goto done;
 
-  {
-    dv_sha256_ctx ctx;
-    dv_sha256_init(&ctx);
-    if (hash_region_fd(&ctx, fd, psize, ksize) != 0)
-      goto done;
-    dv_sha256_finish(&ctx, kernel_sec);
-  }
   kpages = (ksize + psize - 1) / psize;
   {
     dv_sha256_ctx ctx;
@@ -185,48 +176,6 @@ static int bootimg_hashes(const char *path, uint8_t logical[32],
 done:
   close(fd);
   return rc;
-}
-
-static int hex_decode(const char *hex, size_t hex_len, uint8_t *out,
-                      size_t out_len) {
-  if (hex_len != out_len * 2)
-    return -1;
-  for (size_t i = 0; i < out_len; i++) {
-    int v1 = (hex[2 * i] >= '0' && hex[2 * i] <= '9') ? hex[2 * i] - '0' :
-             (hex[2 * i] >= 'a' && hex[2 * i] <= 'f') ? hex[2 * i] - 'a' + 10 :
-             (hex[2 * i] >= 'A' && hex[2 * i] <= 'F') ? hex[2 * i] - 'A' + 10 : -1;
-    int v2 = (hex[2 * i + 1] >= '0' && hex[2 * i + 1] <= '9') ? hex[2 * i + 1] - '0' :
-             (hex[2 * i + 1] >= 'a' && hex[2 * i + 1] <= 'f') ? hex[2 * i + 1] - 'a' + 10 :
-             (hex[2 * i + 1] >= 'A' && hex[2 * i + 1] <= 'F') ? hex[2 * i + 1] - 'A' + 10 : -1;
-    if (v1 < 0 || v2 < 0)
-      return -1;
-    out[i] = (uint8_t)((v1 << 4) | v2);
-  }
-  return 0;
-}
-
-static int read_manifest(device_verify_result_t *r) {
-  char tok[256];
-  size_t n;
-  FILE *mf = fopen(MANIFEST_PATH, "rb");
-  char *save = NULL, *t1, *t2, *t3;
-
-  if (!mf)
-    return -1;
-  n = fread(tok, 1, sizeof(tok) - 1, mf);
-  fclose(mf);
-  tok[n] = '\0';
-  t1 = strtok_r(tok, " \t\r\n", &save);
-  t2 = t1 ? strtok_r(NULL, " \t\r\n", &save) : NULL;
-  t3 = t2 ? strtok_r(NULL, " \t\r\n", &save) : NULL;
-  if (t1 && hex_decode(t1, strlen(t1), r->manifest_kernel_sha, 32) != 0)
-    t1 = NULL;
-  if (t2 && hex_decode(t2, strlen(t2), r->manifest_kern_sha, 32) != 0)
-    t2 = NULL;
-  if (t3)
-    hex_decode(t3, strlen(t3), r->manifest_fw_sha, 32);
-  r->manifest_present = (t1 && t2) ? 1 : 0;
-  return r->manifest_present ? 0 : -1;
 }
 
 /* Hash one regular file. */
@@ -258,7 +207,7 @@ static int cmp_str(const void *a, const void *b) {
 #define KERN_FILES_MAX 256
 #define KERN_PATH_MAX 320
 
-/* Manifest hash over /data/kern/{nvs,flash} regular files. */
+/* Hash over /data/kern/{nvs,flash} regular files. */
 static int hash_kern_files(device_verify_result_t *r) {
   static const char *const dirs[2] = {"/data/kern/nvs", "/data/kern/flash"};
   static char paths[KERN_FILES_MAX][KERN_PATH_MAX];
@@ -354,12 +303,6 @@ static void dv_log(const char *fmt, ...) {
     dprintf(fd, "kern-nexus verify: %s\n", buf);
     close(fd);
   }
-}
-
-/* Short-id logging for the running-source comparisons (hashes are
- * not secrets; /dev/kmsg is the bare-dev diagnostics channel). */
-static void dv_log_tag(const char *tag, const uint8_t sha[32]) {
-  dv_log("%s %02x%02x%02x%02x", tag, sha[0], sha[1], sha[2], sha[3]);
 }
 
 /* GPT lookup by partition name.  The on-device aboot partition is a
@@ -459,8 +402,7 @@ static int hash_gpt_part(const char *name, uint8_t out[32]) {
 }
 
 /* Logical boot-image hash for a GPT-named Android partition. */
-static int gpt_bootimg_hashes(const char *name, uint8_t logical[32],
-                              uint8_t kernel_sec[32]) {
+static int gpt_bootimg_hashes(const char *name, uint8_t logical[32]) {
   uint64_t first = 0, last = 0;
   uint8_t hdr[8192];
   uint32_t ksize, rsize, psize, kpages;
@@ -486,14 +428,6 @@ static int gpt_bootimg_hashes(const char *name, uint8_t logical[32],
    * (Passing the bare relative offsets hashed from disk offset
    * `psize` -- GPT entries -- and the running-source check could
    * never match.) */
-  {
-    uint64_t base = first * 512;
-    dv_sha256_ctx ctx;
-    dv_sha256_init(&ctx);
-    if (hash_region_fd(&ctx, fd, base + psize, ksize) != 0)
-      goto done;
-    dv_sha256_finish(&ctx, kernel_sec);
-  }
   kpages = (ksize + psize - 1) / psize;
   {
     uint64_t base = first * 512;
@@ -528,10 +462,144 @@ static int find_aboot(uint8_t out[32]) {
   return -1;
 }
 
+/* Boot reason from /proc/cmdline: androidboot.bootreason= takes
+ * precedence over bootreason= (both appear on hammerhead depending on
+ * the kernel/bootloader path). */
+static void read_boot_reason(device_verify_result_t *r) {
+  char cmd[1024];
+  int fd = open("/proc/cmdline", O_RDONLY | O_CLOEXEC);
+  ssize_t n = fd >= 0 ? read(fd, cmd, sizeof(cmd) - 1) : -1;
+  if (fd >= 0)
+    close(fd);
+  r->boot_reason[0] = '\0';
+  if (n <= 0)
+    return;
+  cmd[n] = '\0';
+  char *p = cmd;
+  while (*p) {
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+      p++;
+    if (!*p)
+      break;
+    char *end = p;
+    while (*end && *end != ' ' && *end != '\t' && *end != '\n' && *end != '\r')
+      end++;
+    char saved = *end;
+    *end = '\0';
+    const char *val = NULL;
+    if (strncmp(p, "androidboot.bootreason=", 23) == 0)
+      val = p + 23;
+    else if (strncmp(p, "bootreason=", 11) == 0 && !r->boot_reason[0])
+      val = p + 11;
+    if (val && *val)
+      snprintf(r->boot_reason, sizeof(r->boot_reason), "%s", val);
+    if (saved)
+      *end = saved;
+    p = end;
+  }
+}
+
+/* BCB snapshot: bare_init saves the pre-clear 2048-byte page to
+ * /tmp/kern/bcb.bin; fall back to reading misc directly in contexts
+ * without bare_init (e.g. TWRP recovery), where it may already be
+ * cleared. */
+static int bcb_get_bytes(uint8_t buf[2048]) {
+  static const char *const snap = "/tmp/kern/bcb.bin";
+  int fd = open(snap, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    fd = open(DEV_MISC, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return -1;
+  memset(buf, 0, 2048);
+  size_t got = 0;
+  while (got < 2048) {
+    ssize_t n = read(fd, buf + got, 2048 - got);
+    if (n <= 0)
+      break;
+    got += (size_t)n;
+  }
+  close(fd);
+  return got > 0 ? 0 : -1;
+}
+
+static int bcb_has(const uint8_t *buf, size_t len, const char *needle) {
+  size_t nl = strlen(needle);
+  for (size_t i = 0; i + nl <= len; i++)
+    if (memcmp(buf + i, needle, nl) == 0)
+      return 1;
+  return 0;
+}
+
+/* Normalise the 32-byte BCB command field: printable text until NUL,
+ * whitespace runs collapsed to single spaces. */
+static void bcb_sanitize_cmd(const uint8_t *cmd, char *out, size_t outsz) {
+  size_t n = 0;
+  int pending_space = 0;
+  for (size_t i = 0; i < 32 && cmd[i]; i++) {
+    uint8_t c = cmd[i];
+    if (c == '\n' || c == '\r' || c == '\t' || c == ' ') {
+      if (n)
+        pending_space = 1;
+      continue;
+    }
+    if (c < 0x20 || c >= 0x7f)
+      break;
+    if (pending_space && n + 1 < outsz) {
+      out[n++] = ' ';
+      pending_space = 0;
+    }
+    if (n + 1 >= outsz)
+      break;
+    out[n++] = (char)c;
+  }
+  out[n] = '\0';
+}
+
+static void read_bcb_request(device_verify_result_t *r) {
+  uint8_t buf[2048];
+  char cmd[64];
+  r->bcb_request[0] = '\0';
+  if (bcb_get_bytes(buf) != 0) {
+    snprintf(r->bcb_request, sizeof(r->bcb_request), "unavailable");
+    return;
+  }
+  bcb_sanitize_cmd(buf, cmd, sizeof(cmd));
+  if (cmd[0])
+    snprintf(r->bcb_request, sizeof(r->bcb_request), "%s", cmd);
+  if (bcb_has(buf, 832, "--wipe_data") &&
+      !strstr(r->bcb_request, "--wipe_data"))
+    snprintf(r->bcb_request + strlen(r->bcb_request),
+             sizeof(r->bcb_request) - strlen(r->bcb_request),
+             "%s--wipe_data", r->bcb_request[0] ? " " : "");
+  if (bcb_has(buf, 832, "--wipe_cache") &&
+      !strstr(r->bcb_request, "--wipe_cache"))
+    snprintf(r->bcb_request + strlen(r->bcb_request),
+             sizeof(r->bcb_request) - strlen(r->bcb_request),
+             "%s--wipe_cache", r->bcb_request[0] ? " " : "");
+  if (!r->bcb_request[0])
+    snprintf(r->bcb_request, sizeof(r->bcb_request), "none");
+}
+
+static void derive_boot_hint(device_verify_result_t *r) {
+  const char *br = r->boot_reason;
+  const char *bcb = r->bcb_request;
+  if (strcmp(br, "fastboot") == 0 || strstr(bcb, "bootloader"))
+    snprintf(r->boot_hint, sizeof(r->boot_hint), "fastboot");
+  else if (strcmp(br, "recovery") == 0 || strstr(bcb, "boot-recovery") ||
+           strstr(bcb, "--wipe_data") || strstr(bcb, "--wipe_cache") ||
+           strncmp(bcb, "recovery", 8) == 0)
+    snprintf(r->boot_hint, sizeof(r->boot_hint), "recovery");
+  else if (br[0] && strcmp(br, "unknown") != 0)
+    snprintf(r->boot_hint, sizeof(r->boot_hint), "boot");
+  else if (strstr(bcb, "bootloader"))
+    snprintf(r->boot_hint, sizeof(r->boot_hint), "fastboot");
+  else
+    snprintf(r->boot_hint, sizeof(r->boot_hint), "unknown");
+}
+
 /* Whole-device fingerprint over the stored state only (see header).
- * The running image's manifest and source are deliberately NOT
- * inputs: a RAM-booted checker (host-supplied image) must produce
- * the same value as the flashed install measures. */
+ * A RAM-booted checker (host-supplied image) produces the same value
+ * as the flashed install measures. */
 static void compute_global(device_verify_result_t *r) {
   dv_sha256_ctx ctx;
   /* v4: boot/recovery logical hashes are now the documented
@@ -551,9 +619,8 @@ static void compute_global(device_verify_result_t *r) {
   dv_sha256_finish(&ctx, r->global_sha);
 }
 
-static int measure_inner(device_verify_result_t *r, int full) {
+static int measure_inner(device_verify_result_t *r) {
   int ok = 1;
-  uint8_t self_hash[32];
 
   if (!r)
     return -1;
@@ -561,21 +628,7 @@ static int measure_inner(device_verify_result_t *r, int full) {
    * normally already initialised it). */
   (void)psa_crypto_init();
   memset(r, 0, sizeof(*r));
-  r->running_source = DEVICE_VERIFY_SOURCE_NEITHER;
   r->unlocked = -1;
-
-  /* Own executable hash (bare: /init; recovery: /opt/kern/kern-nexus). */
-  {
-    char exe[256];
-    ssize_t el = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    memset(self_hash, 0, sizeof(self_hash));
-    if (el > 0) {
-      exe[el] = '\0';
-      uint64_t sz = 0;
-      if (hash_file(exe, self_hash, &sz) != 0)
-        memset(self_hash, 0, sizeof(self_hash));
-    }
-  }
 
   if (find_aboot(r->aboot_sha) != 0)
     ok = 0;
@@ -596,32 +649,17 @@ static int measure_inner(device_verify_result_t *r, int full) {
     if (!gpt_ok)
       ok = 0;
   }
-  if (full) {
-    /* Volatile raw sweeps: page-only evidence, excluded from the
-     * global fingerprint. */
-    if (hash_whole_part(DEV_MISC, r->misc_sha) != 0)
-      ok = 0;
-    if (hash_whole_part(DEV_CACHE, r->cache_sha) != 0)
-      ok = 0;
-  }
-
-  read_manifest(r);
-
   {
     /* GPT by name first (p18 is laf, also ANDROID! -- probing
      * candidates by magic hashes the wrong partition). */
-    uint8_t boot_kernel_sec[32];
     int have_boot = 0;
 
-    memset(boot_kernel_sec, 0, sizeof(boot_kernel_sec));
-    if (gpt_bootimg_hashes("boot", r->boot_logical_sha,
-                           boot_kernel_sec) == 0) {
+    if (gpt_bootimg_hashes("boot", r->boot_logical_sha) == 0) {
       have_boot = 1;
     } else {
       static const char *const boot_cands[] = DEV_BOOT_CANDS;
       for (int i = 0; boot_cands[i]; i++) {
-        if (bootimg_hashes(boot_cands[i], r->boot_logical_sha,
-                           boot_kernel_sec) == 0) {
+        if (bootimg_hashes(boot_cands[i], r->boot_logical_sha) == 0) {
           have_boot = 1;
           break;
         }
@@ -631,51 +669,31 @@ static int measure_inner(device_verify_result_t *r, int full) {
       memset(r->boot_logical_sha, 0, sizeof(r->boot_logical_sha));
 
     {
-      uint8_t rec_kernel_sec[32];
       int have_rec = gpt_bootimg_hashes("recovery",
-                                        r->recovery_logical_sha,
-                                        rec_kernel_sec) == 0;
+                                        r->recovery_logical_sha) == 0;
       if (!have_rec)
-        have_rec = bootimg_hashes(DEV_RECOVERY, r->recovery_logical_sha,
-                                  rec_kernel_sec) == 0;
+        have_rec = bootimg_hashes(DEV_RECOVERY,
+                                  r->recovery_logical_sha) == 0;
       if (!have_rec &&
-          bootimg_hashes(DEV_RECOVERY_ALT, r->recovery_logical_sha,
-                         rec_kernel_sec) == 0)
+          bootimg_hashes(DEV_RECOVERY_ALT, r->recovery_logical_sha) == 0)
         have_rec = 1;
       if (!have_rec)
         memset(r->recovery_logical_sha, 0, sizeof(r->recovery_logical_sha));
-
-      if (r->manifest_present) {
-        int binary_ok =
-            memcmp(self_hash, r->manifest_kern_sha, 32) == 0;
-        dv_log_tag("verify self kern", self_hash);
-        dv_log_tag("verify manifest kern", r->manifest_kern_sha);
-        dv_log_tag("verify manifest kernel", r->manifest_kernel_sha);
-        if (have_boot)
-          dv_log_tag("verify boot kernel_sec", boot_kernel_sec);
-        if (have_rec)
-          dv_log_tag("verify rec kernel_sec", rec_kernel_sec);
-        dv_log("verify binary_ok=%d have_boot=%d have_rec=%d", binary_ok,
-               have_boot, have_rec);
-        if (binary_ok && have_boot &&
-            memcmp(boot_kernel_sec, r->manifest_kernel_sha, 32) == 0)
-          r->running_source = DEVICE_VERIFY_SOURCE_BOOT;
-        else if (binary_ok && have_rec &&
-                 memcmp(rec_kernel_sec, r->manifest_kernel_sha, 32) == 0)
-          r->running_source = DEVICE_VERIFY_SOURCE_RECOVERY;
-      }
     }
   }
 
   hash_kern_files(r);
   r->unlocked = read_unlocked();
+  read_boot_reason(r);
+  read_bcb_request(r);
+  derive_boot_hint(r);
   compute_global(r);
   r->ok = ok;
   return 0;
 }
 
 int device_verify_measure(device_verify_result_t *r) {
-  return measure_inner(r, 1);
+  return measure_inner(r);
 }
 
 int device_verify_light_fingerprint(uint8_t global_sha[32],
@@ -687,7 +705,7 @@ int device_verify_light_fingerprint(uint8_t global_sha[32],
   if (!global_sha || !recovery_sha || !kern_files_sha)
     return -1;
   memset(&tmp, 0, sizeof(tmp));
-  if (measure_inner(&tmp, 0) != 0)
+  if (measure_inner(&tmp) != 0)
     return -1;
   memcpy(global_sha, tmp.global_sha, 32);
   memcpy(recovery_sha, tmp.recovery_logical_sha, 32);
@@ -695,32 +713,6 @@ int device_verify_light_fingerprint(uint8_t global_sha[32],
   if (kern_file_count)
     *kern_file_count = tmp.kern_file_count;
   return 0;
-}
-
-void device_verify_words(const uint8_t sha[32], char w1[32], char w2[32],
-                         char short_id[9]) {
-  static const char hexd[] = "0123456789abcdef";
-  struct words *wordlist = NULL;
-  const char *a = NULL, *b = NULL;
-  uint32_t val;
-
-  w1[0] = '\0';
-  w2[0] = '\0';
-  for (int i = 0; i < 4; i++) {
-    short_id[2 * i] = hexd[sha[i] >> 4];
-    short_id[2 * i + 1] = hexd[sha[i] & 0xF];
-  }
-  short_id[8] = '\0';
-
-  if (bip39_get_wordlist(NULL, &wordlist) != WALLY_OK || !wordlist)
-    return;
-  val = ((uint32_t)sha[0] << 16) | ((uint32_t)sha[1] << 8) | sha[2];
-  a = bip39_get_word_by_index(wordlist, (val >> 11) & 0x7FF);
-  b = bip39_get_word_by_index(wordlist, val & 0x7FF);
-  if (a)
-    snprintf(w1, 32, "%s", a);
-  if (b)
-    snprintf(w2, 32, "%s", b);
 }
 
 void device_verify_words4(const uint8_t sha[32], char w1[32], char w2[32],

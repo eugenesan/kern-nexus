@@ -55,6 +55,52 @@ TWRP template, its README, and the gitignored published
 images/simulator.  The default target is on tmpfs, so a reboot clears
 generated output; re-run the dependency scripts after that.
 
+Every packed boot image prints an **image fingerprint** block from
+`scripts/image-fingerprint.py` (called by `scripts/make-boot-image.sh`):
+the `.img` file SHA-256, image layout, the **logical SHA-256** and its
+4 BIP39 words (`device_verify_words4()` — two independent 24-bit
+slices, ~44 bits).  Compare:
+
+* `file sha256` = `sha256sum` of the published `.img` file;
+* `logical sha256`/`logical words` = SHA-256(header page ‖ kernel bytes
+  ‖ ramdisk bytes), excluding page padding and the partition tail.  Once
+  the image is flashed this is the **Recovery (logical, not .img)** or
+  **Boot (logical, not .img)** row in Analyze Device — it is
+  deliberately *not* the `.img` file SHA-256.
+
+The script also accepts the ROM's Android `boot.img`: run
+`python3 scripts/image-fingerprint.py <android-boot.img>` and compare
+its **logical words** against Analyze Device's `Boot (logical, not
+.img)`.  Fingerprinting the Android boot image adds security by
+checking the boot partition contents against a known ROM image; as with
+all runtime measurements, the trusted check is still made from the
+RAM-booted dev image rather than trusting a potentially modified
+installed kernel.
+
+No `/kern_manifest` is packaged: component hashes and the running-source
+parse/match were removed; Analyze Device shows only the whole-device
+fingerprint, the partition/logical hashes, the kern-files hash, the
+boot reason parsed from `/proc/cmdline`, the pre-clear BCB request
+snapshotted to `/tmp/kern/bcb.bin`, and a boot hint derived from both.
+Mainline bare images also omit the CPP firmware (raw CAMSS camera path
+via the single `camd` daemon; 3.4 keeps the firmware file in the ramdisk
+for its CPP camera path).
+
+Raw partition rows in Analyze Device such as Bootloader (aboot) and GPT
+are partition/block digests, not image-file digests.  Raw cache/misc
+hashing was removed: cache changes on every ext4 mount and its state is
+covered by the kern-files hash; misc (BCB) is replaced by boot reason.
+The raw **whole-recovery-partition** digest is
+also not predictable from the `.img` alone: LK `fastboot flash recovery`
+writes only the image bytes and leaves the rest of the 0x1600000-byte
+partition untouched, so the tail depends on what was flashed before.
+Measured on hammerhead: raw recovery `2538a5e2...` differed from
+image+zero-tail (`7c7bbf57...`) and image+prior-backup-tail
+(`bd46ce7b...`); the bytes after the image still held a previous dev
+image.  Only a full-partition zero-padded image/flash would give a
+deterministic raw hash; Analyze Device intentionally uses the logical
+hash (which the build now prints) instead.
+
 For a project-local target outside system `/tmp`:
 
 ```sh
@@ -259,8 +305,10 @@ The CMake target compiles:
 
 It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.
 
-`scripts/build-camd.sh` builds the camera daemon (`components/camera/camd.c`)
-as a second static binary; `build-image-recovery.sh` bundles it as
+`scripts/build-camd.sh` builds the camera daemon as `camd` for both
+kernels: `camd.c` is the daemon and mainline builds compile the V4L2
+transport `camd_v4l2.c` into the same binary (no separate `camd-ml`
+binary/name).  `build-image-recovery.sh` bundles it as
 `/opt/kern/camd` next to kern and the CPP firmware.  `build-all.sh` runs
 mbedTLS, zlib, kern, camd, the host tests, the bare dev+release images
 and the simulator in order (`--recovery` adds the deprecated recovery

@@ -44,7 +44,7 @@ config where fbcon is compiled out; useful on 3.4).
 
 ### Diagnostic cleanup
 `1998d1e` / kern `84de756`: removed the kmsg diagnostic helpers
-added during bring‑up (camd/camd_ml/app_video + scanner/capture/
+added during bring‑up (camd/camd_v4l2/app_video + scanner/capture/
 pipeline). Note: during removal the `shm_attach()` call was
 briefly deleted with its log line — caught in diff review.
 
@@ -82,7 +82,7 @@ see the existing comment at the generic sampler).
 ### AE adaptations for the raw domain
 The inherited AE law was tuned for ISP‑tonemapped luma at
 30 fps. Mainline adaptations (same law structure):
-- Soft‑shoulder LUT in camd_ml (exponential asymptote 240,
+- Soft‑shoulder LUT in camd_v4l2 (exponential asymptote 240,
   calibrated to p95≈190 at defaults) replacing the linear
   ×3 clamp that pegged highlights and limit‑cycled AE.
 - `AE_SATURATED` 250→254 (clip branch no longer false‑fires
@@ -114,7 +114,7 @@ The inherited AE law was tuned for ISP‑tonemapped luma at
   stalls recovery for the whole sweep. Budget 2→6 sweeps.
 
 ### Respawn robustness
-- camd_ml STREAMON retry once after timeout; IMX179 driver
+- camd_v4l2 STREAMON retry once after timeout; IMX179 driver
   retries timed‑out register writes (linux `8c103c2`). On
   respawn after idle quiesce the first sensor writes could
   hit a CCI timeout and abort the child (black preview
@@ -158,7 +158,7 @@ none are mainline‑only in mechanism:
 | Parent skip already‑processed frames | `app_video_camera.c` (`0b562fb`) | Yes — generic, transport‑independent |
 | Scanner trigger 15f/5s → 8f/3s | kern scanner_engine (`3348d92`) | Careful — tuned for ~3–13 fps; at 30 fps the elapsed gate dominates, effect is minor either way |
 | kmsg diagnostic removal | kern‑nexus `1998d1e`, kern `84de756` | **No** (wholesale) — removes diagnostics 3.4 users may want; cherry‑pick only if a specific line is a problem |
-| AE/AF timing constants, LUT, saturation walk, AF raw metric, binned mode | camd/app_video/camd_ml (`a3e6f8f`, `0b562fb`) | **No** — tuned for no‑ISP software pipeline at 3–13 fps; 3.4's ISP‑fed constants are correct there |
+| AE/AF timing constants, LUT, saturation walk, AF raw metric, binned mode | camd/app_video/camd_v4l2 (`a3e6f8f`, `0b562fb`) | **No** — tuned for no‑ISP software pipeline at 3–13 fps; 3.4's ISP‑fed constants are correct there |
 
 ## Current state / remaining issues
 
@@ -275,7 +275,7 @@ bash scripts/build-all.sh --kernel mainline
 - `gen_init_cpio.c` is taken from the selected kernel tree;
   `build-camd.sh` accepts `KERN_CAM_MAINLINE=1`.
 - Integrated mainline bare dev image built and booted on-device:
-  UART/earlycon, IMX179 + AT24 EEPROM probe, camd-ml streaming, no
+  UART/earlycon, IMX179 + AT24 EEPROM probe, camd streaming, no
   temporary diagnostic spam.
 - Ownership split for the 7.3 port:
   `android-nexus/docs/k1-nexus-split.md`.
@@ -298,7 +298,7 @@ bash scripts/build-all.sh --kernel mainline
 - Rebuilt integrated mainline bare dev image (kernel release
   `7.3.9-msm8974-00025-g3956ab8476ce`) and booted via `fastboot boot`:
   display/DRM initialised (`msm 1.13.0`, `fb0: msmdrmfb`), MDP IOMMU
-  attached, bare fb0 ready, 1080x1920 screen-grab succeeded; camd-ml
+  attached, bare fb0 ready, 1080x1920 screen-grab succeeded; camd
   streamed binned 1640x1232.
 - Device gates verified in serial shell:
   - `hwrng`: two distinct 8-byte reads (`56 e5 7b ce 56 9b 0b d9`,
@@ -329,9 +329,9 @@ bash scripts/build-all.sh --kernel mainline
   and booted via `fastboot boot`.  Log confirms
   `mem auto-init: stack:off, heap alloc:off, heap free:on` plus the
   clearing notice; IOMMU/DRM/fb0, camera sensor/EEPROM, NFC, hwrng,
-  shell and camd-ml streaming all work.
+  shell and camd streaming all work.
 - Rough cost on this single-boot comparison: ~+0.3 s to fb0 ready/PID 1
-  setup done, ~+0.5 s to camd-ml streaming line.
+  setup done, ~+0.5 s to camd streaming line.
 - Kept as complementary hardening only; second-boot bulk wipe still
   required for live pages.
 
@@ -456,3 +456,194 @@ bash scripts/build-all.sh --kernel mainline
   - `artifacts/kern-nexus-bare-mainline-release.img` sha256
     `3cceba7bd82fd48beaa70c787618ab594536198af79a91bf6e2aae0d0230f45c`,
     flashed to the recovery partition.
+
+
+### Analyze Device vs image hashes + build fingerprint words (2026-12-16)
+
+- Explained the mismatch: Analyze Device's `Recovery (logical)` /
+  `Boot (logical)` rows are SHA-256(header page ‖ kernel bytes ‖
+  ramdisk bytes), excluding boot-image page padding and partition tail;
+  the published `.img` SHA-256 hashes the whole padded file.  Raw
+  `aboot`/GPT/cache/misc rows are partition/block hashes, not image
+  files.  On-device `verify` matched `408e488c...` for the flashed
+  release image whose `.img` file SHA-256 was `3cceba7b...`.
+- `/kern_manifest` (present in all bare images) has kernel-section
+  SHA-256 (`zImage-dtb`) and running kern binary SHA-256 (`/init`) on
+  mainline (2 tokens); 3.4 adds camera CPP firmware as a third token.
+  It drives the running-source match; it is not a full-image manifest.
+- UI (`kern` commit `73fa903`) moves the manifest block to a
+  **Manifest (this ramdisk)** section near the top, adds a logical-hash
+  note, and shows all three digest rows including **Manifest firmware**
+  (previously parsed but not displayed).
+- Build (`scripts/image-fingerprint.py`, wired into
+  `scripts/make-boot-image.sh`) now prints for every packed image:
+  file SHA-256, logical SHA-256 + 4 BIP39 words, kernel-section SHA-256
+  + words, and all manifest tokens + words, matching Analyze Device's
+  word derivation (`device_verify_words4()`).
+
+Rebuilt/published images (kernel unchanged `7.3.9-msm8974-00029-g0e62f0353a44`):
+- `artifacts/kern-nexus-bare-mainline-dev.img` sha256
+  `221be77ee9ddbe240debf6f84b69fb469e806a8546ed6698ba777e98bdc69b93`;
+  logical sha256 `d782c80fbe...`, words `fun flip discover summer`.
+- `artifacts/kern-nexus-bare-mainline-release.img` sha256
+  `003fc9c461d51876d4e1259c191eb1ceafd76ae1c9d155c272379442f3925dea`;
+  logical sha256 `f3f8aef798c224e9af46f8a95cd21afb769a87795feff36d44aad25bfbbbccc5`,
+  words `soup beyond taxi blue`; manifest kern words `piano noodle kind
+  acquire`; firmware words `together what start safe`.  Flashed to the
+  recovery partition.
+- Device runtime `verify` on the new dev image read the flashed release
+  recovery logical short id `f3f8aef7` and `manifest_present=1`,
+  matching the build print.
+
+
+### Mainline manifest drops CPP firmware; raw partition hash note (2026-12-16)
+
+- Mainline camera is raw CAMSS/camd and has no downstream CPP, so
+  mainline bare image builds no longer package
+  `cpp_firmware_v1_2_0.fw` (or require the source file) and write only
+  the kernel-section + kern-binary tokens to `/kern_manifest` (2 tokens).
+  3.4 images continue to package the firmware and 3 tokens.  UI `kern`
+  `5a9a712` shows the firmware row only when present and says "not
+  packaged (mainline has no CPP firmware)" otherwise.
+- Raw recovery-partition hash cannot be derived from the `.img` file:
+  LK `fastboot flash recovery` writes only the image length into the
+  0x1600000-byte partition and leaves the tail untouched.  Measured
+  actual raw recovery `2538a5e2...` vs image+zero-tail `7c7bbf57...` and
+  image+old-backup-tail `bd46ce7b...`; bytes at offset 0xc8a000 still
+  held a previous dev image.  The logical hash (header page + kernel +
+  ramdisk) is deterministic, printed by the build, and matches Analyze
+  Device's Recovery (logical); a raw partition digest would require
+  flashing a full-partition zero-padded image.
+- Rebuilt/published mainline images (kernel unchanged
+  `7.3.9-msm8974-00029-g0e62f0353a44`):
+  - dev sha256 `fea1a39ec79276d0583519c762b24848224202e774cd197e8177d3ec582a3a90`;
+    logical `7b1f9cf32c5516c491c038a9f8e98ba8f5f30bd948b8d6987786e10047b43b5b`,
+    words `unaware vicious smile melt`; Manifest kern `31cf0e6a...`
+    words `shrimp tide prefer alley`.
+  - release sha256 `e9d42b1f18995c7540553be88e2f40efc94bef3b741cb31ba043d8edf4c2e753`;
+    logical `71842fc81967821781fde1143819bcce7b7d3ae74d727fd6851139c858791997`,
+    words `ship magnet call coconut`; Manifest kern `79b4c8c6...`
+    words `traffic october bracket cousin`; flashed to recovery.
+  - Device runtime `verify` confirmed recovery logical id `71842fc8`,
+    `manifest_present=1`, no `/lib/firmware/cpp_firmware` in ramdisk.
+
+
+### Single camd name + manifest removal (2026-12-16)
+
+- Unified the camera daemon identity: `camd_ml.c/.h` renamed to
+  `camd_v4l2.c/.h` (functions `camd_v4l2_*`), mainline uses the same
+  `camd` binary/name as 3.4 (no separate `camd-ml` output in
+  `build-camd.sh`; logs now `[camd] streaming ...`).  The mainline V4L2
+  transport is still compiled into the `camd` binary; 3.4 transport
+  remains in `camd.c`.
+- Dropped `/kern_manifest` and all manifest component hashes:
+  - `build-image-bare.sh` and `build-recovery-ramdisk.sh` no longer
+    generate/package it; mainline still omits CPP firmware, 3.4 keeps
+    `cpp_firmware_v1_2_0.fw` for its camera path.
+  - `device_verify.h/.c` no longer parses manifest tokens, scans
+    boot/recovery kernel sections or computes running-source; global
+    fingerprint inputs are unchanged (domain v4: aboot, boot/recovery
+    logical, kern files, lock).  Device Fingerprint still matches.
+  - Analyze Device page shows only Device Fingerprint, Bootloader, GPT,
+    Recovery logical, Boot logical, Cache raw, Misc/BCB, Kern files
+    (manifest/running-firmware sections removed).  `bare_init.c` shell
+    `verify` output simplified accordingly.
+  - `scripts/image-fingerprint.py` now prints only file SHA-256, layout,
+    logical SHA-256 and 4 BIP39 words.  `image-fingerprint.py` no longer
+    reads ramdisks.
+- Rebuilt/reflashed mainline images (kernel unchanged `00029-g0e62f0353a44`):
+  - dev sha256 `fbbf4882c16621e011a33257f128bd39869b982d68d3d4b22a4392e202d2e520`;
+    logical `0c1a3ded75d98202c64b778c05799b7e22357d4a52fb42afe7acf9e84a681863`,
+    words `corn element remind robot`.
+  - release sha256 `655c4540e5235b054b9babb9faf2c73e53d2027846b9e8321c20420f0d1f4040`;
+    logical `66054b6f8035811b8c1e45a5d1faa3c0d9d8e9c4cb3f62778a62b718c1cf0324`,
+    words `object practice safe allow`; flashed to recovery.
+  - Runtime dev image verification: `verify rc=0 ok=1 kern_files=4
+    unlocked=1`, recovery short id `66054b6f`, no `/kern_manifest` node,
+    `[camd] streaming 1640x1232 ...`.
+
+
+### Analyze Device: drop cache/misc raw hashes, show boot reason (2026-12-16)
+
+- Removed raw `Cache (raw)` and `Misc / BCB` partition hashing and rows
+  from `device_verify`/Analyze Device:
+  - `dev_verify` now hashes only aboot, GPT, logical boot/recovery,
+    `/data/kern` files and the lock byte; `Cache` was 259 MiB of ext4
+    metadata/journal churn (changes on every mount, no stable compare
+    value); its user-state files are covered by `kern_files_sha`.
+    `Misc` is replaced by **Boot reason** parsed from `/proc/cmdline`
+    (`androidboot.bootreason=` preferred, else `bootreason=`).
+  - Removed the long Boot/Recovery logical explanation; recovery row is
+    now labelled `Recovery (logical, not .img)`.
+  - Shell `verify` prints `boot_reason=...`; `device_verify.h` drops
+    `cache_sha`/`misc_sha` and adds `boot_reason[64]`.
+- Verified on device dev image: `verify rc=0 ok=1 kern_files=4
+  unlocked=1 boot_reason=fastboot`, recovery short id `0c012091`.
+- Rebuilt/published mainline images (kernel unchanged
+  `7.3.9-msm8974-00029-g0e62f0353a44`):
+  - dev sha256 `740626c26ed3326fc98c857774754abe14ba3444d21367bb35b623c21cf961a5`;
+    logical `0df0422cae742fecb41922bb8b6688f5162373d0707e9dc248c5ef07524f4b7b`,
+    words `daughter analyst razor soldier`.
+  - release sha256 `5992b668acc6e2f0d121dc5e3261618c4efecf832cac7a4367c690b60f4ddacc`;
+    logical `0c012091ffdc42af17d5fe53e1bc82ed7249341f491bf756f14a52e3c5072401`,
+    words `copy catch elevator wine`; flashed to recovery.
+
+
+### Boot row label, boot-reason/misc findings, Android boot.img fingerprint (2026-12-16)
+
+- `Boot (logical)` row also labelled `Boot (logical, not .img)`.
+- Checked bootloader/misc signalling:
+  - `misc` first 2048 bytes is the Android BCB (cleared by bare_init on
+    every boot) and offset 0x4000 is LGE devinfo magic `ANDROID-BOOT!`
+    with lock flags at +0x10; no booted-partition field.
+  - 3.4 `lge/devices_lge.c` only parses cmdline `bootreason=` into
+    ram_console `Boot info: Last boot reason` and `androidboot.mode=`
+    into LGE boot mode (normal/charger/factory); it has no partition
+    identifier.  LK's signal is the cmdline `bootreason=`/restart reason
+    (`recovery`, `fastboot`, `reboot_by_key`, `wdog_bark`, ...), which
+    is what Analyze Device displays as `Boot reason`.
+- `scripts/image-fingerprint.py` works on the Android `boot.img` too
+  (tested on Android `ANDROID!` boot images); compare its logical words
+  with `Boot (logical, not .img)` for added boot-partition verification
+  against a known ROM image.  Docs updated.
+
+
+Final rebuild with both logical labels `(not .img)` and Android
+boot.img fingerprint note (2026-12-16, kernel unchanged `00029`):
+- dev sha256 `d6de5e6a17e8d4d72218fa9923ec5956cfdec7920eb55a6c5ec370f3e323f0d0`;
+  logical `01e00d89424a2274de75dae037447be33669fe93daa39a2358ba4dcd50bf9815`,
+  words `always accuse celery enable`; Manifest removed, no CPP firmware.
+- release sha256 `ddf6226f95e18919f4670908bd4797cb0b4235bd1b4e0e4dcec14786e64e80de`;
+  logical `c82a017fe0c8f11eb493445e66656f939864022285ad6aad3113dcbe78271a60`,
+  words `camera dizzy zebra boil`; flashed to recovery.
+- Runtime dev verify: `verify rc=0 ok=1 kern_files=4 unlocked=1
+  boot_reason=fastboot`, recovery short id `c82a017f`; camera
+  `[camd] streaming 1640x1232`.
+
+
+### Preserve BCB request before clear + boot heuristic (2026-12-16)
+
+- `bare_init` now snapshots the first 2048 bytes of `misc` to
+  `/tmp/kern/bcb.bin` before `bare_handle_bcb_wipe()`/`bare_clear_bcb()`
+  (logs `bcb snapshot: 2048 bytes saved before clear`).
+- `device_verify` reads the snapshot (fallback misc for TWRP contexts),
+  normalises the 32-byte BCB command field, detects `--wipe_data` /
+  `--wipe_cache` in the first 832 bytes, and derives a boot hint:
+  `fastboot` (cmdline fastboot or BCB bootloader), `recovery` (cmdline
+  recovery or BCB boot-recovery/recovery/wipe tokens), `boot` (other
+  cmdline bootreason), else `unknown`.
+- Analyze Device now shows `Boot reason`, `BCB request`, `Boot hint`;
+  shell `verify` prints the same fields.
+- Device test on `adb reboot bootloader` → `fastboot boot` dev image:
+  - snapshot `/tmp/kern/bcb.bin` first bytes `bootloader ...`
+  - after bare clear, misc page is zero (`bcb cleared on misc partition`)
+  - `verify rc=0 ok=1 kern_files=4 unlocked=1`, `boot_reason
+    fastboot`, `bcb_request bootloader`, `boot_hint fastboot`,
+    recovery short id `9220ff6d`, `[camd] streaming`.
+- Rebuilt/published images (kernel unchanged `00029-g0e62f0353a44`):
+  - dev sha256 `ad5cbac85fae8641b34111c9ef393ac7f061e69d26ee4b71c2c7ab5ee0450453`;
+    logical `2431aa56c11dc736e0b8cbcb5ec09686acd3519c9d215d87591ebce76590a6cf`,
+    words `move crystal force casual`.
+  - release sha256 `a73d92eceedc9b81ad60b3fbf9f092abdcb7d5858d82062d8c05f7a21aa5684c`;
+    logical `9220ff6d600c095f256a3dfd941c6567a23125b43ad6927ebcd082efc38f47b5`,
+    words `embrace cable remain account`; flashed to recovery.

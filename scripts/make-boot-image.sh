@@ -69,3 +69,6 @@ if [ "$size" -gt "$MAX_SIZE" ]; then
 	echo "  !! boot image is larger than the boot partition ($MAX_SIZE bytes)" >&2
 	exit 1
 fi
+# Build-time fingerprint: file/layout/logical SHA-256 + 4 BIP39 words
+# matching Analyze Device (no manifest is packaged).
+python3 "$HERE/image-fingerprint.py" "$OUT"

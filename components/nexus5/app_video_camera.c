@@ -92,7 +92,7 @@ static int read_int_file(const char *path, int def, int lo, int hi) {
 #define AE_LUMA_MIN 1
 #define AE_LUMA_MAX 4
 #define AE_TARGET_DEFAULT 180
-/* Soft-shoulder LUT (camd_ml) asymptotes at 253, so highlights
+/* Soft-shoulder LUT (camd_v4l2) asymptotes at 253, so highlights
  * sit at 240-253 without true clipping.  Counting >=250 as
  * "clipped" false-triggered the over-top branch on every
  * bright scene (aggressive exp cuts, limit cycle) where the

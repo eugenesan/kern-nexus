@@ -44,7 +44,7 @@
 #include <signal.h>
 #include <time.h>
 #ifdef CAMD_MAINLINE
-#include "camd_ml.h"
+#include "camd_v4l2.h"
 #endif
 #include <stdarg.h>
 #include <fcntl.h>
@@ -480,7 +480,7 @@ static int sensor_set_exposure_gain(int exp, int gain)
 #ifdef CAMD_MAINLINE
 	/* The mainline driver wraps exposure/gain writes in group
 	 * hold (0x0104) itself, exactly like the sequence below. */
-	return camd_ml_set_exposure_gain(exp, gain);
+	return camd_v4l2_set_exposure_gain(exp, gain);
 #endif
 	struct imx179_reg hold = { 0x0104, 0x01, 0 };
 	struct imx179_reg eg[2] = {
@@ -522,7 +522,7 @@ static int sensor_read_reg(uint16_t reg, uint16_t *val)
 	{
 		int e = 0, g = 0;
 
-		camd_ml_read_exposure_gain(&e, &g);
+		camd_v4l2_read_exposure_gain(&e, &g);
 		switch (reg) {
 		case 0x0202: *val = (uint16_t)(e >> 8); return 0;
 		case 0x0203: *val = (uint16_t)(e & 0xff); return 0;
@@ -807,7 +807,7 @@ static int state_read_persist(const char *name, int def, int lo, int hi)
 static int sensor_read_exposure_gain(int *exp, int *gain)
 {
 #ifdef CAMD_MAINLINE
-	return camd_ml_read_exposure_gain(exp, gain);
+	return camd_v4l2_read_exposure_gain(exp, gain);
 #endif
 	uint16_t eh = 0, el = 0, gh = 0, gl = 0;
 
@@ -2337,8 +2337,8 @@ static int actuator_fd = -1;
 static int actuator_open(void)
 {
 #ifdef CAMD_MAINLINE
-	/* Lazy lens open on first move (see camd_ml.c). */
-	return camd_ml_actuator_init(7);
+	/* Lazy lens open on first move (see camd_v4l2.c). */
+	return camd_v4l2_actuator_init(7);
 #endif
 	DIR *d;
 	struct dirent *e;
@@ -2384,7 +2384,7 @@ static int actuator_open(void)
 static int actuator_get_info(void)
 {
 #ifdef CAMD_MAINLINE
-	return camd_ml_actuator_init(7);
+	return camd_v4l2_actuator_init(7);
 #endif
 	struct act_cfg cfg;
 
@@ -2540,9 +2540,9 @@ static int actuator_move(int step)
 
 #ifdef CAMD_MAINLINE
 	/* actuator_fd stays -1 on mainline (lazy lens open in
-	 * camd_ml): the fd check below must not pre-empt this. */
+	 * camd_v4l2): the fd check below must not pre-empt this. */
 	{
-		int rc = camd_ml_actuator_move(step);
+		int rc = camd_v4l2_actuator_move(step);
 
 		;
 		if (rc == 0)
@@ -2806,11 +2806,11 @@ static void *client_thread(void *arg)
 		nanosleep(&ts, NULL);
 	}
 #ifdef CAMD_MAINLINE
-	if (camd_ml_open(width, height) < 0) {
+	if (camd_v4l2_open(width, height) < 0) {
 		printf("[client] mainline pipeline setup failed\n");
 		return NULL;
 	}
-	fd = camd_ml_fd();
+	fd = camd_v4l2_fd();
 #ifdef KERN_CAMERA_IN_PROCESS
 	kern_capture_fd = fd;
 #endif
@@ -2818,13 +2818,13 @@ static void *client_thread(void *arg)
 	 * the parent AE starts from the true operating point (ctl 'q'
 	 * snapshot) instead of forcing its own defaults, and the
 	 * first AE apply with unchanged values does not abort AF. */
-	camd_ml_read_exposure_gain(&cam_exposure, &cam_gain);
+	camd_v4l2_read_exposure_gain(&cam_exposure, &cam_gain);
 	printf("[client] mainline pipeline up -- waiting for a frame\n");
 	fflush(stdout);
 	{
 		int qi;
 
-		camd_q_count = camd_ml_buf_count();
+		camd_q_count = camd_v4l2_buf_count();
 		if (camd_q_count > (int)(sizeof(camd_q) / sizeof(camd_q[0])))
 			camd_q_count = (int)(sizeof(camd_q) / sizeof(camd_q[0]));
 		for (qi = 0; qi < camd_q_count; qi++)
@@ -2836,7 +2836,7 @@ static void *client_thread(void *arg)
 	cbufs.width = width;
 	cbufs.height = height;
 	for (i = 0; i < camd_q_count && i < 8; i++) {
-		bufs[i] = (unsigned char *)camd_ml_buf_base(i);
+		bufs[i] = (unsigned char *)camd_v4l2_buf_base(i);
 		cbufs.planes[i][0].m.userptr = (unsigned long)bufs[i];
 		cbufs.planes[i][0].length = width * height;
 		cbufs.planes[i][1].length = (width * height) / 2;
@@ -3175,7 +3175,7 @@ static void *client_thread(void *arg)
 			uint64_t mts_ns = 0;
 
 			memset(&buf, 0, sizeof(buf));
-			if (camd_ml_dqbuf(&midx, &mseq, &mused, &mts_ns) < 0) {
+			if (camd_v4l2_dqbuf(&midx, &mseq, &mused, &mts_ns) < 0) {
 				static int dqerr;
 
 				if (dqerr++ < 5)
@@ -3207,7 +3207,7 @@ static void *client_thread(void *arg)
 				 * AE decide on a scene that has changed.
 				 * Requeue and take the next, fresher frame. */
 				if (age_ms > 200) {
-					camd_ml_qbuf(midx);
+					camd_v4l2_qbuf(midx);
 					continue;
 				}
 			}
@@ -3281,7 +3281,7 @@ static void *client_thread(void *arg)
 				/* Packed RAW10 -> 8-bit Bayer staging
 				 * (stride == width), the layout the
 				 * bounce/demosaic below expects. */
-				p_y = camd_ml_unpack8(buf.index);
+				p_y = camd_v4l2_unpack8(buf.index);
 				p_uv = p_y;
 				if (!p_y) {
 #else
@@ -4188,7 +4188,7 @@ proc_done:
 
 		/* re-queue the buffer */
 #ifdef CAMD_MAINLINE
-		if (camd_ml_qbuf(buf.index) < 0) {
+		if (camd_v4l2_qbuf(buf.index) < 0) {
 			qfail++;
 			if (qfail <= 10 || qfail % 100 == 0)
 				printf("[client] ML QBUF %u: %s (qfail=%d)\n",
@@ -4620,8 +4620,8 @@ static void kern_camera_quiesce(void)
 #ifdef CAMD_MAINLINE
 	/* Mainline teardown is a plain STREAMOFF; there is no ISP
 	 * stream/buffer handle to release. */
-	cklog("[QUIESCE] mainline: camd_ml_close\n");
-	camd_ml_close();
+	cklog("[QUIESCE] mainline: camd_v4l2_close\n");
+	camd_v4l2_close();
 	camd_scrub_frames();
 	kern_camera_log("[camera] quiesce complete, child exiting\n");
 	kern_camera_log_write("/tmp/kern/kern-camera-child.log");
@@ -4731,7 +4731,7 @@ static void *ctl_thread(void *arg)
 				/* Live-read once if the cache was never seeded
 				 * (ae_start snapshot racing client setup). */
 				if (cam_exposure <= 0)
-					camd_ml_read_exposure_gain(&cam_exposure,
+					camd_v4l2_read_exposure_gain(&cam_exposure,
 								   &cam_gain);
 #endif
 				int e = cam_exposure > 0 ? cam_exposure : 0;
@@ -5115,8 +5115,8 @@ int main(int argc, char **argv)
 	/* The sensor subdev is opened by the ml backend during
 	 * pipeline setup (links + formats + ctrls).  sensor_fd
 	 * stays unused there: every register access goes through
-	 * camd_ml controls. */
-	printf("[sensor] mainline backend (subdev via camd_ml)\n");
+	 * camd_v4l2 controls. */
+	printf("[sensor] mainline backend (subdev via camd_v4l2)\n");
 #else
 	sensor_fd = open(cam->sensor_subdev, O_RDWR);
 	if (sensor_fd < 0) {

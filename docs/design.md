@@ -491,25 +491,53 @@ image — the `BOOTLDR!` container magic exists only in the factory
 Shown, per item, as `Name: word word` (white name, green words)
 with a short hex id and the full SHA-256 below:
 
-* the whole-device **fingerprint** first — one stable value over
-  the *stored* state only: aboot, sbl1, tz, rpm, sdi, boot and
-  recovery logical hashes, the kern-file manifest (excluding the
-  per-boot `urandom.seed`) and the lock flag.  The running image's
-  manifest and source are shown separately and are **not**
-  fingerprint inputs, so any image measuring the same stored
-  state reports the same value (raw cache/misc excluded: both
-  change on normal boots);
-* `aboot`, the bootloader-chain partitions (`sbl1`, `tz`, `rpm`,
-  `sdi`), the primary GPT, `misc` (BCB) and raw `cache` hashes,
-  with the bootloader lock line under the aboot header;
-* logical Android boot-image hashes (header ‖ kernel ‖ ramdisk,
-  page-aligned) for `boot` and `recovery`;
-* a `/data/kern/{nvs,flash}` file-manifest hash (stable across
-  journal noise, unlike the raw cache hash);
-* which partition the running kern binary matches (manifest
-  kernel + executing kern binary);
-* the devinfo lock flag (informational only — the byte is
-  writable by root code).
+* the whole-device **fingerprint** — one stable value over the *stored*
+  state only: aboot, boot and recovery logical hashes, the kern-file
+  state hash (excluding the per-boot `urandom.seed`) and the lock flag;
+* raw `aboot` (whole GPT-located partition) and primary GPT hashes,
+  with the bootloader lock line under aboot;
+* **logical** Android boot-image hashes for `boot` and `recovery`:
+  SHA-256(header page ‖ kernel bytes ‖ ramdisk bytes), excluding page
+  padding and partition tail — deliberately not the `.img` file hash;
+  both rows are labelled `(logical, not .img)`;
+* a `/data/kern/{nvs,flash}` kern-files hash (stable across journal
+  noise);
+* **Boot reason** parsed from `/proc/cmdline` (`androidboot.bootreason=`
+  or `bootreason=`), **BCB request** snapshotted from the pre-clear
+  `misc` BCB at `/tmp/kern/bcb.bin` (command field plus
+  `--wipe_data`/`--wipe_cache` tokens; `none` if empty), and a
+  **Boot hint** heuristic combining both (`fastboot`, `recovery`,
+  `boot`, `unknown`);
+* the devinfo lock flag (informational only — the byte is writable by
+  root code).
+
+Raw `cache` and `misc` hashes were removed: `cache` includes ext4
+journal/free-space changes on every mount (259 MiB sweep, no stable
+value) and its user state is already covered by the kern-files hash;
+`misc` (BCB) is replaced by the parsed boot reason.
+
+`bare_init` saves the first 2048 bytes of `misc` before clearing the
+BCB so Analyze Device can report the request even though the block is
+zeroed before UI starts.  The BCB path has no explicit booted-partition
+field; the request + cmdline bootreason are used only as a heuristic.
+
+The image build prints the matching host-side values via
+`scripts/image-fingerprint.py` (called by `make-boot-image.sh`): file
+SHA-256, layout, logical SHA-256 + 4 words.  Compare the build's
+**logical words** with Analyze Device's **Recovery (logical, not
+.img)** (or **Boot (logical, not .img)**) after flashing.  The same
+script also fingerprints the ROM's Android `boot.img`, so the boot
+partition can be checked against a known image (added security); the
+trusted check remains the RAM-booted dev image.  `file sha256` is only the `.img`
+file digest and does not appear on the device; raw partition rows
+(aboot/GPT) are not image file digests.  A raw
+whole-recovery-partition digest is not derivable from the `.img` either:
+fastboot writes the image length and leaves the partition tail
+unchanged, so only the logical digest is deterministic.  The earlier
+`/kern_manifest` component-hash file and the running-source rows were
+dropped: the logical hash is computed at build time and is the image
+identity users compare.  Mainline bare images omit the CPP firmware
+(raw CAMSS camera path via the single `camd` daemon; 3.4 keeps it).
 
 **Runtime match proves nothing.**  On an unlocked bootloader the
 flashed firmware can display anything, including your noted

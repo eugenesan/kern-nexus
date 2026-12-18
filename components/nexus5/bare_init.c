@@ -126,6 +126,38 @@ static void bare_bcb_set_command(const char *cmd) {
   close(fd);
 }
 
+/* Preserve the pre-clear BCB page for Analyze Device's boot heuristic.
+ * Bare init clears the BCB below; without this snapshot the request
+ * written by LK/Android is gone before kern starts. */
+static void bare_snapshot_bcb(void) {
+  uint8_t page[2048];
+  int fd = open("/dev/mmcblk0p15", O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return;
+  ssize_t n = pread(fd, page, sizeof(page), 0);
+  close(fd);
+  if (n <= 0)
+    return;
+  if (n < (ssize_t)sizeof(page))
+    memset(page + n, 0, sizeof(page) - (size_t)n);
+  int out = open("/tmp/kern/bcb.bin",
+                 O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (out < 0)
+    return;
+  size_t off = 0;
+  while (off < sizeof(page)) {
+    ssize_t w = write(out, page + off, sizeof(page) - off);
+    if (w <= 0) {
+      if (w < 0 && errno == EINTR)
+        continue;
+      break;
+    }
+    off += (size_t)w;
+  }
+  close(out);
+  bare_log("bcb snapshot: %u bytes saved before clear", (unsigned)sizeof(page));
+}
+
 static void bare_clear_bcb(void) {
   int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
   if (fd < 0) {
@@ -585,14 +617,16 @@ static void shell_status(int fd) {
  * prints the same inputs the page compares, plus the kmsg verify
  * lines device_verify_measure emits. */
 static void shell_verify(int fd) {
-  static const char *const src_names[] = {"NEITHER", "BOOT", "RECOVERY"};
   device_verify_result_t r;
   int rc = device_verify_measure(&r);
-  shell_print(fd, "verify rc=%d ok=%d running_source=%s manifest_present=%d kern_files=%d unlocked=%d\r\n",
-              rc, r.ok, (r.running_source >= 0 && r.running_source < 3)
-                            ? src_names[r.running_source]
-                            : "?",
-              r.manifest_present, r.kern_file_count, r.unlocked);
+  shell_print(fd, "verify rc=%d ok=%d kern_files=%d unlocked=%d\r\n",
+              rc, r.ok, r.kern_file_count, r.unlocked);
+  shell_print(fd, "  boot_reason %s\r\n",
+              r.boot_reason[0] ? r.boot_reason : "unknown");
+  shell_print(fd, "  bcb_request %s\r\n",
+              r.bcb_request[0] ? r.bcb_request : "unavailable");
+  shell_print(fd, "  boot_hint   %s\r\n",
+              r.boot_hint[0] ? r.boot_hint : "unknown");
   shell_print(fd, "  global   %02x%02x%02x%02x\r\n", r.global_sha[0],
               r.global_sha[1], r.global_sha[2], r.global_sha[3]);
   shell_print(fd, "  recovery %02x%02x%02x%02x\r\n", r.recovery_logical_sha[0],
@@ -601,12 +635,6 @@ static void shell_verify(int fd) {
   shell_print(fd, "  boot     %02x%02x%02x%02x\r\n", r.boot_logical_sha[0],
               r.boot_logical_sha[1], r.boot_logical_sha[2],
               r.boot_logical_sha[3]);
-  shell_print(fd, "  manikernel %02x%02x%02x%02x\r\n", r.manifest_kernel_sha[0],
-              r.manifest_kernel_sha[1], r.manifest_kernel_sha[2],
-              r.manifest_kernel_sha[3]);
-  shell_print(fd, "  manikern %02x%02x%02x%02x\r\n", r.manifest_kern_sha[0],
-              r.manifest_kern_sha[1], r.manifest_kern_sha[2],
-              r.manifest_kern_sha[3]);
 }
 
 static void shell_ls(int fd, const char *path) {
@@ -1775,6 +1803,10 @@ int bare_init_setup(void) {
    * at probe, clock on reads; CRNG seeds in ~3 s). Verified under
    * PID1 on mainline: node present after devtmpfs mount and
    * readable (bare shell `status`/`sh` dd test). */
+
+  mkdir("/tmp", 0755);
+  mkdir("/tmp/kern", 0700);
+  bare_snapshot_bcb();
 
   /* BCB --wipe_data (bootloader lock/unlock transition): secure-wipe
    * the persist partition before the gate and before /data mounts, so

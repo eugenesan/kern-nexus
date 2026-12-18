@@ -1,5 +1,5 @@
 /*
- * camd_ml.h -- mainline (V4L2/media-controller) transport for camd.
+ * camd_v4l2.h -- mainline (V4L2/media-controller) transport for camd.
  *
  * Built only with CAMD_MAINLINE; camd.c's 3.4 (MSM) transport is
  * untouched when the define is absent.  This TU uses the system
@@ -14,38 +14,38 @@
  * staging buffer -- the exact sample layout camd's CAMIF_RAW
  * processing expects from the 3.4 ISP.
  */
-#ifndef CAMD_ML_H
-#define CAMD_ML_H
+#ifndef CAMD_V4L2_H
+#define CAMD_V4L2_H
 
 #include <stdint.h>
 
 /* Full pipeline setup through STREAMON.  Returns 0 on success. */
-int camd_ml_open(int width, int height);
+int camd_v4l2_open(int width, int height);
 /* STREAMOFF (idempotent).  Buffers stay mapped. */
-void camd_ml_close(void);
+void camd_v4l2_close(void);
 /* Video fd (for poll), sensor subdev fd (-1 until open), counts. */
-int camd_ml_fd(void);
-int camd_ml_sensor_fd(void);
-int camd_ml_buf_count(void);
-void *camd_ml_buf_base(int index);
+int camd_v4l2_fd(void);
+int camd_v4l2_sensor_fd(void);
+int camd_v4l2_buf_count(void);
+void *camd_v4l2_buf_base(int index);
 
 /* DQBUF one filled frame; outputs caf-free values for the caller.
  * *ts_ns (may be NULL) receives the vb2 capture timestamp,
  * CLOCK_MONOTONIC nanoseconds, so the caller can drop frames that
  * sat in the kernel ring while userspace was busy. */
-int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
+int camd_v4l2_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
 		  uint64_t *ts_ns);
 /* Requeue a buffer index. */
-int camd_ml_qbuf(int index);
+int camd_v4l2_qbuf(int index);
 /* Unpack buffer `index` (just dequeued) to 8-bit Bayer staging;
  * returns width*height bytes, row stride == width. */
-unsigned char *camd_ml_unpack8(int index);
+unsigned char *camd_v4l2_unpack8(int index);
 
 /* Sensor exposure/gain via V4L2 ctrls on the sensor subdev.  Values
  * are the IMX179 register values (exposure lines, analogue gain);
  * the mainline driver wraps writes in group hold. */
-int camd_ml_set_exposure_gain(int exp, int gain);
-int camd_ml_read_exposure_gain(int *exp, int *gain);
+int camd_v4l2_set_exposure_gain(int exp, int gain);
+int camd_v4l2_read_exposure_gain(int *exp, int *gain);
 
 /* DW9714 lens subdev.  Step domain is camd's (0..44, see
  * cam_actuator.h); mapped to raw DAC codes as
@@ -53,7 +53,7 @@ int camd_ml_read_exposure_gain(int *exp, int *gain);
  * convention).  Init is lazy: the fd opens on first move, while
  * streaming (the chip is unpowered before that and pre-stream
  * opens cause CCI timeout storms). */
-int camd_ml_actuator_init(int step);
-int camd_ml_actuator_move(int step);
+int camd_v4l2_actuator_init(int step);
+int camd_v4l2_actuator_move(int step);
 
-#endif /* CAMD_ML_H */
+#endif /* CAMD_V4L2_H */

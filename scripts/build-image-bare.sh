@@ -136,7 +136,9 @@ if [ "$CLEAN" = "1" ]; then
     bash "$ROOT/scripts/build-zlib.sh"
 fi
 
-[ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
+if [ "$KERNEL_KIND" != "mainline" ]; then
+    [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
+fi
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     if [ "$KERNEL_KIND" = "mainline" ]; then
@@ -254,11 +256,12 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
 fi
 [ -x "$KERN_BIN_BARE" ] || { echo "no bare kern binary at $KERN_BIN_BARE (unset SKIP_KERN)" >&2; exit 1; }
 
-# Minimal initramfs: kern as /init, the CPP firmware where the kernel's
-# firmware loader looks (/lib/firmware in the rootfs), empty mountpoints,
-# and the few static nodes the kernel/console needs before PID 1 mounts
-# devtmpfs.  cpio is written with the kernel's own gen_init_cpio so the
-# device-node entries need no root privileges on the host.
+# Minimal initramfs: kern as /init, (3.4 only) the CPP firmware where the
+# kernel's firmware loader looks (/lib/firmware in the rootfs), empty
+# mountpoints, and the few static nodes the kernel/console needs before
+# PID 1 mounts devtmpfs.  cpio is written with the kernel's own
+# gen_init_cpio so the device-node entries need no root privileges on the
+# host.
 mkdir -p "$WORK"
 if [ ! -x "$WORK/gen_init_cpio" ]; then
     GEN_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/linux}"
@@ -284,8 +287,14 @@ dir /tmp/kern 700 0 0
 dir /lib 755 0 0
 dir /lib/firmware 755 0 0
 file /init $KERN_BIN_BARE 755 0 0
-file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0
 EOF
+if [ "$KERNEL_KIND" = "mainline" ]; then
+    # Mainline camera is raw CAMSS/camd: no downstream CPP firmware.
+    echo "bare firmware: none (mainline CAMSS raw path, no CPP firmware)"
+else
+    echo "file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0" >> "$LIST"
+    echo "bare firmware: CPP firmware included ($FW_SRC)"
+fi
 # Static busybox (scripts/build-busybox.sh) as /bin/sh for the native
 # shell's `sh` command (dev/shell builds).  Release (KERN_BARE_SHELL=OFF)
 # ships no shell and no /bin applets -- only /sbin/busybox with the
@@ -343,18 +352,6 @@ if [ "${KERN_BARE_BUSYBOX:-1}" = "1" ]; then
         fi
     fi
 fi
-
-# /kern_manifest for Settings > Security > Analyze Device: kernel
-# section, kern binary, and camera firmware hashes, in that order
-# (device_verify.c read_manifest).  Without it the running-source
-# check can never match.  The kernel hash is over the zImage-dtb file
-# bytes, which bootimg.py stores verbatim as the kernel section.
-{
-    sha256sum "$KERNEL_IMG" | cut -d' ' -f1
-    sha256sum "$KERN_BIN_BARE" | cut -d' ' -f1
-    sha256sum "$FW_SRC" | cut -d' ' -f1
-} > "$WORK/kern_manifest"
-echo "file /kern_manifest $WORK/kern_manifest 444 0 0" >> "$LIST"
 
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
