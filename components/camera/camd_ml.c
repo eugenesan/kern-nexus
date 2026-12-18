@@ -365,8 +365,17 @@ int camd_ml_open(int width, int height)
 
 	camd_ml_read_exposure_gain(&ml_exp_cache, &ml_gain_cache);
 
-	if (ml_ioctl("STREAMON", ml_vfd, VIDIOC_STREAMON, &bt) < 0)
-		return -1;
+	if (ml_ioctl("STREAMON", ml_vfd, VIDIOC_STREAMON, &bt) < 0) {
+		/* One retry: a respawn after quiesce can hit a
+		 * transient CCI timeout in the sensor's first
+		 * register writes; a second attempt seconds
+		 * later normally succeeds. */
+		fprintf(stderr, "[camd-ml] STREAMON retry\n");
+		usleep(200000);
+		ioctl(ml_vfd, VIDIOC_STREAMOFF, &bt);
+		if (ml_ioctl("STREAMON", ml_vfd, VIDIOC_STREAMON, &bt) < 0)
+			return -1;
+	}
 	ml_streaming = 1;
 	fprintf(stderr, "[camd-ml] streaming %dx%d stride=%u bufs=%d "
 		"exp=0x%x gain=0x%x\n", width, height, ml_stride, ml_nbuf,
@@ -405,7 +414,8 @@ void *camd_ml_buf_base(int index)
 	return ml_map[index];
 }
 
-int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused)
+int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
+		  uint64_t *ts_ns)
 {
 	struct v4l2_buffer buf;
 	struct v4l2_plane planes[VIDEO_MAX_PLANES];
@@ -421,6 +431,9 @@ int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused)
 	*index = (int)buf.index;
 	*sequence = buf.sequence;
 	*bytesused = planes[0].bytesused;
+	if (ts_ns)
+		*ts_ns = (uint64_t)buf.timestamp.tv_sec * 1000000000ULL +
+			 (uint64_t)buf.timestamp.tv_usec * 1000ULL;
 	return 0;
 }
 
@@ -465,24 +478,31 @@ unsigned char *camd_ml_unpack8(int index)
 		src = raw_stage;
 	}
 	{
-		/* ISP-style scale LUT: black-subtract + x3, clamped.
+		/* ISP-style scale LUT: black-subtract + soft shoulder.
 		 * The parent AE law targets p95=180 on ISP-tonemapped
-		 * luma; raw >>2 at defaults (exp 2500, gain 224) measures
-		 * p95~72, saturating gain+luma_gain into a limit cycle
-		 * (and every exposure change aborts AF sweeps).
-		 * (v-12)*3 lands defaults at ~180.  LUT keeps the
-		 * 8M-pixel unpack branch-free. */
+		 * luma; raw >>2 at defaults (exp 2500, gain 224)
+		 * measures p95~72.  A linear x3 lands defaults at
+		 * ~180 but pegs every brighter raw value at 255:
+		 * bright areas saturate (mean=255, clipped_pct high),
+		 * AE slashes exposure to the floor, the frame goes
+		 * black, AE ramps back — an endless limit cycle.
+		 * The exponential shoulder below keeps the same
+		 * calibration at defaults (v=72 -> ~182) while
+		 * highlights asymptote (~241 at v=150, ~253 at 255)
+		 * instead of pegging (asymptote 240, below AE's
+		 * saturation threshold), restoring the proportional
+		 * AE response the ISP tonemap gave the old law.
+		 * LUT keeps the 8M-pixel unpack branch-free. */
 		static unsigned char lut[256];
 		static int lut_init;
 
 		if (!lut_init) {
-			int i;
+			int i, acc = 0;
 
 			for (i = 0; i < 256; i++) {
-				int v = (i - 12) * 3;
-
-				lut[i] = (unsigned char)(v < 0 ? 0 :
-							 v > 255 ? 255 : v);
+				if (i > 12)
+					acc += (240 - acc + 47) / 48;
+				lut[i] = (unsigned char)acc;
 			}
 			lut_init = 1;
 		}

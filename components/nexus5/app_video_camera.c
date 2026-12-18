@@ -50,9 +50,9 @@ static int s_started;
  * is the default after precomputing the preview crop maps; the old 100 ms
  * is available by writing /data/kern/app_frame_delay_ms.  33 ms was tried
  * and destabilized the pipeline, so do not use it. */
-static int app_frame_delay_ms = 50;
+static int app_frame_delay_ms = 10;
 static int ae_warmup_frames = 3;
-static int ae_settle_ms = 800;
+static int ae_settle_ms = 350;
 
 static int read_int_file(const char *path, int def, int lo, int hi) {
   int v = def;
@@ -92,15 +92,26 @@ static int read_int_file(const char *path, int def, int lo, int hi) {
 #define AE_LUMA_MIN 1
 #define AE_LUMA_MAX 4
 #define AE_TARGET_DEFAULT 180
-#define AE_SATURATED 250
-#define AE_TOLERANCE 12
+/* Soft-shoulder LUT (camd_ml) asymptotes at 253, so highlights
+ * sit at 240-253 without true clipping.  Counting >=250 as
+ * "clipped" false-triggered the over-top branch on every
+ * bright scene (aggressive exp cuts, limit cycle) where the
+ * ISP tonemap kept paper below the threshold.  254 disables
+ * the clip branch on mainline luma; the proportional level
+ * branches handle brightness. */
+#define AE_SATURATED 254
+/* Widened from 12 for the raw-domain mainline luma: at a
+ * paper-edge framing p95 sits on a bistable boundary and
+ * focus/blur jitter moves it by >12, waking AE into full
+ * range swings.  20 keeps the lock through that jitter. */
+#define AE_TOLERANCE 20
 #define AE_CLIP_PCT 3
 #define AE_VTS 0x09D6
-/* A manual exposure nudge holds the auto-exposure for about five seconds
- * (the camera runs at roughly ten frames a second), then the camera takes
- * over again: a picture the user corrected in one scene must not stay
- * corrected in the next. */
-#define AE_MANUAL_FRAMES 50
+/* A manual exposure nudge holds the auto-exposure for a couple of seconds
+ * (time-based: the pipeline frame rate is not fixed), then the camera
+ * takes over again: a picture the user corrected in one scene must not
+ * stay corrected in the next. */
+#define AE_MANUAL_MS 1500
 
 static int ae_exp = AE_EXP_DEFAULT;
 static int ae_gain = AE_GAIN_DEFAULT;
@@ -108,7 +119,7 @@ static int ae_luma = AE_LUMA_MIN;
 static int ae_luma_applied = AE_LUMA_MIN;
 static int ae_target = AE_TARGET_DEFAULT;
 static int ae_manual;
-static int ae_manual_hold;
+static int64_t ae_manual_until;
 /* A sweep the user asked for: the scores are only comparable within one
  * exposure, so the AE holds still until it is done.  The camera's own
  * sweep at stream start is not held: the exposure follows the scene and
@@ -118,7 +129,7 @@ static int64_t ae_hold_since;
 static int ae_frames;
 /* The first frames after streaming starts are the sensor settling; they
  * are not the picture the user is looking at yet. */
-static int ae_warmup;
+static int64_t ae_warmup_until;
 /* A single P95 frame can be a rolling band on a screen, or a bright
  * speck in a dark room, so a correction is only taken when two frames in
  * a row agree on the side of the target.  The picture is then locked
@@ -128,6 +139,19 @@ static int ae_side;
 static int ae_side_count;
 static int ae_settle_count;
 static int ae_locked;
+/* Dark-side responsiveness: the level measured at the last applied
+ * step.  A step up that does not raise the level is a covered lens,
+ * not a dark scene -- pushing exposure further on that evidence
+ * stores up an overshoot that lands as a long saturation walk when
+ * the cover comes off.  ae_dark_blind counts consecutive steps up
+ * with <10% response; ae_peg_count counts consecutive steps while
+ * the level sits pegged at the LUT asymptote (>=235), where the
+ * level gives no gradient and a faster blind walk is safe. */
+static int ae_prev_level = -1;
+static int ae_dark_blind;
+static int ae_dark_hold;
+static int ae_prev_changed;
+static int ae_peg_count;
 /* A change is given time to reach the picture before the next decision.
  * The frame the app has in hand is behind the sensor -- camd buffers, the
  * socket copies, the preview pass -- so a correction applied every frame
@@ -322,22 +346,26 @@ static void ae_apply(void) {
 /* One step of the controller, from the frame just read.  `sweeping` says
  * the autofocus is measuring: its sharpness scores are only comparable
  * within one exposure, so the exposure holds still until it is done. */
+static void diagk(const char *fmt, ...);
+
 static void ae_step(const uint8_t *y, size_t len, int sweeping) {
   int level, clipped_pct = 0;
   int error, factor;
   int step_up, step_down;
+  int entry_exp = ae_exp, entry_gain = ae_gain, entry_luma = ae_luma;
 
   ae_frames++;
-  if (ae_warmup) {
-    ae_warmup--;
-    return;
+  if (ae_warmup_until) {
+    if (ae_now_ms() < ae_warmup_until)
+      return;
+    ae_warmup_until = 0;
   }
   if (ae_changed_at && ae_now_ms() - ae_changed_at < ae_settle_ms)
     return;
   if (ae_manual) {
-    if (--ae_manual_hold > 0)
+    if (ae_now_ms() < ae_manual_until)
       return;
-    /* The nudge has held for a few seconds; the camera takes over
+    /* The nudge has held for a couple of seconds; the camera takes over
      * again, so the next scene is exposed correctly. */
     ae_manual = 0;
     ae_locked = 0;
@@ -361,6 +389,11 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
     /* The picture is in the dead band: hold it there.  Three frames in
      * a row and it is locked, and only a real change wakes it. */
     ae_side_count = 0;
+    ae_dark_blind = 0;
+    ae_dark_hold = 0;
+    ae_prev_changed = 0;
+    ae_peg_count = 0;
+    ae_prev_level = level;
     if (++ae_settle_count >= 3)
       ae_locked = 1;
     return;
@@ -369,7 +402,7 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
   if (ae_locked) {
     /* Stay locked through a small drift; a real change wakes it on the
      * first measurement that is outside. */
-    if (error <= 18 && error >= -18 && clipped_pct <= AE_CLIP_PCT)
+    if (error <= 30 && error >= -30 && clipped_pct <= AE_CLIP_PCT)
       return;
     ae_locked = 0;
   }
@@ -382,10 +415,21 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
       ae_side_count = 1;
       return;
     }
-    if (++ae_side_count < 2)
+    /* Pegged at the ceiling is certain, not frame jitter: step
+     * now instead of waiting for confirming frames.  A large
+     * error (a hand over the lens, uncovering) needs only two
+     * agreeing frames; near the target the full three keep the
+     * dead band quiet.  The analysis itself is sub-millisecond
+     * (prof ae=0.4ms) -- cadence was gate latency, not compute. */
+    if (level < 240 && ++ae_side_count < (error > 60 || error < -60 ? 2 : 3))
       return;
     ae_side_count = 0;
   }
+
+  if (level >= 235)
+    ae_peg_count++;
+  else
+    ae_peg_count = 0;
 
   /* The brightness follows the exposure, so the correction is a factor and
    * not a number of lines: adding lines buys less and less brightness as
@@ -395,10 +439,10 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
     factor = (ae_target * 256) / level;
   else
     factor = 256 + 358; /* 1.4 */
-  if (factor > 256 + 204) /* 1.8 */
-    factor = 256 + 204;
-  if (factor < 115) /* 0.45 */
-    factor = 115;
+  if (factor > 256 + 128) /* 1.5 */
+    factor = 256 + 128;
+  if (factor < 166) /* 0.65 */
+    factor = 166;
   if (error > 2 * AE_TOLERANCE || error < -2 * AE_TOLERANCE) {
     /* A big change (a lamp, a torch, a hand over the lens) takes the full
      * correction. */
@@ -419,6 +463,8 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
     step_down = 0x30;
 
   if (clipped_pct > AE_CLIP_PCT || level >= AE_SATURATED) {
+    ae_dark_blind = 0;
+    ae_dark_hold = 0;
     /* Over the top: the digital gain is a plain multiply, so it is the
      * cheapest thing to give back.  The exposure then takes the whole
      * correction, not a fixed fifteen per cent: a bright screen keeps
@@ -428,11 +474,26 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
     if (ae_luma > AE_LUMA_MIN)
       ae_luma--;
     else if (ae_exp > AE_EXP_MIN)
-      ae_exp = (ae_exp * 85) / 100;
+      ae_exp = (ae_exp * (ae_peg_count >= 5 ? 65 : (ae_peg_count >= 3 ? 75 : 85))) / 100;
     else if (ae_gain > AE_GAIN_MIN)
       ae_gain -= (ae_gain - AE_GAIN_MIN < 0x30) ? ae_gain - AE_GAIN_MIN : 0x30;
   } else if (level > ae_target + AE_TOLERANCE) {
-    if (ae_luma > AE_LUMA_MIN)
+    ae_dark_blind = 0;
+    ae_dark_hold = 0;
+    if (level >= 235) {
+      /* Saturated (LUT asymptote / sensor clip): the level
+       * does not respond until the raw signal unclips, then
+       * crashes through the dead band in one step.  Walk the
+       * exposure down in x0.85 steps (fine, wide range) so the
+       * unclip point is approached gradually; gain steps of
+       * 0x18 jump clean over the dead band at the cliff. */
+      if (ae_luma > AE_LUMA_MIN)
+        ae_luma--;
+      else if (ae_exp > AE_EXP_MIN)
+        ae_exp = (ae_exp * (ae_peg_count >= 5 ? 65 : (ae_peg_count >= 3 ? 75 : 85))) / 100;
+      else if (ae_gain > AE_GAIN_MIN)
+        ae_gain -= 0x18;
+    } else if (ae_luma > AE_LUMA_MIN)
       ae_luma--;
     else if (ae_exp > AE_EXP_MIN)
       ae_exp -= step_down;
@@ -440,13 +501,49 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
       ae_gain -= 0x18;
   } else {
     /* Too dark: the exposure is the long exposure and has the least
-     * noise, so it goes first, then the analog gain. */
-    if (ae_exp < AE_EXP_MAX)
-      ae_exp += step_up;
-    else if (ae_gain < AE_GAIN_MAX)
-      ae_gain += 0x18;
-    else if (ae_luma < AE_LUMA_MAX && level * 2 < ae_target)
-      ae_luma++;
+     * noise, so it goes first, then the analog gain.  After a
+     * saturation crash (level near black) cap the ramp at x1.25
+     * so the way back up does not jump over the dead band into
+     * saturation again.
+     *
+     * Go fast, but measure at each step: if the previous step up did
+     * not raise the level, the lens is covered (a hand waving past),
+     * not the scene dark.  Shrink the next step, then stop pushing
+     * altogether until the level actually moves -- otherwise a
+     * two-second wave compounds into maximum exposure and gain,
+     * and uncovering the lens lands in a long saturation walk.
+     * The gain step is capped at 0x10 for the same reason: one
+     * measured step at a time, never a jump straight to the max. */
+    /* Judge responsiveness only when the last call actually changed
+     * the settings: a held level cannot move, and counting held
+     * calls as unresponsive deadlocked AE dim for minutes after a
+     * saturation crash (observed: stuck at lvl=50, exp=272).  When
+     * blind, hold briefly, then forgive and probe with a normal
+     * step on the next call -- the probe is measured like any step,
+     * and a level that responds resets the count at once. */
+    if (ae_prev_changed && ae_prev_level > 0 &&
+        level <= ae_prev_level + ae_prev_level / 10)
+      ae_dark_blind++;
+    else if (ae_prev_changed)
+      ae_dark_blind = 0;
+    if (ae_dark_blind >= 2) {
+      if (++ae_dark_hold >= 4) {
+        ae_dark_hold = 0;
+        ae_dark_blind = 0;
+      }
+    }
+    if (ae_dark_blind < 2) {
+      if (level <= 60 && step_up > ae_exp / 4)
+        step_up = ae_exp / 4;
+      if (ae_dark_blind == 1 && step_up > ae_exp / 16)
+        step_up = ae_exp / 16;
+      if (ae_exp < AE_EXP_MAX)
+        ae_exp += step_up;
+      else if (ae_gain < AE_GAIN_MAX)
+        ae_gain += (level > 100) ? 0x08 : 0x10;
+      else if (ae_luma < AE_LUMA_MAX && level * 2 < ae_target)
+        ae_luma++;
+    }
   }
   if (ae_exp < AE_EXP_MIN)
     ae_exp = AE_EXP_MIN;
@@ -456,8 +553,19 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
     ae_gain = AE_GAIN_MIN;
   if (ae_gain > AE_GAIN_MAX)
     ae_gain = AE_GAIN_MAX;
-  ;
+  ae_prev_changed = (ae_exp != entry_exp || ae_gain != entry_gain ||
+                     ae_luma != entry_luma);
+  ae_prev_level = level;
+  diagk("kern-nexus ae: lvl=%d clip=%d exp=%d gain=%d luma=%d\n",
+        level, clipped_pct, ae_exp, ae_gain, ae_luma);
   ae_apply();
+  /* Pegged-bright steps are blind geometry (the level cannot
+   * respond until the raw signal unclips), not measurements to
+   * settle on: backdate the settle gate so the walk continues
+   * at frame cadence instead of one gated step per ~0.6 s.
+   * Normal gating resumes as soon as the level unpegs. */
+  if (level >= 235 && ae_settle_ms > 100)
+    ae_changed_at -= (ae_settle_ms - 100);
 }
 
 static void ae_start(void) {
@@ -489,7 +597,7 @@ static void ae_start(void) {
   ae_luma = luma;
   ae_luma_applied = luma;
   ae_manual = 0;
-  ae_manual_hold = 0;
+  ae_manual_until = 0;
   ae_hold_sweep = 0;
   ae_frames = 0;
   ae_side = 0;
@@ -497,7 +605,7 @@ static void ae_start(void) {
   ae_settle_count = 0;
   ae_locked = 0;
   ae_changed_at = 0;
-  ae_warmup = ae_warmup_frames;
+  ae_warmup_until = ae_now_ms() + (int64_t)ae_warmup_frames * 100;
   /* The exposure can only reach the length of a frame, so the frame is
    * raised to the vendor's 2518 lines before the exposure goes there. */
   (void)camd_ctl_set_vts(AE_VTS);
@@ -578,9 +686,22 @@ static int shm_attach(void) {
   return 0;
 }
 
+/* DIAG (temporary): kmsg logging for the camd spawn/keepalive chain. */
+static void diagk(const char *fmt, ...) {
+  int fd = open("/dev/kmsg", O_WRONLY);
+  if (fd >= 0) {
+    va_list ap; va_start(ap, fmt);
+    vdprintf(fd, fmt, ap); va_end(ap);
+    close(fd);
+  }
+}
+
 static void *camera_thread(void *arg) {
   (void)arg;
-  (void)shm_attach();
+  diagk("kern-nexus camera: thread start (shm_attach rc=%d)\n",
+        shm_attach());
+  int ka_fail_logged = 0;
+  int conn_fail_logged = 0;
   while (!s_stop) {
     struct shm_frame_hdr *h = (struct shm_frame_hdr *)s_shm_base;
     uint64_t t0 = mono_ns(), t1, t2, t3, t4;
@@ -596,6 +717,10 @@ static void *camera_thread(void *arg) {
       char reply[2];
       if (write(s_sock, "A", 1) != 1 ||
           read_exact(s_sock, reply, sizeof(reply)) != 0) {
+        if (!ka_fail_logged) {
+          ka_fail_logged = 1;
+          diagk("kern-nexus camera: keepalive FAILED errno=%d\n", errno);
+        }
         close(s_sock);
         s_sock = -1;
       }
@@ -603,9 +728,15 @@ static void *camera_thread(void *arg) {
     if (s_sock < 0) {
       s_sock = connect_camd();
       if (s_sock < 0) {
+        if (conn_fail_logged < 5) {
+          conn_fail_logged++;
+          diagk("kern-nexus camera: connect_camd failed errno=%d\n",
+                errno);
+        }
         usleep(200000);
         continue;
       }
+      diagk("kern-nexus camera: connect_camd ok fd=%d\n", s_sock);
     }
     t1 = mono_ns();
     if (!h) {
@@ -634,6 +765,20 @@ static void *camera_thread(void *arg) {
         w == 0 || hgt == 0 || ysz != w * hgt || ysz > 960u * 1280u) {
       usleep((useconds_t)app_frame_delay_ms * 1000);
       continue;
+    }
+    /* Skip frames already processed: at 13 fps publish the loop
+     * otherwise re-copies/re-measures the same frame ~5x, which
+     * defeats AE's frame-count hysteresis (side-count, settle
+     * count) and burns a core on duplicate callbacks. */
+    {
+      static uint32_t last_fseq;
+      static int have_last;
+      if (have_last && fseq == last_fseq) {
+        usleep((useconds_t)app_frame_delay_ms * 1000);
+        continue;
+      }
+      last_fseq = fseq;
+      have_last = 1;
     }
 
     if (ysz > s_frame_buf_size) {
@@ -678,8 +823,11 @@ static void *camera_thread(void *arg) {
     a_ae += t4 - t3;
     a_cb += mono_ns() - t4;
     a_all += mono_ns() - t0;
-    if (++prof_n >= 10) {
-      ;
+    if (++prof_n >= 100) {
+      diagk("kern-nexus prof ka=%.1f cp=%.1f ae=%.1f cb=%.1f all=%.1f ms\n",
+            a_ka / prof_n / 1e6, a_cp / prof_n / 1e6,
+            a_ae / prof_n / 1e6, a_cb / prof_n / 1e6,
+            a_all / prof_n / 1e6);
       prof_n = 0; a_ka = a_cp = a_ae = a_cb = a_all = 0;
     }
     usleep((useconds_t)app_frame_delay_ms * 1000);
@@ -690,9 +838,9 @@ static void *camera_thread(void *arg) {
 
 esp_err_t app_video_init_once(i2c_master_bus_handle_t ignored) {
   (void)ignored;
-  app_frame_delay_ms = read_int_file("/data/kern/app_frame_delay_ms",50,1,500);
+  app_frame_delay_ms = read_int_file("/data/kern/app_frame_delay_ms",10,1,500);
   ae_warmup_frames = read_int_file("/data/kern/ae_warmup",3,0,8);
-  ae_settle_ms = read_int_file("/data/kern/ae_settle_ms",800,0,3000);
+  ae_settle_ms = read_int_file("/data/kern/ae_settle_ms",200,0,3000);
   if (s_started)
     return ESP_OK;
 
@@ -759,6 +907,7 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
      * teardown and keeps the existing stream alive. */
     kern_camera_cancel_quiesce();
     probe = connect_camd();
+    diagk("kern-nexus camera: start probe fd=%d errno=%d\n", probe, errno);
     if (probe < 0) {
       unlink(CAMD_SOCK);
       unlink(CAMD_CTL_SOCK);
@@ -787,13 +936,16 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
   s_cb = cb;
   s_stop = 0;
   ae_start();
-  if (pthread_create(&s_thread, NULL, camera_thread, NULL) != 0) {
-    ;
-    pthread_mutex_unlock(&s_video_lock);
-    return ESP_FAIL;
+  {
+    int pcre = pthread_create(&s_thread, NULL, camera_thread, NULL);
+    diagk("kern-nexus camera: start pthread_create rc=%d\n", pcre);
+    if (pcre != 0) {
+      pthread_mutex_unlock(&s_video_lock);
+      return ESP_FAIL;
+    }
   }
   s_running = 1;
-  ;
+  diagk("kern-nexus camera: start ok (running)\n");
   pthread_mutex_unlock(&s_video_lock);
   return ESP_OK;
 }
@@ -826,6 +978,8 @@ esp_err_t app_video_stop(void) {
 }
 
 bool app_video_is_streaming(void) { return s_running; }
+
+bool app_video_ae_locked(void) { return ae_locked != 0; }
 
 video_fmt_t app_video_get_format(void) { return APP_VIDEO_FMT_GREY; }
 
@@ -895,7 +1049,7 @@ esp_err_t app_video_adjust_exposure(int32_t delta) {
    * gain takes the step, or a picture that is already at its brightest
    * setting could not be made brighter at all. */
   ae_manual = 1;
-  ae_manual_hold = AE_MANUAL_FRAMES;
+  ae_manual_until = ae_now_ms() + AE_MANUAL_MS;
   if (delta > 0) {
     ae_exp += 0x100;
     if (ae_exp > AE_EXP_MAX) {

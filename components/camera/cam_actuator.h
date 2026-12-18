@@ -7,9 +7,13 @@
 #ifndef CAM_ACTUATOR_H
 #define CAM_ACTUATOR_H
 
-#define ACT_TOTAL_STEPS 45
+/* Extended beyond the vendor 45 steps for close-range work:
+ * the vendor macro bound (code 565) is not reached until
+ * ~30 cm; closer subjects (15-20 cm) focus at codes 600-800.
+ * The sweep logic uses ACT_TOTAL_STEPS as its end stop. */
+#define ACT_TOTAL_STEPS 72
 #define ACT_INITIAL_CODE 169
-#define ACT_MACRO_BOUND 44
+#define ACT_MACRO_BOUND 71
 #define ACT_INF_BOUND 0
 #define ACT_CODE_PER_STEP 9
 

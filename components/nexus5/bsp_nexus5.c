@@ -58,6 +58,7 @@ static int s_fb_fd = -1;
 static void *s_fb_map;
 static size_t s_fb_size;
 static uint32_t s_fb_stride;
+static uint32_t s_fb_w, s_fb_h;
 /* Set when MSMFB_DISPLAY_COMMIT proves unsupported (mainline fbdev
  * emulation): no mdss pipe-format quirk, so flush needs no R/B swap. */
 static int s_msmfb_gone;
@@ -132,6 +133,11 @@ static int open_fb(void) {
   if (s_fb_fd < 0)
     return -1;
   struct fb_fix_screeninfo fix;
+  struct fb_var_screeninfo var;
+  if (ioctl(s_fb_fd, FBIOGET_VSCREENINFO, &var) == 0) {
+    s_fb_w = var.xres;
+    s_fb_h = var.yres;
+  }
   if (ioctl(s_fb_fd, FBIOGET_FSCREENINFO, &fix) == 0) {
     s_fb_stride = fix.line_length;
     s_fb_size = fix.smem_len ? fix.smem_len : (size_t)fix.line_length * 1920;
@@ -297,6 +303,43 @@ static void flush_swap_cb(lv_display_t *disp, const lv_area_t *area,
     }
   }
   lv_display_flush_ready(disp);
+}
+
+/* Paint a square 8-bit luma frame straight into fb0: rotated 90 deg
+ * clockwise into the upright portrait orientation and expanded to
+ * XRGB8888 (R=G=B=v).  Tiled so both the strided source reads and the
+ * contiguous destination writes stay cache-friendly. */
+void bsp_display_blit_l8_rot90cw(const unsigned char *src, int src_w,
+                                 int src_h, int dst_x, int dst_y) {
+  if (!src || !s_fb_map || !s_fb_stride || src_w <= 0 || src_h <= 0 ||
+      src_w != src_h)
+    return;
+  uint32_t fw = s_fb_w ? s_fb_w : (s_fb_stride / 4);
+  uint32_t fh = s_fb_h ? s_fb_h : 1920;
+  int out_w = src_h, out_h = src_w;
+  if (dst_x < 0 || dst_y < 0 || (uint32_t)(dst_x + out_w) > fw ||
+      (uint32_t)(dst_y + out_h) > fh)
+    return;
+  uint32_t *fb = (uint32_t *)s_fb_map;
+  int stride_px = (int)(s_fb_stride / 4);
+
+  enum { TILE = 32 };
+  for (int by = 0; by < out_h; by += TILE) {
+    int bh = out_h - by < TILE ? out_h - by : TILE;
+    for (int bx = 0; bx < out_w; bx += TILE) {
+      int bw = out_w - bx < TILE ? out_w - bx : TILE;
+      for (int j = 0; j < bh; j++) {
+        uint32_t *drow =
+            fb + (size_t)(dst_y + by + j) * stride_px + (dst_x + bx);
+        int sy = src_h - 1 - bx;
+        for (int i = 0; i < bw; i++) {
+          unsigned v = src[(size_t)(sy - i) * src_w + (by + j)];
+          drow[i] = (uint32_t)v * 0x00010101u;
+        }
+      }
+    }
+  }
+  panel_commit();
 }
 
 /* Unbind fbcon from fb0 (where present): kernel printk would

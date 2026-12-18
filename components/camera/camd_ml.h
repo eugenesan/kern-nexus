@@ -17,6 +17,8 @@
 #ifndef CAMD_ML_H
 #define CAMD_ML_H
 
+#include <stdint.h>
+
 /* Full pipeline setup through STREAMON.  Returns 0 on success. */
 int camd_ml_open(int width, int height);
 /* STREAMOFF (idempotent).  Buffers stay mapped. */
@@ -27,8 +29,12 @@ int camd_ml_sensor_fd(void);
 int camd_ml_buf_count(void);
 void *camd_ml_buf_base(int index);
 
-/* DQBUF one filled frame; outputs caf-free values for the caller. */
-int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused);
+/* DQBUF one filled frame; outputs caf-free values for the caller.
+ * *ts_ns (may be NULL) receives the vb2 capture timestamp,
+ * CLOCK_MONOTONIC nanoseconds, so the caller can drop frames that
+ * sat in the kernel ring while userspace was busy. */
+int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused,
+		  uint64_t *ts_ns);
 /* Requeue a buffer index. */
 int camd_ml_qbuf(int index);
 /* Unpack buffer `index` (just dequeued) to 8-bit Bayer staging;

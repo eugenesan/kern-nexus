@@ -1087,6 +1087,11 @@ static pthread_mutex_t frame_mutex = PTHREAD_MUTEX_INITIALIZER;
  */
 #define FULL_CROP 2160
 static int out_w = OUT_W, out_h = OUT_H;	/* published preview */
+#ifdef CAMD_MAINLINE
+/* Mainline binned mode publishes the centered 1080x1080 window 1:1 in
+ * sensor orientation; the display side rotates it once. */
+static int ml_native_crop;
+#endif
 static int crop_w, crop_h;			/* the sensor window */
 static int crop_x, crop_y;
 /* The source row stride.  The raw paths fill a width-wide buffer; the
@@ -1795,6 +1800,45 @@ static unsigned long af_sharpness(const unsigned char *p)
 	return s;
 }
 
+#ifdef CAMD_MAINLINE
+/* Mainline AF sharpness on the native-resolution bounce buffer
+ * (LUT'd Bayer greens, before the box downscale): the boxed
+ * 720p luma averages away the focus gradient and its noise
+ * dominates the score at high analog gain, so sweeps peaked
+ * on noise.  Green-site gradients at native res keep the
+ * focus contrast the metric was tuned around. */
+static unsigned long af_sharpness_ml(void)
+{
+	unsigned long s = 0;
+	int x0 = crop_w / 4, x1 = crop_w * 3 / 4;
+	int y0 = crop_h / 4, y1 = crop_h * 3 / 4;
+	unsigned char *buf;
+	int bi, x, y;
+
+	pthread_mutex_lock(&bounce_mutex);
+	bi = bounce_pub;
+	buf = (bi >= 0 && bi < 2) ? bounce_buf[bi] : NULL;
+	pthread_mutex_unlock(&bounce_mutex);
+	if (!buf)
+		return 0;
+	for (y = y0; y + 1 < y1; y += 2) {
+		const unsigned char *r = buf + (size_t)y * crop_w;
+		const unsigned char *rn = r + crop_w;
+		int gx = x0 + (((y + x0) & 1) ? 0 : 1);
+
+		for (; gx + 2 < x1; gx += 2) {
+			int dx = (int)r[gx] - (int)r[gx + 2];
+			int dy = (int)r[gx] - (int)rn[gx + 1];
+
+			s += (unsigned long)(dx < 0 ? -dx : dx) +
+			     (unsigned long)(dy < 0 ? -dy : dy);
+		}
+	}
+	return s;
+}
+#define af_sharpness(p) af_sharpness_ml()
+#endif
+
 static int isp_start(void)
 {
 	struct msm_isp_buf_request breq;
@@ -2446,6 +2490,11 @@ static void af_move(int step)
 
 /* Current lens step, as the vendor HAL tracks it. */
 static int act_curr = 7;
+/* When the lens was last moved (CLOCK_MONOTONIC ns); AF scoring waits a
+ * fixed time for the VCM to settle instead of a fixed frame count, so it
+ * stays correct whether the pipeline runs at 10 or 40 fps. */
+static uint64_t af_moved_ns;
+#define AF_SETTLE_NS 120000000ULL
 
 static void af_bringup(void)
 {
@@ -2492,6 +2541,7 @@ static int actuator_move(int step)
 		;
 		if (rc == 0)
 			act_curr = step;
+		af_moved_ns = now_ns();
 		return rc;
 	}
 #endif
@@ -2526,6 +2576,7 @@ static int actuator_move(int step)
 		return -1;
 	}
 	act_curr = step;
+	af_moved_ns = now_ns();
 	return 0;
 }
 
@@ -3115,9 +3166,10 @@ static void *client_thread(void *arg)
 #ifdef CAMD_MAINLINE
 			int midx = -1;
 			unsigned mseq = 0, mused = 0;
+			uint64_t mts_ns = 0;
 
 			memset(&buf, 0, sizeof(buf));
-			if (camd_ml_dqbuf(&midx, &mseq, &mused) < 0) {
+			if (camd_ml_dqbuf(&midx, &mseq, &mused, &mts_ns) < 0) {
 				static int dqerr;
 
 				if (dqerr++ < 5)
@@ -3131,6 +3183,33 @@ static void *client_thread(void *arg)
 			buf.index = midx;
 			buf.sequence = mseq;
 			buf.bytesused = mused;
+			{
+				static unsigned long ml_seen, ml_dropped;
+				long long age_ms = -1;
+
+				if (mts_ns) {
+					uint64_t now = now_ns();
+
+					if (now >= mts_ns)
+						age_ms = (long long)((now - mts_ns) / 1000000ULL);
+				}
+				if ((++ml_seen % 100) == 0)
+					printf("[client] ML frame seq=%u age=%lldms dropped=%lu\n",
+					       mseq, age_ms, ml_dropped);
+				/* Drop frames that sat in the vb2 ring while
+				 * userspace was busy (AF scoring slows the
+				 * client below the sensor rate): publishing
+				 * them shows the scene late (the preview
+				 * "replays" motion around page open), scores
+				 * them at the wrong lens position, and lets
+				 * AE decide on a scene that has changed.
+				 * Requeue and take the next, fresher frame. */
+				if (age_ms > 200) {
+					ml_dropped++;
+					camd_ml_qbuf(midx);
+					continue;
+				}
+			}
 #else
 			struct v4l2_plane dqplanes[2];
 			memset(dqplanes, 0, sizeof(dqplanes));
@@ -3267,6 +3346,56 @@ static void *client_thread(void *arg)
 						       (size_t)(out_w / 2) *
 						       (out_h / 2) * 2);
 				}
+#ifdef CAMD_MAINLINE
+				if (ml_native_crop) {
+					/* Center 1080x1080 crop, sensor
+					 * orientation, 1:1 luma: green sites
+					 * direct, R/B sites from their four
+					 * orthogonal (green) neighbours.  The
+					 * crop is interior so all four neighbours
+					 * exist. */
+					int sx0 = (crop_w - out_w) / 2;
+					int sy0 = (crop_h - out_h) / 2;
+					int yy;
+
+					for (yy = 0; yy < out_h; yy++) {
+						const unsigned char *row =
+							src_y +
+							(size_t)(sy0 + yy) *
+							crop_w + sx0;
+						const unsigned char *up =
+							row - crop_w;
+						const unsigned char *dn =
+							row + crop_w;
+						unsigned char *dst =
+							latest_y +
+							(size_t)yy * out_w;
+						int gy = (sy0 + yy) & 1;
+						int xx;
+
+						for (xx = 0; xx < out_w;
+						     xx++) {
+							unsigned int v;
+
+							if (gy ^
+							    ((sx0 + xx) & 1)) {
+								v = row[xx];
+							} else {
+								v = (row[xx - 1] +
+								     row[xx + 1] +
+								     up[xx] +
+								     dn[xx] + 2) >> 2;
+							}
+							if (luma_gain != 1) {
+								v *= luma_gain;
+								if (v > 255)
+									v = 255;
+							}
+							dst[xx] = (unsigned char)v;
+						}
+					}
+				} else
+#endif
 				{
 					/* Box-average the sensor window and rotate
 					 * it 90 degrees counter-clockwise into the
@@ -3437,8 +3566,23 @@ static void *client_thread(void *arg)
 												ra += row[sx];
 												rn++;
 											}
+											if (!rn) {
+												/* Fractional boxes
+												 * (binned 1.71x) can land
+												 * on a row segment with no
+												 * green site; skipping it
+												 * leaves dark stripe rows
+												 * that kill QR finding.
+												 * Fall back to the
+												 * all-channel average for
+												 * this segment. */
+												for (sx = sx0; sx < sx1; sx++) {
+													ra += row[sx];
+													rn++;
+												}
+											}
 											if (rn)
-												a += (ra + rn / 2) / rn;
+												a += box_div(ra, rn);
 										}
 										orow[mx] = (unsigned short)a;
 									}
@@ -3696,8 +3840,14 @@ static void *client_thread(void *arg)
 			 */
 			if (published && latest_mean >= 10) {
 				static int phase, step, best_step, settle;
+				static unsigned long score_acc;
+				static int score_n;
 				static int final_settle;
 				static int coarse_best_step, fine_best_step;
+				static unsigned long coarse_sum;
+				static int coarse_n;
+				static unsigned long fine_sum;
+				static int fine_n;
 				static unsigned long coarse_best_score, fine_best_score;
 				static unsigned long best_score;
 				static int fine_lo, fine_hi;
@@ -3721,10 +3871,30 @@ static void *client_thread(void *arg)
 				}
 				if (refocus_request) {
 					refocus_request = 0;
+					if (af_sweeping) {
+						/* A sweep is already running: it is the
+						 * answer to this request too.  Restarting
+						 * it mid-flight -- the scanner asks again
+						 * whenever frames fail to decode, which
+						 * blurred mid-sweep frames always do --
+						 * swept the same range repeatedly and
+						 * never let the lens settle. */
+						printf("[af] refocus ignored (sweeping)\n");
+						goto af_done;
+					}
 					settle = 0;
 					/* Let POWER refocus even when a fixed step was
 					 * configured; the sweep overrides it. */
 					focus_step = -1;
+					/* The already-sharp shortcut is 3.4-only.  On
+					 * mainline its contrast reference belongs to
+					 * the previous scene/exposure: after
+					 * repointing it kept a wrong step for tens
+					 * of seconds (measured 140% and 99.8% "of
+					 * best" at a blurred hold).  Mainline goes
+					 * straight to local fine below, which
+					 * detects flatness itself and escalates. */
+#ifndef CAMD_MAINLINE
 					if (!refocus_full && last_focus_step >= 0 &&
 					    af_best_contrast > 0) {
 						/* Is the lens still where it was?
@@ -3747,7 +3917,7 @@ static void *client_thread(void *arg)
 						unsigned long contrast =
 							cur * 1000 / cm;
 						if (contrast * 100 >=
-						    af_best_contrast * 85) {
+						    af_best_contrast * 97) {
 							printf("[af] already sharp "
 							       "(%lu of %lu), keeping "
 							       "step %d\n",
@@ -3759,6 +3929,7 @@ static void *client_thread(void *arg)
 							goto af_done;
 						}
 					}
+#endif
 					if (!refocus_full && last_focus_step >= 0) {
 						/* Refine the last good step with a
 						 * short local sweep.  This is fast
@@ -3773,6 +3944,8 @@ static void *client_thread(void *arg)
 							fine_hi = ACT_TOTAL_STEPS - 1;
 						fine_best_step = fine_lo;
 						fine_best_score = 0;
+						fine_sum = 0;
+						fine_n = 0;
 						coarse_best_step = last_focus_step;
 						coarse_best_score = 0;
 						local_search = 1;
@@ -3807,31 +3980,37 @@ static void *client_thread(void *arg)
 					 * same short forward move that produced the
 					 * fine peak, so the VCM backlash lands in the
 					 * same place. */
-					if (++final_settle >= 3) {
+					if (++final_settle >= 2 &&
+					    now_ns() - af_moved_ns >= AF_SETTLE_NS) {
 						actuator_move(best_step);
 						printf("[af] focus step %d\n",
 						       best_step);
 						phase = 5;
 						af_sweeping = 0;
 					}
-				} else if (++settle >= (phase == 2 ? 3 : 4)) {
-					/* Four frames, not two: the lens has to
-					 * have arrived before the frame is
-					 * scored.  The kernel writes every
-					 * intermediate lens code (nine per step)
-					 * and the voice coil needs a moment to
-					 * catch up, so a frame taken too early
-					 * is a picture of the lens still
-					 * travelling -- the peak then lands on
-					 * the wrong step, and the focus drifts
-					 * afterwards as the lens settles. */
-					unsigned long score = af_sharpness(latest_y);
+				} else if (now_ns() - af_moved_ns < AF_SETTLE_NS) {
+					/* The lens is still travelling: do not
+					 * score (time-based, frame-rate independent). */
+				} else if (settle < 2) {
+					/* Settled frames: average them (single-frame
+					 * scores are noise-dominated). */
+					score_acc += af_sharpness(latest_y);
+					score_n++;
+					settle++;
+				} else {
+					unsigned long score =
+						(score_acc + af_sharpness(latest_y)) /
+						(unsigned long)(score_n + 1);
+					score_acc = 0;
+					score_n = 0;
 					settle = 0;
 					if (phase == 0) {
 						phase = 1;
 						step = 0;
 						coarse_best_step = 0;
 						coarse_best_score = 0;
+						coarse_sum = 0;
+						coarse_n = 0;
 						/* The sweep starts by itself, without
 						 * a request, so the state machine
 						 * has to say so: the
@@ -3842,6 +4021,8 @@ static void *client_thread(void *arg)
 					} else if (phase == 1) {
 						printf("[af] step %d score %lu\n",
 						       step, score);
+						coarse_sum += score;
+						coarse_n++;
 						if (score > coarse_best_score) {
 							coarse_best_score = score;
 							coarse_best_step = step;
@@ -3849,6 +4030,25 @@ static void *client_thread(void *arg)
 						}
 						/* The macro end is step 44, not 45. */
 						if (step >= ACT_TOTAL_STEPS - 1) {
+							unsigned long coarse_mean =
+								coarse_n ? coarse_sum /
+								    (unsigned long)coarse_n : 0;
+							if (last_focus_step >= 0 &&
+							    coarse_mean > 0 &&
+							    coarse_best_score * 100 <
+							    coarse_mean * 112) {
+								/* Flat sweep: nothing textured in
+								 * the measured region, so the
+								 * "peak" is noise.  Keep the last
+								 * good focus rather than landing
+								 * on a meaningless edge step. */
+								printf("[af] flat sweep, keep step %d\n",
+								       last_focus_step);
+								actuator_move(last_focus_step);
+								phase = 5;
+								af_sweeping = 0;
+								goto af_done;
+							}
 							phase = 2;
 							/* The coarse peak can be a few
 							 * steps off.  Search a +/-5
@@ -3863,6 +4063,8 @@ static void *client_thread(void *arg)
 								fine_hi = ACT_TOTAL_STEPS - 1;
 							fine_best_step = fine_lo;
 							fine_best_score = 0;
+							fine_sum = 0;
+							fine_n = 0;
 							step = fine_lo;
 							printf("[af] fine start %d\n",
 							       step);
@@ -3880,6 +4082,8 @@ static void *client_thread(void *arg)
 					} else if (phase == 2) {
 						printf("[af] fine %d score %lu\n",
 						       step, score);
+						fine_sum += score;
+						fine_n++;
 						if (score > fine_best_score) {
 							fine_best_score = score;
 							fine_best_step = step;
@@ -3887,8 +4091,23 @@ static void *client_thread(void *arg)
 						}
 						step++;
 						if (step > fine_hi) {
+							unsigned long fine_mean =
+								fine_n ? fine_sum /
+								    (unsigned long)fine_n : 0;
+							int fine_flat = fine_mean > 0 &&
+								fine_best_score * 100 <
+								fine_mean * 112;
+
+							/* Flat fine window: the cached
+							 * neighborhood has no textured
+							 * peak (wrong distance after a
+							 * repoint, or nothing in the
+							 * measured region) -- its argmax
+							 * is noise.  Treat as weak and
+							 * search the whole range. */
 							if (local_search &&
 							    (fine_best_score < 300000 ||
+							     fine_flat ||
 							     fine_best_step == fine_lo ||
 							     fine_best_step == fine_hi)) {
 								/* The cached focus is stale; search
@@ -3902,7 +4121,7 @@ static void *client_thread(void *arg)
 								 * comparable to the coarse one; the
 								 * coarse step is only a fallback if
 								 * the fine window found nothing. */
-								if (fine_best_score > 0 &&
+								if (fine_best_score > 0 && !fine_flat &&
 								    fine_best_score * 2 >=
 								    coarse_best_score) {
 									best_step = fine_best_step;
@@ -3938,9 +4157,9 @@ static void *client_thread(void *arg)
 							actuator_move(step);
 						}
 					}
-				af_done: ;
+					}
+			af_done: ;
 				}
-			}
 			}
 proc_done:
 #ifndef CAMD_MAINLINE
@@ -4119,6 +4338,7 @@ static void *socket_thread(void *arg)
 	if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { perror("bind"); return NULL; }
 	listen(sfd, 4);
 	chmod("/tmp/kern/camd.sock", 0600);
+	kern_camera_log("[camera] socket_thread listening\n");
 
 	for (;;) {
 		cfd = accept(sfd, NULL, NULL);
@@ -4690,6 +4910,7 @@ int main(int argc, char **argv)
 	last_request_at = time(NULL);
 	printf("[stream] idle VTS 0x%04x after %ds (0 disables), idle sleep %d ms\n",
 	       idle_vts, idle_after, idle_sleep_ms);
+#ifndef CAMD_MAINLINE
 	/*
 	 * The sensor mode is a persistent knob: 0 = the binned 1640x1232
 	 * mode, 1 = the full 3280x2464 mode.  The vendor's preview is a
@@ -4710,19 +4931,30 @@ int main(int argc, char **argv)
 			       wh[0], wh[1]);
 		}
 	}
-#ifdef CAMD_MAINLINE
+#else
 	/* The mainline backend is the CAMIF_RAW equivalent: raw
 	 * Bayer with userspace demosaic/downscale.  PIX_VIEWFINDER/
-	 * CPP do not exist there, so force the raw path regardless
-	 * of the persist knobs above.  Full resolution, not binned:
-	 * the preview crops a centre 960x960 and abandons narrower
-	 * frames (binned publishes 720 wide), and hi-res QRs need
-	 * the full-res readout anyway.  Publishes 1080x1080. */
-	cam = &cam_rear;
-	wh[0] = cam->width;
-	wh[1] = cam->height;
+	 * CPP do not exist there, so always use the raw path.
+	 * The sensor mode follows the persistent "mode" knob, not
+	 * the fixed child argv: 0 = binned 1640x1232 (default,
+	 * publishes 720x960 at preview rates), 1 = full 3280x2464
+	 * (publishes 960x1280, ~1.3x the pixels per QR module, for
+	 * high-density codes at a lower frame rate). */
 	isp_stream_src = CAMIF_RAW;
-	printf("[mode] MAINLINE: full CAMIF_RAW %dx%d\n", wh[0], wh[1]);
+	{
+		int full = state_read_persist("mode", 0, 0, 1);
+		if (full) {
+			cam = &cam_rear;
+			printf("[mode] full resolution requested: %dx%d\n",
+			       cam->width, cam->height);
+		} else {
+			cam = &cam_binned;
+		}
+		wh[0] = cam->width;
+		wh[1] = cam->height;
+	}
+	printf("[mode] MAINLINE: CAMIF_RAW %dx%d (binned=%d)\n",
+	       wh[0], wh[1], cam->binned);
 #endif
 	/*
 	 * The window the preview and the QR retry are taken from.  Full
@@ -4786,6 +5018,15 @@ int main(int argc, char **argv)
 		out_w = OUT_W;
 		out_h = OUT_H;
 		read_stride = cam->width;
+#ifdef CAMD_MAINLINE
+		/* Mainline binned: publish the centered 1080x1080 window
+		 * 1:1 in sensor orientation (no downscale, no rotation
+		 * here).  The display side applies the single upright
+		 * rotation; the decoder reads the frame as-is. */
+		out_w = 1080;
+		out_h = 1080;
+		ml_native_crop = 1;
+#endif
 	}
 	printf("[mode] window %dx%d at (%d,%d) -> preview %dx%d\n",
 	       crop_w, crop_h, crop_x, crop_y, out_w, out_h);
