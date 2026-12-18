@@ -1,6 +1,11 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-12-17 (odudex/master moved: kern rebased onto `f2028ee`
+**Date:** 2026-12-18 (in-binary PID 1 supervisor + `INIT_ON_FREE/ALLOC`;
+`qcom_wipe_early` moved to `start_kernel` before `setup_log_buf`;
+kernel configs reduced to one minimal `savedefconfig` per variant in
+`components/linux/configs/`, profiles/`apply-defconfig.py` and build
+config checks removed — see `kernel.md` / `components/linux/README.md`.
+Earlier 2026-12-17: odudex/master moved: kern rebased onto `f2028ee`
 and both kern and outer histories squashed by topic since the last
 push; unified `../linux` migration landed: 7.3 is the main/default
 kernel, 6.16 + 3.4 retained, `mainline-k1` folded back into `master`
@@ -62,7 +67,7 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
 Where things are: `components/nexus5/` is the Linux/ARM platform (BSP, camera
 bridge + AE/AF in `app_video_camera.c`, main loop); `components/` holds
 `camera` (camd), `nfc`, `seedkeeper`, the `nexus5` platform,
-`init-stub` (boot/ramdisk), `linux` (kernel patches/profiles) and
+`init-stub` (boot/ramdisk), `linux` (kernel configs/builder) and
 `bitcoin` (sighash generator) (`components/xbt/` was dropped);
 `kern/` is the pinned kern fork (our additions: unified sighash in
 `main/core`, Y8 scanner/entropy pages, `main/pages/seedkeeper/*`);
@@ -550,11 +555,12 @@ builders validate tip + cleanliness).  7.3 publishes the canonical
 `kern-nexus-bare-{dev,release}.img`; 6.16/3.4 publish
 `kern-nexus-bare-{6.16,3.4}-*.img`.  The old `mainline` selection,
 `KERNEL_MAINLINE_TREE`, `build-kernel-mainline.sh` and the
-`hammerhead-mainline*` config names are gone (contents carried to
-`components/linux/profiles/msm8974-kern-{7.3,6.16}.config`; the 6.16
-snapshot is the kern-nexus wipe-enabled one).  Imported
-`../android-nexus` porting docs live as historic records in
-`docs/android-nexus/`.
+`hammerhead-mainline*` config names are gone.  Kernel configs are now
+single minimal `savedefconfig` files per variant in
+`components/linux/configs/` (3.4, 3.4-dev, 3.4-recovery-dev, 6.16,
+7.3); the profile/keep-list mechanism, `apply-defconfig.py` and
+build-script config checks were removed.  Imported `../android-nexus`
+porting docs live as historic records in `docs/android-nexus/`.
 
 Upstream PRs (2026-12-11): all three submitted PRs were declined;
 the UI one with a request to split it. `master-upstream-ui` is

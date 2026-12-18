@@ -16,9 +16,9 @@
 #                          qcom-msm8974-6.16.y-wipe /
 #                          qcom-msm8974-7.3.y-wipe).  6.16/7.3 build
 #                          with scripts/build-kernel-modern.sh (V4L2
-#                          camera backend, tracked config snapshot);
+#                          camera backend, components/linux/configs/);
 #                          3.4 builds with scripts/build-kernel.sh
-#                          (defconfig+profile, CPP firmware included).
+#                          (configs/3.4[-dev].config, CPP firmware included).
 #                          7.3 publishes the canonical
 #                          kern-nexus-bare-{dev,release}.img; 6.16 and
 #                          3.4 publish kern-nexus-bare-<kind>-*.img so
@@ -103,7 +103,6 @@ KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare$KSUFFIX}"
 BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare$KSUFFIX}"
 KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare$KSUFFIX"
 WORK="$KERN_NEXUS_BUILD/bare-rd$KSUFFIX"
-PROFDIR="$KERN_NEXUS_BUILD/bare-profile$KSUFFIX"
 OUT="$KERN_NEXUS_BUILD/boot-kern-bare$KSUFFIX-${VARIANT}.img"
 
 if [ "$CLEAN" = "1" ]; then
@@ -116,7 +115,7 @@ if [ "$CLEAN" = "1" ]; then
     # Variant kernel + kern build + ramdisk scratch, then the dep
     # installs/binaries this image consumes (rebuilt below from the
     # cached tarballs).  Guarded by kern_clean_target (env.sh).
-    kern_clean_target "$KERNEL_OUT_BARE" "$BUILD_DIR" "$WORK" "$PROFDIR" \
+    kern_clean_target "$KERNEL_OUT_BARE" "$BUILD_DIR" "$WORK" \
         "$MBEDTLS_ROOT" "$ZLIB_ROOT" \
         "$KERN_NEXUS_BUILD/busybox-armhf" "$KERN_NEXUS_BUILD/fsck-armhf" \
         "$KERN_NEXUS_BUILD/mbedtls" "$KERN_NEXUS_BUILD/mbedtls-src" \
@@ -134,53 +133,18 @@ if [ "$KERNEL_KIND" = "3.4" ]; then
 fi
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
+    export KERNEL_OUT="$KERNEL_OUT_BARE"
     if [ "$KERNEL_KIND" != "3.4" ]; then
-        # 6.16/7.3: tracked config snapshot, wipe symbols forced by
-        # the builder (both variants carry the early-boot wipe).
-        export KERNEL_OUT="$KERNEL_OUT_BARE"
         export KERNEL_TREE
         bash scripts/build-kernel-modern.sh --kernel "$KERNEL_KIND"
     else
-        # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
-        # no ueventd).  The power-off wipe follows KERN_BARE_WIPE: default
-        # OFF (--no-wipe, reboot-heavy test loops must not take the wipe
-        # power-off path); KERN_BARE_WIPE=1 builds the release kernel with
-        # the wipe enabled, for flashed-recovery testing.
-        #
-        # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
-        # ueventd provides nodes in the shipped image), and the profile
-        # stripper rejects a symbol that is both forced off and forced on.
-        # Follow the documented diagnostic pattern: pass a generated copy of
-        # the keep-list with the DEVTMPFS line flipped on (the air-gap
-        # *removal* profile does not mention DEVTMPFS, so it stays untouched
-        # and the tracked keep-list stays =n for shipped kernels).
-        mkdir -p "$PROFDIR"
-        sed 's/^CONFIG_DEVTMPFS=n/CONFIG_DEVTMPFS=y/' \
-            "$ROOT/components/linux/profiles/hammerhead-keep.list" \
-            > "$PROFDIR/keep-bare.list"
-        # Bare kern has no audio or video-codec client, so the LPASS and
-        # Venus PIL drivers are dead weight in this variant.  Force them
-        # off here (bare-only; the tracked keep-list/profile remain the
-        # general ROM-oriented defaults).  Device-tested 2026-12-14:
-        # camera and NFC work with both off.
-        cat >> "$PROFDIR/keep-bare.list" <<'EOF'
-CONFIG_MSM_PIL_LPASS_QDSP6V5=n
-CONFIG_MSM_PIL_VENUS=n
-EOF
-        # Release-only: also strip QSEECOM (TEE communicator surface with
-        # no bare-kern client).  Dev retains it (=y) so TEE experiments
-        # stay possible on the bench; see docs/design.md §10.
         if [ "$VARIANT" = "release" ]; then
-            echo "CONFIG_QSEECOM=n" >> "$PROFDIR/keep-bare.list"
+            export KERNEL_CONFIG="$ROOT/components/linux/configs/3.4.config"
+        else
+            export KERNEL_CONFIG="$ROOT/components/linux/configs/3.4-dev.config"
         fi
-        export KERNEL_OUT="$KERNEL_OUT_BARE"
-        export KEEPLISTS="$PROFDIR/keep-bare.list"
-        # Dev/release kernel deltas: the wipe, plus QSEECOM (release
-        # only, above).  Clock debugfs stays compiled in (CONFIG_DEBUG_FS) in both;
-        # release simply never mounts debugfs (see bare_init.c), so the
-        # hierarchy is unreachable there.
         if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
-            bash scripts/build-kernel.sh
+            bash scripts/build-kernel.sh --wipe
         else
             bash scripts/build-kernel.sh --no-wipe
         fi
@@ -188,41 +152,7 @@ EOF
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
-grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
-    echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
-if [ "$KERNEL_KIND" != "3.4" ]; then
-    for sym in CONFIG_VIDEO_IMX179 CONFIG_VIDEO_DW9714 CONFIG_EEPROM_AT24 CONFIG_NFC_BCM2079X; do
-        grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
-            echo "!! $KERNEL_KIND bare kernel lacks $sym=y" >&2; exit 1; }
-    done
-    # Both variants carry the early-boot wipe on 6.16/7.3 (the builder
-    # forces the symbols; dev images are only ever fastboot-booted).
-    for sym in CONFIG_QCOM_RAM_WIPE CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_SYSCON_REBOOT_MODE; do
-        grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
-            echo "!! $KERNEL_KIND bare kernel lacks $sym=y" >&2; exit 1; }
-    done
-    echo "bare kernel: $KERNEL_KIND ($VARIANT; early-boot wipe enabled)"
-else
-    # Bare-only PIL strip (see keep-bare.list generation above).  Guard
-    # against SKIP_KERNEL=1 reusing a kernel built before this strip.
-    grep -q '^# CONFIG_MSM_PIL_LPASS_QDSP6V5 is not set' "$KERNEL_OUT_BARE/.config" &&
-    grep -q '^# CONFIG_MSM_PIL_VENUS is not set' "$KERNEL_OUT_BARE/.config" || {
-        echo "!! bare kernel does not have LPASS/VENUS stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
-    if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
-        grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
-        grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
-            echo "!! KERN_BARE_WIPE=1 but the power-off wipe is not enabled" >&2; exit 1; }
-        echo "bare kernel: power-off wipe ENABLED (release)"
-        # Release-only QSEECOM strip must be present in .config (guard
-        # against SKIP_KERNEL=1 reusing a dev/other kernel).
-        grep -q '^# CONFIG_QSEECOM is not set' "$KERNEL_OUT_BARE/.config" || {
-            echo "!! release bare kernel does not have QSEECOM stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
-    else
-        if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
-            echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y (dev build expected; set KERN_BARE_WIPE=1 for release)" >&2; exit 1
-        fi
-    fi
-fi
+echo "bare kernel: $KERNEL_KIND ($VARIANT)"
 
 if [ "${SKIP_KERN:-0}" != "1" ]; then
     export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"

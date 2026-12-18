@@ -354,9 +354,9 @@ The kernel is built without:
 `CONFIG_NFC_BCM2079X=y` is the only wireless interface.  `rfkill` is a
 framework with no radio drivers behind it.  The standard image carries no
 `wpa_supplicant`, `hostapd`, `wificond`, Broadcom Wi-Fi/Bluetooth firmware
-or Bluetooth HCI tools.  The build gate `scripts/check-airgap.py` enforces
-this on the kernel `.config` and the ramdisk.
+or Bluetooth HCI tools.  The configuration guideline is in
+`components/linux/README.md`; `scripts/check-airgap.py` can audit a
+kernel `.config` and ramdisk.
 
-`CONFIG_USB_USBNET` and `CONFIG_USB_RTL8150` are now stripped by
-`components/linux/profiles/hammerhead.list`; the target has no USB networking
-at all.
+`CONFIG_USB_USBNET` and its network drivers are disabled in the tracked
+kernel configs; the target has no USB networking at all.

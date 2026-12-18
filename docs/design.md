@@ -48,7 +48,7 @@ kern-nexus/
   kern/                 upstream kern (C, LVGL, libwally-core, cUR, k_quirc)
   components/           target components: nexus5 platform, camera,
                         init-stub (boot/ramdisk), linux (kernel
-                        patches/profiles/builder)
+                        configs/builder)
   scripts/              build, image and deploy wrappers + host helpers
   ../linux/             shared kernel tree (sibling of this repo):
                         7.3 (qcom-msm8974-7.3.y-wipe, default),
@@ -302,13 +302,12 @@ for the map).  The 3.4 CAF fork (same as `krux-nexus`, five topic
 commits on `origin/lineage-23.2`) carries the camera/CPP fixes, the
 kernel-only power-off wipe, USB gadget/adb fixes and the hammerhead
 board fix (volume-key `master-en` plus panic restart;
-`msm-pm8941.dtsi` stays upstream); it builds with
-`lineageos_hammerhead_defconfig` and the air-gap profile, and its
-camera changes are documented in [camera.md](camera.md).  The
-6.16/7.3 kernels build from tracked full-config snapshots with the
-V4L2 camera backend and an equivalent `QCOM_RAM_WIPE` early-boot
-wipe.  All kernels are **GZIP** — no XZ, no KernelSU, no kexec; use
-`zImage-dtb`.
+`msm-pm8941.dtsi` stays upstream); it builds from a tracked minimal
+config in `components/linux/configs/`, and its camera changes are
+documented in [camera.md](camera.md).  The 6.16/7.3 kernels build from
+their own tracked minimal configs with the V4L2 camera backend and an
+equivalent `QCOM_RAM_WIPE` early-boot wipe.  All kernels are **GZIP** —
+no XZ, no KernelSU, no kexec; use `zImage-dtb`.
 
 The wipe is **kernel and RAM only**:
 
@@ -341,13 +340,14 @@ bootloader (Volume Down + Power), select Recovery, or repair Android.
 The same tree also builds a bare image: experiment kernel + minimal
 initramfs whose `/init` is kern itself (in-process camd), no TWRP and
 no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs/debugfs itself
-(`mount(2)` syscalls; the kernel is built with `CONFIG_DEVTMPFS=y`
-for this variant — via a filtered keep-list copy on 3.4, already in
-the 6.16/7.3 snapshots), bridges `/dev/graphics/fb0`, auto-reaps
-children, and
-forks the firmware servant plus (dev builds) a serial shell before
-any threads start.  Build/boot commands: [build.md](build.md);
-current state: [status.md](status.md).
+(`mount(2)` syscalls; all bare kernel configs enable
+`CONFIG_DEVTMPFS=y`), bridges `/dev/graphics/fb0`, handles the BCB /
+Vol+ gate, and forks the firmware servant plus (dev builds) a serial
+shell before any threads start.  PID 1 then forks kern as a child of a
+minimal secret-free supervisor so kern's exit frees its memory under
+`INIT_ON_FREE` before the supervisor requests the wipe reboot
+(details in [kernel.md](kernel.md)).  Build/boot commands:
+[build.md](build.md); current state: [status.md](status.md).
 
 * **Firmware**: the CPP blob is embedded at `/lib/firmware` in the
   initramfs and served by kern's firmware servant over sysfs
@@ -382,11 +382,10 @@ current state: [status.md](status.md).
   as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
   touched by kern.  Full assessment:
   [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
-* **LPASS/VENUS/QSEECOM (kernel config)**: 3.4 bare builds strip
+* **LPASS/VENUS/QSEECOM (kernel config)**: the 3.4 bare configs disable
   `CONFIG_MSM_PIL_LPASS_QDSP6V5` (audio DSP) and `CONFIG_MSM_PIL_VENUS`
-  (video-codec Hexagon) via the generated bare keep-list in
-  `scripts/build-image-bare.sh` — bare kern has no client for either,
-  and a forced-off dev kernel boots with camera + NFC working
+  (video-codec Hexagon) — bare kern has no client for either, and a
+  forced-off dev kernel boots with camera + NFC working
   (tested 2026-12-14).  `CONFIG_QSEECOM` (Qualcomm TEE communicator,
   `/dev/qseecom`) is stripped in **release** bare builds only and
   retained (`=y`) in dev, so TEE experiments remain possible on the

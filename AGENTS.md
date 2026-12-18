@@ -49,8 +49,8 @@ Hard rules:
   (`scripts/build-kernel.sh --no-wipe` or `KERN_WIPE=0`) so test-loop
   reboots/power-off requests can't trigger the wipe power-off path.
   The 6.16/7.3 kernels carry the early-boot wipe in both dev and
-  release configs (`scripts/build-kernel-modern.sh` forces it);
-  dev images are only ever `fastboot boot`ed, never flashed.
+  release configs; dev images are only ever `fastboot boot`ed, never
+  flashed.
   Wipe-enabled is the release default; ship only those images.
 
 Build and test:

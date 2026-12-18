@@ -199,30 +199,30 @@ tracked modifications, so switch it explicitly when changing kernels:
 
 | kernel | branch in `../linux` | builder | config |
 |---|---|---|---|
-| **7.3** (default, main working kernel) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/profiles/msm8974-kern-7.3.config` |
-| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/profiles/msm8974-kern-6.16.config` |
-| 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`: camera/CPP, wipe, USB, board) | `scripts/build-kernel.sh` | tree defconfig + `components/linux/profiles/` |
+| **7.3** (default, main working kernel) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/configs/7.3.config` |
+| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/configs/6.16.config` |
+| 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`: camera/CPP, wipe, USB, board) | `scripts/build-kernel.sh` | `components/linux/configs/3.4[-dev|-recovery-dev].config` |
 
 There is no in-tree `linux/` submodule any more.  Select the kernel
 with `--kernel 3.4|6.16|7.3` (branch names work too) or `KERN_KERNEL`;
-the default is **7.3**.  6.16/7.3 builds use the tracked full-config
-snapshots (refresh with `build-kernel-modern.sh save-config`), enable
-`KERN_CAM_V4L2=ON` (the V4L2/media-controller `camd_v4l2.c` transport),
-use a ttyMSM0 + earlycon boot cmdline, and force the early-boot wipe
-symbols (`QCOM_RAM_WIPE`, `QCOM_RAM_WIPE_ON_POWEROFF`,
-`SYSCON_REBOOT_MODE`) on top of the snapshot copy — both dev and
-release variants carry the wipe on 6.16/7.3 (dev is still only ever
-`fastboot boot`ed; note the dev kernel arms the `/sys/kernel/wipe/arm`
-marker at kern start, so a normal reboot/poweroff without an explicit
-`wipe=test` will make the next wipe-capable boot wipe and power off).
-7.3 publishes the canonical
-`artifacts/kern-nexus-bare-{dev,release}.img`; 6.16 and 3.4 publish
+the default is **7.3**.  Each variant's config file is a minimal
+`savedefconfig` (the diff from Kconfig defaults); builders copy it to
+`$OUT/.config`, run `olddefconfig` and build, with no profile/check
+layer.  Refresh one with `build-kernel-modern.sh save-config` (or
+`make savedefconfig`).  6.16/7.3 builds use `KERN_CAM_V4L2=ON` (the
+V4L2/media-controller `camd_v4l2.c` transport) and a ttyMSM0 +
+earlycon boot cmdline.  Both dev and release variants carry the
+early-boot wipe on 6.16/7.3 (dev is still only ever `fastboot boot`ed;
+note the dev kernel arms the `/sys/kernel/wipe/arm` marker at kern
+start, so a normal reboot/poweroff without an explicit `wipe=test`
+will make the next wipe-capable boot wipe and power off).  7.3
+publishes the canonical `artifacts/kern-nexus-bare-{dev,release}.img`;
+6.16 and 3.4 publish
 `artifacts/kern-nexus-bare-{6.16,3.4}-{dev,release}.img` so they never
 clobber the 7.3 release image.  6.16/7.3 `--release` is the
-recovery-installed wipe image (no shell/busybox shell, gate enabled,
-config guarded for `QCOM_RAM_WIPE`); its full recovery-flashed wipe
-cycle has been verified on-device.  See `components/linux/README.md`
-and `kernel.md`.
+recovery-installed wipe image (no shell/busybox shell, gate enabled);
+its full recovery-flashed wipe cycle has been verified on-device.  See
+`components/linux/README.md` and `kernel.md`.
 
 ```sh
 # 7.3 (default): dev + release bare images
@@ -263,19 +263,19 @@ bash scripts/build-kernel-modern.sh --kernel 6.16   # -> $KERN_NEXUS_BUILD/ko-6.
 > reboot-heavy test loops.  For day-to-day 3.4 development use the
 > `--no-wipe` kernel above (`KERN_WIPE=0 bash scripts/build-kernel.sh`);
 > 3.4 bare-dev images are no-wipe by construction.  The switch is
-> kernel-side (`CONFIG_MEMORY_WIPE*` off via `hammerhead-dev-nowipe.list`);
-> kern itself has no wipe toggle.  The build prints and verifies the
-> mode; publish/ship only wipe-enabled images.  The 6.16/7.3 kernels
-> carry the wipe in both dev and release configs — their dev images
-> are `fastboot boot` test images only, never flashed.
+> kernel-side (`3.4-dev.config` omits `CONFIG_MEMORY_WIPE*`); kern
+> itself has no wipe toggle.  Publish/ship only wipe-enabled images.
+> The 6.16/7.3 kernels carry the wipe in both dev and release configs —
+> their dev images are `fastboot boot` test images only, never flashed.
 
 The 3.4 script:
 
 1. requires the shared `../linux` tree on branch `airgap-cam-wipe`;
-2. runs `lineageos_hammerhead_defconfig`;
-3. applies `components/linux/profiles/hammerhead.list` and the keep-list;
-4. verifies nothing re-enabled the radios;
-5. builds with the host cross compiler.
+2. copies the selected minimal config (`configs/3.4.config` for
+   `--wipe`/default, `configs/3.4-dev.config` for `--no-wipe`, or
+   `KERNEL_CONFIG=...` for the recovery-dev variant);
+3. runs `olddefconfig` and builds `zImage-dtb` with the host cross
+   compiler.
 
 **Use `zImage-dtb`**, not `zImage`.  A plain `zImage` has no appended DTB
 and the bootloader refuses it.
@@ -286,12 +286,13 @@ The kernel features the port depends on:
 * `CONFIG_KEXEC` off — the wipe is entered from the bootloader path;
 * `CONFIG_MEMORY_WIPE=y`, `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`;
 * `CONFIG_NFC_BCM2079X=y`;
-* camera/CPP/ISP options from `hammerhead-keep.list` (camera section);
-* `CONFIG_DEVTMPFS=n` (TWRP's ueventd creates `/dev`; the VFE
-  instrumentation build may override it through `KEEPLISTS`, never by
-  editing the tracked profile).
+* camera/CPP/ISP options in the tracked 3.4 config;
+* `CONFIG_DEVTMPFS=y` for bare 3.4 configs (TWRP's ueventd is only used
+  by the deprecated recovery-dev variant, which uses its own config).
 
-`components/linux/README.md` explains the patch and how to regenerate it.
+`components/linux/README.md` documents the config files and the
+air-gap configuration guideline; `kernel.md` covers the wipe design,
+memory accounting and init-on-free/supervisor behaviour.
 
 ## 3. kern (the C binary)
 
