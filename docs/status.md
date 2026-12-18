@@ -1,8 +1,10 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-12-17 (unified `../linux` migration landed: 7.3 is the
-main/default kernel, 6.16 + 3.4 retained, `mainline-k1` folded back
-into `master` — see §8.  Earlier: masters rebuilt 2026-12-08:
+**Date:** 2026-12-17 (odudex/master moved: kern rebased onto `f2028ee`
+and both kern and outer histories squashed by topic since the last
+push; unified `../linux` migration landed: 7.3 is the main/default
+kernel, 6.16 + 3.4 retained, `mainline-k1` folded back into `master`
+— see §8.  Earlier: masters rebuilt 2026-12-08:
 sealed-store/pairing parked; Verify Device State + trusted-card
 identification + pre-power-off fingerprint added; ACM dev console.
 Dec 9: seed-entry/keyboard UI tuning finished in the simulator and
@@ -12,8 +14,8 @@ design, this document is what is true today.
 
 | | |
 |---|---|
-| outer tree | `master` — `mainline-k1` folded in (see §8) |
-| kern subtree | `kern/master` (see `git -C kern log --oneline -1`; `mainline-k1` folded in, §8) |
+| outer tree | `master` — 12 topic commits since last push, rebased/squashed 2026-12-17 (see §8) |
+| kern subtree | `kern/master` — 28 topic commits on `odudex/master` `f2028ee`, rebased/squashed 2026-12-17 (see §8) |
 | linux (shared sibling) | `../linux`: **7.3** `qcom-msm8974-7.3.y-wipe` (default), 6.16 `qcom-msm8974-6.16.y-wipe`, 3.4 `airgap-cam-wipe` — no `linux/` submodule |
 | dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
 | release image | `artifacts/kern-nexus-bare-release.img` (published sealed build; recovery is dev-only) |
@@ -519,10 +521,25 @@ plus trusted-card identification and Verify Device State.
 
 | repo | current | base | backup (pre-squash) |
 |---|---|---|---|
-| outer | `master` (`469314d` + pointer/docs commits) — topic-squashed 2026-12-12, kern pointer now on linearized kern (below) | `ddc26c1` | `backup/master-20261212-pre-squash2` (`68300f0`) |
-| kern | `master` — 18 topic commits directly on `odudex/master` `5494d6b` (regrouped 2026-12-13, then Unload Seed/Mnemonic surgically removed from every tree — Lock supersedes it; final tree = merged tip `563a61c` minus that entry and its now-unused include; cleanup round 3 same day: add-then-remove hunks excised — duplicate Wipe Flash copy in the storage block, home SeedKeeper entry, login-settings About and wallet-settings Device Settings entries, keyboard/sim_flash/home comment final forms pre-applied, power-dialog text/layout finalized in the verify block so PIN/power only adds Lock, volatile helpers moved to the volatile block, SD disablement collected in the fork block (load flash rewrite + scan remount conditional); PN532 NFC stub backend dropped (NFC fork-only: BCM2079x/NCI on Nexus — kernel driver is framed transport only, `CONFIG_NFC` off — plus PC/SC simulator); host-test Makefiles pointed at the installed host mbedTLS instead of the removed submodule). Former PR-branch commits live flat in this history; `master-upstream-*` branches deleted locally (recreate when resubmitting) | `5494d6b` | `backup/master-20261213-pre-surgery` (`1b1f922`); `backup/master-20261213-pre-linearize` (`563a61c`); `backup/master-20261213-pre-cleanup3` (`5083000`) |
+| outer | `master` (`5dbdf33`) — 12 topic commits since last push `2bf63fc`, squashed/remapped 2026-12-17 (kern pointer `9a7ec08`); unified `../linux` migration included | `2bf63fc` | `backup/pre-squash-rebase-20261217` (`cc4c1c4`); `backup/master-20261212-pre-squash2` (`68300f0`) |
+| kern | `master` (`9a7ec08`) — 28 topic commits directly on `odudex/master` `f2028ee` (23 previously-pushed topics rebased + 5 new topic commits), rebased/squashed 2026-12-17 | `f2028ee` | `backup/pre-squash-rebase-20261217` (`e90fce7`); `backup/master-20261213-pre-surgery` (`1b1f922`); `backup/master-20261213-pre-linearize` (`563a61c`); `backup/master-20261213-pre-cleanup3` (`5083000`) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
 | linux (shared `../linux`, not a submodule) | 7.3 `qcom-msm8974-7.3.y-wipe` (`b703d748`, default) / 6.16 `qcom-msm8974-6.16.y-wipe` (`8c5c8f62`) / 3.4 `airgap-cam-wipe` (`39a848f5`) | 3.4 base `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`); former in-tree `linux/` submodule removed at integration |
+
+History cleanup (2026-12-17): `odudex/master` moved to `f2028ee`
+(31 commits past the old base `5494d6b`); kern's last 24 unpushed
+commits were squashed into 5 topics (scanner/capture dims, scanner
+refocus, Analyze Device, bip138 test, simulator stub) and rebased
+onto `odudex/master` (23 previously-pushed topic commits replayed
+too; conflicts resolved in seed editor, SeedKeeper/passphrase,
+device verification, test.sh).  Outer's 57 unpushed commits were
+squashed into 12 topics (BSP/bare, camera V4L2, camera binned/AE/AF,
+display/cleanup, dual-kernel build, verify/ui, ../linux, bip138,
+unified kernels, plus the new bip377/board-name port fix) with every
+kern gitlink remapped to the rewritten kern history.  Rollback:
+`git -C kern reset --hard backup/pre-squash-rebase-20261217`; outer
+`git reset --hard backup/pre-squash-rebase-20261217` (both point at
+the pre-rebase/squash tips).
 
 Unified-kernel integration (2026-12-17): the `mainline-k1` branches
 (outer + kern) are folded fast-forward into `master` and deleted
