@@ -40,6 +40,29 @@ extern bool screensaver_is_active(void);
 extern void session_activity(void);
 extern void session_lock_now(void);
 
+/* Open an evdev node by device-name substring (mainline enumeration
+ * order differs from 3.4); fall back to the historic hardcoded node.
+ * Returns fd or -1. */
+static int open_input_by_name(const char *substr, const char *fallback) {
+  for (int i = 0; i < 16; i++) {
+    char namepath[96];
+    snprintf(namepath, sizeof(namepath),
+             "/sys/class/input/event%d/device/name", i);
+    FILE *f = fopen(namepath, "r");
+    if (!f)
+      continue;
+    char name[64] = {0};
+    int hit = (fscanf(f, "%63s", name) == 1 && strstr(name, substr));
+    fclose(f);
+    if (!hit)
+      continue;
+    char path[64];
+    snprintf(path, sizeof(path), "/dev/input/event%d", i);
+    return open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  }
+  return open(fallback, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
 static int64_t monotonic_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -119,12 +142,17 @@ int main(int argc, char **argv) {
    * without this there is no emergency lock/power-off access from
    * deep pages).  Dismiss (wake) stays immediate. */
   /* qpnp_pon (the PMIC power key) is event0; gpio-keys (volume
-   * rocker) is event2 and only joins the wake poll set below. */
-  int power_fd = open("/dev/input/event0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-  int vol_fd = open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-  int touch_fd = open("/dev/input/event1", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+   * rocker) is event2 and only joins the wake poll set below.
+   * Mainline enumerates the same nodes today, but discover by name
+   * so ordering changes don't break the power button. */
+  int power_fd = open_input_by_name("pm8941_pwrkey", "/dev/input/event0");
+  int vol_fd = open_input_by_name("gpio-keys", "/dev/input/event2");
+  int touch_fd = open_input_by_name("Synaptics", "/dev/input/event1");
   int bl_fd = open("/sys/class/backlight/lm3630/brightness",
                    O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (bl_fd < 0)
+    bl_fd = open("/sys/class/backlight/lcd-backlight/brightness",
+                 O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   int dark_counter = 0;
   bool screen_dark = false;
   int64_t pending_power_deadline_ms = 0; /* delayed-engage deadline, 0=none */

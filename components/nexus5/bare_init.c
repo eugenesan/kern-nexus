@@ -100,6 +100,32 @@ static int bare_cmdline_int(const char *key, int def);
  * BCB "boot-recovery" command; Android/TWRP clear it on boot, but bare
  * kern never did — from recovery bootmode the gate-timeout restart
  * looped into recovery forever.  Best-effort: absence is not fatal. */
+/* Write a BCB command ("bootloader" -> fastboot, "boot-recovery" ->
+ * recovery).  The RESTART2 reason alone does not reliably enter
+ * fastboot on mainline (observed: plain Android boot), while the LK
+ * bootloader honours the BCB -- the same path Android's own
+ * `reboot bootloader` uses on this device. */
+static void bare_bcb_set_command(const char *cmd) {
+  int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    bare_log("bcb: cannot open misc partition: %s (continuing)", strerror(errno));
+    return;
+  }
+  char page[2048] = {0};
+  size_t len = strlen(cmd);
+  if (len > 31)
+    len = 31;
+  memcpy(page, cmd, len);
+  ssize_t w = pwrite(fd, page, sizeof(page), 0);
+  if (w == (ssize_t)sizeof(page)) {
+    fsync(fd);
+    bare_log("bcb command '%s' written to misc partition", cmd);
+  } else {
+    bare_log("bcb command write: %s", strerror(errno));
+  }
+  close(fd);
+}
+
 static void bare_clear_bcb(void) {
   int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
   if (fd < 0) {
@@ -522,7 +548,7 @@ static void shell_help(int fd) {
                   "  touch <path>         create an empty file\r\n"
                   "  relaunch [path]      exec the pushed kern binary in place\r\n"
                   "                       (default /data/kern-nexus.new)\r\n"
-                  "  reboot [bootloader|recovery|android]\r\n"
+                  "  reboot [-f|bootloader|recovery|android]\r\n"
                   "                       restart (default: bootloader)\r\n"
                   "  poweroff             power off (no-wipe kernels only;\r\n"
                   "                       a wipe kernel takes the wipe path)\r\n"
@@ -542,9 +568,12 @@ static void shell_status(int fd) {
         shell_write_all(fd, "\r\n");
     }
   }
-  const char *nodes[] = {"/dev/fb0", "/dev/graphics/fb0", "/dev/input/event1",
-                         "/dev/input/event2", "/dev/ttyHSL0", "/dev/bcm2079x",
-                         "/dev/video0", "/dev/kmsg", "/dev/urandom", NULL};
+  const char *nodes[] = {"/dev/fb0",        "/dev/graphics/fb0",
+                         "/dev/input/event1", "/dev/input/event2",
+                         "/dev/ttyHSL0",    "/dev/ttyMSM0",
+                         "/dev/bcm2079x",   "/dev/video0",
+                         "/dev/kmsg",       "/dev/urandom",
+                         "/dev/hwrng",      "/dev/hw_random", NULL};
   for (int i = 0; nodes[i]; i++) {
     struct stat st;
     shell_print(fd, "  %-22s %s\r\n", nodes[i],
@@ -842,15 +871,19 @@ static void shell_dispatch(int fd, char *line) {
         reason = NULL;
       else if (strcmp(arg, "recovery") == 0)
         reason = "recovery";
-      else if (strcmp(arg, "bootloader") == 0)
+      else if (strcmp(arg, "bootloader") == 0 || strcmp(arg, "-f") == 0)
         reason = "bootloader";
       else {
-        shell_print(fd, "reboot: unknown target '%s' (bootloader|recovery|android)\r\n", arg);
+        shell_print(fd, "reboot: unknown target '%s' (bootloader|recovery|android|-f)\r\n", arg);
         return;
       }
     }
     if (!reason)
       bare_clear_bcb();
+    else if (strcmp(reason, "bootloader") == 0)
+      bare_bcb_set_command("bootloader");
+    else if (strcmp(reason, "recovery") == 0)
+      bare_bcb_set_command("boot-recovery");
     bare_fb_clear();
     shell_print(fd, "rebooting (%s)...\r\n", reason ? reason : "android (boot partition)");
     sync();
@@ -945,11 +978,25 @@ static void shell_dispatch(int fd, char *line) {
  * and clear O_NONBLOCK.  Canonical mode + echo stay as the tty defaults,
  * so typed lines arrive line-buffered with local echo. */
 static int open_serial(void) {
-  int fd = open("/dev/ttyHSL0", O_RDWR | O_NONBLOCK | O_CLOEXEC);
-  const char *name = "/dev/ttyHSL0";
-  if (fd < 0) {
-    fd = open("/dev/console", O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    name = "/dev/console";
+  /* 3.4 names the UART ttyHSL0, mainline ttyMSM0. On a fast mainline
+   * boot the serial driver probe is deferred and may not have
+   * registered when PID1 gets here (observed: "unable to open an
+   * initial console" panic when PID1 relied on kernel stdio), so
+   * retry the candidates for up to ~10 s. */
+  static const char *candidates[] = {"/dev/ttyHSL0", "/dev/ttyMSM0",
+                                     "/dev/console", NULL};
+  int fd = -1;
+  const char *name = NULL;
+  for (int attempt = 0; attempt < 100 && fd < 0; attempt++) {
+    for (int i = 0; candidates[i]; i++) {
+      fd = open(candidates[i], O_RDWR | O_NONBLOCK | O_CLOEXEC);
+      if (fd >= 0) {
+        name = candidates[i];
+        break;
+      }
+    }
+    if (fd < 0)
+      usleep(100000);
   }
   if (fd < 0)
     return -1;
@@ -1600,6 +1647,15 @@ int bare_init_setup(void) {
   bare_mount("sysfs", "/sys", "sysfs");
   bare_mount("devtmpfs", "/dev", "devtmpfs");
 
+  /* Entropy source: the stub prefers /dev/hw_random (3.4 msm_rng),
+   * then /dev/hwrng (mainline qcom,prng), then /dev/urandom.
+   * The Dec-2026 bring-up unlink of /dev/hwrng (dead misc node,
+   * ENODEV reads, hard abort) is gone: the mainline kernel now
+   * registers a working hwrng (hwrng_support=true, block enabled
+   * at probe, clock on reads; CRNG seeds in ~3 s). Verified under
+   * PID1 on mainline: node present after devtmpfs mount and
+   * readable (bare shell `status`/`sh` dd test). */
+
   /* BCB --wipe_data (bootloader lock/unlock transition): secure-wipe
    * the persist partition before the gate and before /data mounts, so
    * no boot path can skip it. */
@@ -1614,9 +1670,15 @@ int bare_init_setup(void) {
 #endif
 
   /* The BSP opens /dev/graphics/fb0 (a ueventd symlink under TWRP);
-   * devtmpfs provides /dev/fb0.  Bridge the path here. */
+   * devtmpfs provides /dev/fb0.  Bridge the path here.  On mainline
+   * the DRM/fbdev probe is deferred and /dev/fb0 can appear ~0.5 s
+   * after PID1 setup starts (observed on 6.16: check at 2.47 s,
+   * fb0 registered ~2.9 s), so wait briefly for the node.  On 3.4
+   * it already exists and the loop exits immediately. */
   mkdir("/dev/graphics", 0755);
   struct stat st;
+  for (int i = 0; i < 100 && stat("/dev/fb0", &st) != 0; i++)
+    usleep(100000);
   if (stat("/dev/fb0", &st) == 0) {
     if (symlink("/dev/fb0", "/dev/graphics/fb0") != 0 && errno != EEXIST)
       bare_log("fb0 symlink: %s", strerror(errno));

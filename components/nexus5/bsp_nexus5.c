@@ -10,6 +10,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <linux/fb.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -57,6 +58,9 @@ static int s_fb_fd = -1;
 static void *s_fb_map;
 static size_t s_fb_size;
 static uint32_t s_fb_stride;
+/* Set when MSMFB_DISPLAY_COMMIT proves unsupported (mainline fbdev
+ * emulation): no mdss pipe-format quirk, so flush needs no R/B swap. */
+static int s_msmfb_gone;
 
 static void init_mutex(void) {
   pthread_mutexattr_t attr;
@@ -83,6 +87,42 @@ static void write_int_file(const char *path, int value) {
     fprintf(f, "%d", value);
     fclose(f);
   }
+}
+
+/* Mainline-kernel fallbacks (no-ops on the 3.4 kernel, where the
+ * historic paths/names win because they are tried first): device
+ * nodes and sysfs names differ between 3.4 and mainline. */
+static const char *find_input_node(const char *name_substr,
+                                   const char *fallback) {
+  static char pathbuf[64];
+  for (int i = 0; i < 16; i++) {
+    char namepath[96];
+    snprintf(namepath, sizeof(namepath),
+             "/sys/class/input/event%d/device/name", i);
+    FILE *f = fopen(namepath, "r");
+    if (!f)
+      continue;
+    char name[64] = {0};
+    if (fscanf(f, "%63s", name) == 1 && strstr(name, name_substr)) {
+      fclose(f);
+      snprintf(pathbuf, sizeof(pathbuf), "/dev/input/event%d", i);
+      return pathbuf;
+    }
+    fclose(f);
+  }
+  return fallback;
+}
+
+static const char *backlight_file(const char *leaf, char *buf, size_t len) {
+  static const char *dirs[] = {"/sys/class/backlight/lm3630",
+                               "/sys/class/backlight/lcd-backlight",
+                               "/sys/class/leds/lcd-backlight", NULL};
+  for (int i = 0; dirs[i]; i++) {
+    snprintf(buf, len, "%s/%s", dirs[i], leaf);
+    if (access(buf, F_OK) == 0)
+      return buf;
+  }
+  return NULL;
 }
 
 static int open_fb(void) {
@@ -137,8 +177,17 @@ static void panel_commit(void) {
   dc.var.yoffset = 0;
   dc.var.xres = var.xres;
   dc.var.yres = var.yres;
-  int crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
-  if (crc < 0) {
+  /* Mainline fbdev emulation has no MSMFB ioctls: once the commit
+   * ioctl proves unsupported, skip it and rely on FBIOPAN_DISPLAY
+   * below (already issued unconditionally). */
+  int crc = 0;
+  if (!s_msmfb_gone) {
+    crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
+    if (crc < 0 && (errno == ENOTTY || errno == EINVAL ||
+                    errno == EOPNOTSUPP))
+      s_msmfb_gone = 1;
+  }
+  if (crc < 0 && !s_msmfb_gone) {
     /* Panel blanked under us (panel_power_on cleared): restore via
      * the sysfs blank store + LED restore (the Krux fbcommit/
      * fbmmap sequence), then retry once.  Once per failure streak. */
@@ -219,6 +268,15 @@ static void flush_swap_cb(lv_display_t *disp, const lv_area_t *area,
       const uint32_t *srow = src + y * w;
       int32_t x = 0;
 
+      /* Mainline fbdev presents XRGB8888 matching LVGL's buffer
+       * (the 3.4 mdss pipe reads RGBA, hence the swap below);
+       * copy verbatim there. panel_commit() runs before the first
+       * flush and sets s_msmfb_gone when MSMFB is unsupported. */
+      if (s_msmfb_gone) {
+        memcpy(dst, srow, (size_t)w * 4);
+        continue;
+      }
+
       /* SWAR: swap R/B for two pixels at once when both rows are
        * 8-byte aligned (the common full-width case). */
       if (((uintptr_t)dst & 7) == 0 && ((uintptr_t)srow & 7) == 0) {
@@ -266,8 +324,10 @@ lv_display_t *bsp_display_start(void) {
                             LV_EVENT_RENDER_READY, NULL);
   }
 #if LV_USE_EVDEV
-  (void)lv_evdev_create(LV_INDEV_TYPE_POINTER, TOUCH_NODE);
-  (void)lv_evdev_create(LV_INDEV_TYPE_KEYPAD, KEY_NODE);
+  (void)lv_evdev_create(LV_INDEV_TYPE_POINTER,
+                        find_input_node("Synaptics", TOUCH_NODE));
+  (void)lv_evdev_create(LV_INDEV_TYPE_KEYPAD,
+                        find_input_node("gpio-keys", KEY_NODE));
 #endif
   return s_display;
 }
@@ -283,8 +343,30 @@ esp_err_t bsp_display_brightness_set(int pct) {
     pct = 0;
   if (pct > 100)
     pct = 100;
-  int maximum = read_int_file(BACKLIGHT_MAX, 255);
-  write_int_file(BACKLIGHT, maximum * pct / 100);
+  /* Separate buffers: a shared static buffer would alias max and
+   * brightness paths (maximum would read back current brightness
+   * and every call would decay the level toward off). */
+  char bl_max_buf[128], bl_bright_buf[128];
+  const char *bl_max = backlight_file("max_brightness", bl_max_buf,
+                                      sizeof(bl_max_buf));
+  const char *bl_bright =
+      backlight_file("brightness", bl_bright_buf, sizeof(bl_bright_buf));
+  int maximum = read_int_file(bl_max ? bl_max : BACKLIGHT_MAX, 255);
+  int class_value = maximum * pct / 100;
+  /* Mainline curve+floor: the panel's lm3630a class mapping is
+   * linear, so kern's 10% slider minimum (25/255) is below the
+   * visible threshold and 50% reads like ~25% on 3.4's mdss LED
+   * mapping (operator-verified on 6.16). Apply a sqrt curve on
+   * the mainline class path only, with a 1/4-scale floor for
+   * nonzero percentages; intentional off goes through
+   * bsp_display_backlight_off (class 0), not through here. */
+  if (pct > 0 && bl_bright &&
+      strstr(bl_bright, "/sys/class/backlight/lcd-backlight/")) {
+    class_value = (int)(maximum * sqrt(pct / 100.0) + 0.5);
+    if (class_value < maximum / 4)
+      class_value = maximum / 4;
+  }
+  write_int_file(bl_bright ? bl_bright : BACKLIGHT, class_value);
   /* Keep the mdss LED-path level in sync: after any LED-path write
    * (backlight_on/off), the next panel commit reapplies the stored
    * LED level, which would override this class-path level (saver
@@ -328,8 +410,22 @@ esp_err_t bsp_display_backlight_off(void) {
    * recovery).  The panel keeps scanning a black frame, which is
    * fine: the LEDs are the dominant draw.  lm3630_backlight_off
    * zeroes the driver's internal brightness; backlight_on relies
-   * on that (led path first) to re-init the chip -- see there. */
-  write_int_file("/sys/class/leds/lcd-backlight/brightness", 0);
+   * on that (led path first) to re-init the chip -- see there.
+   *
+   * Mainline has no mdss LED classdev (lm3630a registers only the
+   * backlight class "lcd-backlight"), so the write above is a
+   * no-op there and the screensaver never blanks the panel.
+   * Mainline lm3630a treats class brightness 0 as off (unlike
+   * 3.4's substitute-default quirk), so fall back to it only when
+   * the LED path is absent. */
+  if (access("/sys/class/leds/lcd-backlight/brightness", F_OK) == 0) {
+    write_int_file("/sys/class/leds/lcd-backlight/brightness", 0);
+  } else {
+    char bl_buf[128];
+    const char *bl = backlight_file("brightness", bl_buf, sizeof(bl_buf));
+    if (bl)
+      write_int_file(bl, 0);
+  }
   return ESP_OK;
 }
 
@@ -398,13 +494,35 @@ esp_err_t bsp_pmic_get_charge_status(bsp_pmic_chg_t *status) {
     *status = BSP_PMIC_CHG_FULL;
   else if (strcmp(buf, "Discharging") == 0)
     *status = BSP_PMIC_CHG_DISCHARGING;
-  else
-    *status = BSP_PMIC_CHG_ABSENT;
+  else {
+    /* Mainline max17040 battery/status returns a raw integer
+     * instead of a string (observed on 6.16). Fall back to the
+     * charger supply's status, then to capacity heuristics. */
+    char cbuf[32] = {0};
+    FILE *cf = fopen("/sys/class/power_supply/bq24190-charger/status", "r");
+    if (!cf)
+      cf = fopen("/sys/class/power_supply/usb/status", "r");
+    if (cf) {
+      int got = (fscanf(cf, "%31s", cbuf) == 1);
+      fclose(cf);
+      if (got && strcmp(cbuf, "Charging") == 0)
+        *status = BSP_PMIC_CHG_CHARGING;
+      else if (got && strcmp(cbuf, "Full") == 0)
+        *status = BSP_PMIC_CHG_FULL;
+      else
+        *status = BSP_PMIC_CHG_DISCHARGING;
+    } else {
+      *status = BSP_PMIC_CHG_ABSENT;
+    }
+  }
   return ESP_OK;
 }
 
 bool bsp_pmic_is_vbus_present(void) {
-  return read_int_file("/sys/class/power_supply/usb/online", 0) != 0;
+  if (read_int_file("/sys/class/power_supply/usb/online", 0) != 0)
+    return true;
+  /* Mainline names the USB charger supply bq24190-charger. */
+  return read_int_file("/sys/class/power_supply/bq24190-charger/online", 0) != 0;
 }
 
 bool bsp_pmic_is_available(void) { return true; }
