@@ -214,6 +214,18 @@ int kern_camera_launch(void)
 	if (pid < 0)
 		return -1;
 	if (pid == 0) {
+		/* PID1's stdout is /dev/fb0 in bare boots (early boot
+		 * logging): camd's printf lines would otherwise be
+		 * written as raw text into the framebuffer (the
+		 * "top line" artifact).  Point the child at the
+		 * serial console instead. */
+		int cfd = open("/dev/console", O_WRONLY);
+		if (cfd >= 0) {
+			dup2(cfd, 1);
+			dup2(cfd, 2);
+			if (cfd > 2)
+				close(cfd);
+		}
 		execv("/proc/self/exe", argv);
 		_exit(127);
 	}

@@ -309,7 +309,6 @@ static int ae_level(const uint8_t *y, size_t len, int *clipped_pct) {
   return p95;
 }
 
-static void klog(const char *fmt, ...);
 
 static void ae_apply(void) {
   ae_changed_at = ae_now_ms();
@@ -331,8 +330,6 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
   ae_frames++;
   if (ae_warmup) {
     ae_warmup--;
-    if (!ae_warmup)
-      klog("kern-nexus camera: AE warmup done at %ums\n", ae_now_ms());
     return;
   }
   if (ae_changed_at && ae_now_ms() - ae_changed_at < ae_settle_ms)
@@ -459,6 +456,7 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
     ae_gain = AE_GAIN_MIN;
   if (ae_gain > AE_GAIN_MAX)
     ae_gain = AE_GAIN_MAX;
+  ;
   ae_apply();
 }
 
@@ -506,14 +504,6 @@ static void ae_start(void) {
   ae_apply();
 }
 
-static void klog(const char *fmt, ...) {
-  int fd = open("/dev/kmsg", O_WRONLY);
-  if (fd >= 0) {
-    va_list ap; va_start(ap, fmt);
-    vdprintf(fd, fmt, ap); va_end(ap);
-    close(fd);
-  }
-}
 
 static int read_exact(int fd, void *buf, size_t len) {
   uint8_t *p = buf;
@@ -590,10 +580,7 @@ static int shm_attach(void) {
 
 static void *camera_thread(void *arg) {
   (void)arg;
-  klog("kern-nexus camera: thread start\n");
-  if (shm_attach() != 0)
-    klog("kern-nexus camera: shm attach failed\n");
-
+  (void)shm_attach();
   while (!s_stop) {
     struct shm_frame_hdr *h = (struct shm_frame_hdr *)s_shm_base;
     uint64_t t0 = mono_ns(), t1, t2, t3, t4;
@@ -681,13 +668,6 @@ static void *camera_thread(void *arg) {
     ae_step(s_frame_buf, ysz, sweeping ? 1 : 0);
     t4 = mono_ns();
     if (s_cb && !s_stop) {
-      static int frames;
-      if (!frames)
-        klog("kern-nexus camera: first frame %ux%u Y8 (y=%u) at %ums\n",
-             w, hgt, ysz, ae_now_ms());
-      frames++;
-      if (frames % 10 == 0)
-        klog("kern-nexus camera: %d frames at %ums\n", frames, ae_now_ms());
       s_w = w;
       s_h = hgt;
       /* Callback borrows the buffer and consumes it in-call. */
@@ -699,15 +679,12 @@ static void *camera_thread(void *arg) {
     a_cb += mono_ns() - t4;
     a_all += mono_ns() - t0;
     if (++prof_n >= 10) {
-      klog("kern-nexus prof ka=%.1f cp=%.1f ae=%.1f cb=%.1f all=%.1f ms\n",
-           a_ka / prof_n / 1e6, a_cp / prof_n / 1e6,
-           a_ae / prof_n / 1e6, a_cb / prof_n / 1e6,
-           a_all / prof_n / 1e6);
+      ;
       prof_n = 0; a_ka = a_cp = a_ae = a_cb = a_all = 0;
     }
     usleep((useconds_t)app_frame_delay_ms * 1000);
   }
-  klog("kern-nexus camera: thread stop\n");
+  ;
   return NULL;
 }
 
@@ -726,7 +703,7 @@ esp_err_t app_video_init_once(i2c_master_bus_handle_t ignored) {
   if (existing >= 0) {
     close(existing);
     s_started = 1;
-    klog("kern-nexus camera: reusing running camd\n");
+    ;
     return ESP_OK;
   }
 
@@ -736,7 +713,7 @@ esp_err_t app_video_init_once(i2c_master_bus_handle_t ignored) {
    * boundary moved.  No camera ioctl runs on this (UI) thread. */
   if (kern_camera_launch() != 0)
     return ESP_FAIL;
-  klog("kern-nexus camera: launched in-process camd\n");
+  ;
 #else
   const char *bin = CAMD_BUNDLED; /* never execute from /data */
   if (access(bin, X_OK) != 0)
@@ -753,7 +730,7 @@ esp_err_t app_video_init_once(i2c_master_bus_handle_t ignored) {
   }
   if (pid < 0)
     return ESP_FAIL;
-  klog("kern-nexus camera: spawned %s pid=%d\n", bin, pid);
+  ;
 #endif
   for (int i = 0; i < 100; i++) {
     if (access(CAMD_SOCK, F_OK) == 0) {
@@ -788,7 +765,7 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
       s_started = 0;
       e = app_video_init_once(0);
       if (e != ESP_OK) {
-        klog("kern-nexus camera: camera respawn failed: %d\n", e);
+        ;
         pthread_mutex_unlock(&s_video_lock);
         return e;
       }
@@ -798,12 +775,12 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
   }
 #endif
   if (!app_video_is_ready()) {
-    klog("kern-nexus camera: start refused, not ready\n");
+    ;
     pthread_mutex_unlock(&s_video_lock);
     return ESP_ERR_INVALID_STATE;
   }
   if (s_running) {
-    klog("kern-nexus camera: start while already running\n");
+    ;
     pthread_mutex_unlock(&s_video_lock);
     return ESP_OK;
   }
@@ -811,19 +788,19 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
   s_stop = 0;
   ae_start();
   if (pthread_create(&s_thread, NULL, camera_thread, NULL) != 0) {
-    klog("kern-nexus camera: pthread_create failed\n");
+    ;
     pthread_mutex_unlock(&s_video_lock);
     return ESP_FAIL;
   }
   s_running = 1;
-  klog("kern-nexus camera: thread created\n");
+  ;
   pthread_mutex_unlock(&s_video_lock);
   return ESP_OK;
 }
 
 esp_err_t app_video_stop(void) {
   pthread_mutex_lock(&s_video_lock);
-  klog("kern-nexus camera: stop (running=%d)\n", s_running);
+  ;
   if (!s_running) {
     pthread_mutex_unlock(&s_video_lock);
     return ESP_OK;

@@ -1024,6 +1024,76 @@ static int open_serial(void) {
  * shell start so a missing UDC never blocks boot. */
 static int g_acm_tried = 0;
 
+/* Configfs ACM gadget (mainline fallback when the 3.4 android_usb
+ * sysfs is absent).  Idempotent: safe to retry until the UDC binds
+ * and /dev/ttyGS0 appears.  Mirrors the rescue-shell gadget setup. */
+static int acm_wr(const char *path, const char *val) {
+  int fd = open(path, O_WRONLY);
+  ssize_t w;
+  if (fd < 0)
+    return -1;
+  w = write(fd, val, strlen(val));
+  close(fd);
+  return w < 0 ? -1 : 0;
+}
+
+static int bare_acm_configfs(void) {
+  char p[256];
+  char udc[64] = "";
+  DIR *d;
+  struct dirent *e;
+
+  bare_mount("configfs", "/sys/kernel/config", "configfs");
+  mkdir("/sys/kernel/config/usb_gadget", 0755);
+  mkdir("/sys/kernel/config/usb_gadget/g1", 0755);
+  acm_wr("/sys/kernel/config/usb_gadget/g1/idVendor", "0x1d6b");
+  acm_wr("/sys/kernel/config/usb_gadget/g1/idProduct", "0x0104");
+  acm_wr("/sys/kernel/config/usb_gadget/g1/bcdDevice", "0x0100");
+  mkdir("/sys/kernel/config/usb_gadget/g1/strings", 0755);
+  mkdir("/sys/kernel/config/usb_gadget/g1/strings/0x409", 0755);
+  acm_wr("/sys/kernel/config/usb_gadget/g1/strings/0x409/serialnumber",
+         "0643efdc");
+  acm_wr("/sys/kernel/config/usb_gadget/g1/strings/0x409/manufacturer",
+         "kern-nexus");
+  acm_wr("/sys/kernel/config/usb_gadget/g1/strings/0x409/product",
+         "ACM-Serial");
+  mkdir("/sys/kernel/config/usb_gadget/g1/configs", 0755);
+  mkdir("/sys/kernel/config/usb_gadget/g1/configs/c.1", 0755);
+  acm_wr("/sys/kernel/config/usb_gadget/g1/configs/c.1/MaxPower", "250");
+  mkdir("/sys/kernel/config/usb_gadget/g1/configs/c.1/strings", 0755);
+  mkdir("/sys/kernel/config/usb_gadget/g1/configs/c.1/strings/0x409", 0755);
+  acm_wr("/sys/kernel/config/usb_gadget/g1/configs/c.1/strings/0x409/"
+         "configuration",
+         "acm");
+  mkdir("/sys/kernel/config/usb_gadget/g1/functions", 0755);
+  mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0", 0755);
+  symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0",
+          "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb0");
+
+  d = opendir("/sys/class/udc");
+  if (d) {
+    while ((e = readdir(d)) != NULL) {
+      if (e->d_name[0] != '.') {
+        snprintf(udc, sizeof(udc), "%s", e->d_name);
+        break;
+      }
+    }
+    closedir(d);
+  }
+  if (!udc[0]) {
+    bare_log("acm console: no UDC in /sys/class/udc (retrying later)");
+    return -1;
+  }
+  snprintf(p, sizeof(p), "/sys/kernel/config/usb_gadget/g1/UDC");
+  if (acm_wr(p, udc) < 0) {
+    bare_log("acm console: configfs UDC bind to %s failed: %s", udc,
+             strerror(errno));
+    return -1;
+  }
+  bare_log("acm console: configfs gadget bound to %s", udc);
+  return 0;
+}
+
 static int bare_acm_console_init(void) {
   static const char *const paths[] = {
       "/sys/class/android_usb/android0/acm_transports",
@@ -1034,8 +1104,8 @@ static int bare_acm_console_init(void) {
   char buf[64];
   int fd;
 
-  if (g_acm_tried)
-    return access("/dev/ttyGS0", F_OK) == 0 ? 0 : -1;
+  if (g_acm_tried && access("/dev/ttyGS0", F_OK) == 0)
+    return 0;
   g_acm_tried = 1;
 
   if (bare_cmdline_int("kern_bare.acm", 1) == 0) {
@@ -1067,8 +1137,8 @@ static int bare_acm_console_init(void) {
   bare_log("acm console: writing functions=acm");
   fd = open(paths[1], O_WRONLY);
   if (fd < 0) {
-    bare_log("acm console: android gadget sysfs absent");
-    return -1;
+    bare_log("acm console: android gadget sysfs absent, configfs");
+    return bare_acm_configfs();
   }
   ssize_t w = write(fd, "acm", 3);
   close(fd);

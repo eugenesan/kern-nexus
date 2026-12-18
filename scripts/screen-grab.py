@@ -157,7 +157,6 @@ def main():
     print(f"fb0: {width}x{total_h} stride={stride} bpp={bpp} "
           f"page_h={page_h}")
 
-    import os
     os.makedirs(args.outdir, exist_ok=True)
     expected = stride * page_h
     for page in range(3):

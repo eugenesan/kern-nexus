@@ -49,6 +49,13 @@ option(KERN_BARE_SHELL
 option(KERN_CAM_VERBOSE
        "Verbose camd printf trace (experimental, default OFF)" OFF)
 
+# Mainline camera backend for camd (V4L2/media-controller transport in
+# camd_ml.c; requires KERN_CAMERA_IN_PROCESS).  Default OFF: in-process
+# builds keep the 3.4 MSM transport byte-for-byte.  ON is for mainline
+# kernel boots (binned CAMIF_RAW-equivalent path first).
+option(KERN_CAM_MAINLINE
+       "Mainline V4L2 camd backend (experimental, default OFF)" OFF)
+
 # /data/kern diagnostic file inputs (dev_no_sleep, camera tunables,
 # cppmsg.bin, ispcfg).  ON for dev builds; release builds set OFF so a
 # signer never executes or loads behavior-changing files from /data
@@ -170,6 +177,8 @@ list(FILTER PORT_SOURCES EXCLUDE REGEX "/reboot_bootloader\\.c$")
 file(GLOB CAMERA_SOURCES "${PORT_DIR}/../../components/camera/*.c")
 # camd.c stays a standalone daemon unless the in-process seam is enabled.
 list(FILTER CAMERA_SOURCES EXCLUDE REGEX "/camd\\.c$")
+# camd_ml.c is the mainline transport; only linked with KERN_CAM_MAINLINE.
+list(FILTER CAMERA_SOURCES EXCLUDE REGEX "/camd_ml\\.c$")
 if(KERN_CAMERA_IN_PROCESS)
   # Stage 1: link the daemon into kern but keep its sockets and AE/AF
   # controller unchanged.  main -> camd_main, and its printf() output goes
@@ -180,13 +189,21 @@ if(KERN_CAMERA_IN_PROCESS)
   # treats kern_camera_log as the printf builtin and optimizes the calls
   # away.  Lifecycle logging uses explicit kern_camera_log() calls.
   if(KERN_CAM_VERBOSE)
-    set_source_files_properties(
-      "${PORT_DIR}/../../components/camera/camd.c"
-      PROPERTIES COMPILE_DEFINITIONS "main=camd_main")
+    set(_camd_defs "main=camd_main")
   else()
+    set(_camd_defs "main=camd_main;KRUX_RELEASE=1")
+  endif()
+  if(KERN_CAM_MAINLINE)
+    list(APPEND _camd_defs "CAMD_MAINLINE")
+    list(APPEND CAMERA_SOURCES "${PORT_DIR}/../../components/camera/camd_ml.c")
+  endif()
+  set_source_files_properties(
+    "${PORT_DIR}/../../components/camera/camd.c"
+    PROPERTIES COMPILE_DEFINITIONS "${_camd_defs}")
+  if(KERN_CAM_MAINLINE)
     set_source_files_properties(
-      "${PORT_DIR}/../../components/camera/camd.c"
-      PROPERTIES COMPILE_DEFINITIONS "main=camd_main;KRUX_RELEASE=1")
+      "${PORT_DIR}/../../components/camera/camd_ml.c"
+      PROPERTIES COMPILE_DEFINITIONS "CAMD_MAINLINE")
   endif()
 endif()
 file(GLOB NFC_SOURCES "${PORT_DIR}/../../kern/components/nfc/*.c")

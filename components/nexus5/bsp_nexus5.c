@@ -299,10 +299,46 @@ static void flush_swap_cb(lv_display_t *disp, const lv_area_t *area,
   lv_display_flush_ready(disp);
 }
 
+/* Unbind fbcon from fb0 (where present): kernel printk would
+ * otherwise be drawn onto the panel behind kern's UI.  Kern never
+ * uses tty0/fbcon (serial console only), so unbinding loses
+ * nothing; on mainline kern builds fbcon is compiled out
+ * (CONFIG_FRAMEBUFFER_CONSOLE=n) and this is a no-op. */
+static void unbind_fbcon(void) {
+  int i;
+  for (i = 0; i < 8; i++) {
+    char path[128];
+    char name[64] = "";
+    int fd;
+    ssize_t n;
+
+    snprintf(path, sizeof(path), "/sys/class/vtconsole/vtcon%d/name", i);
+    fd = open(path, O_RDONLY);
+    if (fd < 0)
+      continue;
+    n = read(fd, name, sizeof(name) - 1);
+    close(fd);
+    if (n <= 0)
+      continue;
+    name[n] = '\0';
+    if (!strstr(name, "frame buffer"))
+      continue;
+    snprintf(path, sizeof(path), "/sys/class/vtconsole/vtcon%d/bind", i);
+    fd = open(path, O_WRONLY);
+    if (fd >= 0) {
+      ssize_t w = write(fd, "0", 1);
+      (void)w;
+      close(fd);
+    }
+    return;
+  }
+}
+
 lv_display_t *bsp_display_start(void) {
   lv_init();
   pthread_once(&s_lvgl_once, init_mutex);
   open_fb();
+  unbind_fbcon();
   /* The bootloader or recovery may leave the panel paged to the second
    * framebuffer.  LVGL's fbdev driver mmaps from the page named by yoffset
    * at open time, so reset it before creating the display or the app draws

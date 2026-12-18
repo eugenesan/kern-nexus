@@ -7,13 +7,18 @@ source "$ROOT/scripts/env.sh"
 CLEAN=0
 for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 OUT="${CAMD_BIN:-$KERN_NEXUS_BUILD/camd}"
+ML_SRCS=""
+[ "${CAMD_MAINLINE:-0}" = "1" ] && DEFS="-DCAMD_MAINLINE"
+[ "${CAMD_MAINLINE:-0}" = "1" ] && ML_SRCS="$ROOT/components/camera/camd_ml.c"
+[ "${CAMD_MAINLINE:-0}" = "1" ] && [ -z "${CAMD_BIN:-}" ] && OUT="$KERN_NEXUS_BUILD/camd-ml"
 [ "$CLEAN" = "1" ] && kern_clean_target "$OUT"
 CC=${CC:-arm-linux-gnueabihf-gcc}
-DEFS=""
-[ "${KERN_RELEASE:-1}" = "1" ] && DEFS="-DKRUX_RELEASE"
+DEFS="${DEFS:-}"
+[ "${KERN_RELEASE:-1}" = "1" ] && DEFS="$DEFS -DKRUX_RELEASE"
 $CC -O2 -static -s -pthread $DEFS \
     -I"$ROOT/components/camera" \
-    -o "$OUT" "$ROOT/components/camera/camd.c" \
+    -o "$OUT" "$ROOT/components/camera/camd.c" $ML_SRCS \
     -lpthread -lrt -lm
+[ "${CAMD_MAINLINE:-0}" = "1" ] && echo "camd-ml: mainline V4L2 backend (verbose unless KERN_RELEASE=1)"
 file "$OUT"
 echo "camd: $OUT"

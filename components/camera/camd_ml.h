@@ -1,0 +1,53 @@
+/*
+ * camd_ml.h -- mainline (V4L2/media-controller) transport for camd.
+ *
+ * Built only with CAMD_MAINLINE; camd.c's 3.4 (MSM) transport is
+ * untouched when the define is absent.  This TU uses the system
+ * <linux/videodev2.h> ABI and therefore must not be included from
+ * files that use camd's v4l2_caf.h shim (3.4 layouts).
+ *
+ * Pipeline (hammerhead, mirror of the camtest harness):
+ *   imx179 -> msm_csiphy0 -> msm_csid0 -> msm_ispif0 -> msm_vfe0_rdi0
+ * Single-path links, SBGGR10 everywhere, video node negotiated to
+ * V4L2_PIX_FMT_SBGGR10P, MMAP buffers.  Frames are unpacked from
+ * packed MIPI RAW10 to 8-bit Bayer (top bits, stride == width) in a
+ * staging buffer -- the exact sample layout camd's CAMIF_RAW
+ * processing expects from the 3.4 ISP.
+ */
+#ifndef CAMD_ML_H
+#define CAMD_ML_H
+
+/* Full pipeline setup through STREAMON.  Returns 0 on success. */
+int camd_ml_open(int width, int height);
+/* STREAMOFF (idempotent).  Buffers stay mapped. */
+void camd_ml_close(void);
+/* Video fd (for poll), sensor subdev fd (-1 until open), counts. */
+int camd_ml_fd(void);
+int camd_ml_sensor_fd(void);
+int camd_ml_buf_count(void);
+void *camd_ml_buf_base(int index);
+
+/* DQBUF one filled frame; outputs caf-free values for the caller. */
+int camd_ml_dqbuf(int *index, unsigned *sequence, unsigned *bytesused);
+/* Requeue a buffer index. */
+int camd_ml_qbuf(int index);
+/* Unpack buffer `index` (just dequeued) to 8-bit Bayer staging;
+ * returns width*height bytes, row stride == width. */
+unsigned char *camd_ml_unpack8(int index);
+
+/* Sensor exposure/gain via V4L2 ctrls on the sensor subdev.  Values
+ * are the IMX179 register values (exposure lines, analogue gain);
+ * the mainline driver wraps writes in group hold. */
+int camd_ml_set_exposure_gain(int exp, int gain);
+int camd_ml_read_exposure_gain(int *exp, int *gain);
+
+/* DW9714 lens subdev.  Step domain is camd's (0..44, see
+ * cam_actuator.h); mapped to raw DAC codes as
+ * ACT_INITIAL_CODE + step * ACT_CODE_PER_STEP (the vendor HAL's
+ * convention).  Init is lazy: the fd opens on first move, while
+ * streaming (the chip is unpowered before that and pre-stream
+ * opens cause CCI timeout storms). */
+int camd_ml_actuator_init(int step);
+int camd_ml_actuator_move(int step);
+
+#endif /* CAMD_ML_H */
