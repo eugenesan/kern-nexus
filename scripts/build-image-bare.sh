@@ -4,10 +4,19 @@
 # userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself
 # (see components/nexus5/bare_init.c and docs/design.md).
 #
-#   bash scripts/build-image-bare.sh [--dev|--release] [--autostart]
-#                                    [--no-busybox] [--no-autostart] [--no-publish]
-#                                    [--clean]
+#   bash scripts/build-image-bare.sh [--dev|--release] [--kernel 3.4|mainline]
+#                                    [--autostart] [--no-busybox] [--no-autostart]
+#                                    [--no-publish] [--clean]
 #
+#   --kernel 3.4|mainline  kernel to build and boot (default 3.4, or
+#                          KERN_KERNEL).  mainline supports --dev (shell;
+#                          fastboot boot) and --release (no shell; wipe
+#                          kernel; flash to recovery).  It builds
+#                          ../android-nexus/linux-7.3 (falling back to
+#                          ../android-nexus/linux, or
+#                          KERNEL_MAINLINE_TREE) with the tracked config
+#                          snapshot and publishes a distinct
+#                          kern-nexus-bare-mainline-*.img.
 #   --clean  wipe this variant's kernel out dir, kern build dir,
 #            ramdisk work dir and the dep installs/libs (mbedTLS,
 #            zlib, busybox, fsck) under $KERN_NEXUS_BUILD/$KERN_NEXUS_DEPS
@@ -32,14 +41,18 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 VARIANT=dev
 PUBLISH=1
 CLEAN=0
-for arg in "$@"; do
+KERNEL_KIND="${KERN_KERNEL:-3.4}"
+while [ $# -gt 0 ]; do
+    arg="$1"
     case "$arg" in
         --dev) VARIANT=dev ;;
         --release) VARIANT=release ;;
+        --kernel) shift; KERNEL_KIND="${1:-}" ;;
+        --kernel=*) KERNEL_KIND="${arg#*=}" ;;
         --autostart) KERN_BARE_AUTOSTART=1 ;;
         --no-autostart) KERN_BARE_AUTOSTART=0 ;;
         --no-busybox) KERN_BARE_BUSYBOX=0 ;;
@@ -48,7 +61,12 @@ for arg in "$@"; do
         -h|--help) usage; exit 0 ;;
         *) echo "build-image-bare: unknown argument '$arg'" >&2; usage >&2; exit 2 ;;
     esac
+    shift
 done
+case "$KERNEL_KIND" in
+    3.4|mainline) ;;
+    *) echo "build-image-bare: --kernel must be 3.4 or mainline (got '$KERNEL_KIND')" >&2; exit 2 ;;
+esac
 if [ "$VARIANT" = "release" ]; then
     if [ "${KERN_BARE_AUTOSTART:-0}" = "1" ]; then
         echo "build-image-bare: --autostart conflicts with --release" >&2
@@ -65,11 +83,35 @@ else
     export KERN_BARE_AUTOSTART="${KERN_BARE_AUTOSTART:-1}"
 fi
 
-KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
-BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
-KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
-OUT="$KERN_NEXUS_BUILD/boot-kern-bare-${VARIANT}.img"
+if [ "$KERNEL_KIND" = "mainline" ]; then
+    if [ -z "${KERNEL_MAINLINE_TREE:-}" ]; then
+        for c in "$ROOT/../android-nexus/linux-7.3" "$ROOT/../android-nexus/linux"; do
+            if [ -f "$c/Makefile" ]; then
+                KERNEL_MAINLINE_TREE="$c"
+                break
+            fi
+        done
+        KERNEL_MAINLINE_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/../android-nexus/linux}"
+    fi
+    [ -f "$KERNEL_MAINLINE_TREE/Makefile" ] || {
+        echo "build-image-bare: no mainline kernel tree at $KERNEL_MAINLINE_TREE (set KERNEL_MAINLINE_TREE)" >&2
+        exit 1; }
+    KERNEL_MAINLINE_TREE="$(cd "$KERNEL_MAINLINE_TREE" && pwd)"
+    KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-mainline-bare}"
+    BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare-mainline}"
+    KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare-mainline"
+    WORK="$KERN_NEXUS_BUILD/bare-rd-mainline"
+    PROFDIR="$KERN_NEXUS_BUILD/bare-profile-mainline"
+    OUT="$KERN_NEXUS_BUILD/boot-kern-bare-mainline-${VARIANT}.img"
+else
+    KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
+    BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
+    KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
+    WORK="$KERN_NEXUS_BUILD/bare-rd"
+    PROFDIR="$KERN_NEXUS_BUILD/bare-profile"
+    OUT="$KERN_NEXUS_BUILD/boot-kern-bare-${VARIANT}.img"
+fi
 
 if [ "$CLEAN" = "1" ]; then
     if [ "${SKIP_KERNEL:-0}" = "1" ] || [ "${SKIP_KERN:-0}" = "1" ]; then
@@ -81,8 +123,7 @@ if [ "$CLEAN" = "1" ]; then
     # Variant kernel + kern build + ramdisk scratch, then the dep
     # installs/binaries this image consumes (rebuilt below from the
     # cached tarballs).  Guarded by kern_clean_target (env.sh).
-    kern_clean_target "$KERNEL_OUT_BARE" "$BUILD_DIR" "$KERN_NEXUS_BUILD/bare-rd" \
-        "$KERN_NEXUS_BUILD/bare-profile" \
+    kern_clean_target "$KERNEL_OUT_BARE" "$BUILD_DIR" "$WORK" "$PROFDIR" \
         "$MBEDTLS_ROOT" "$ZLIB_ROOT" \
         "$KERN_NEXUS_BUILD/busybox-armhf" "$KERN_NEXUS_BUILD/fsck-armhf" \
         "$KERN_NEXUS_BUILD/mbedtls" "$KERN_NEXUS_BUILD/mbedtls-src" \
@@ -98,88 +139,115 @@ fi
 [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
-    # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
-    # no ueventd).  The power-off wipe follows KERN_BARE_WIPE: default
-    # OFF (--no-wipe, reboot-heavy test loops must not take the wipe
-    # power-off path); KERN_BARE_WIPE=1 builds the release kernel with
-    # the wipe enabled, for flashed-recovery testing.
-    #
-    # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
-    # ueventd provides nodes in the shipped image), and the profile
-    # stripper rejects a symbol that is both forced off and forced on.
-    # Follow the documented diagnostic pattern: pass a generated copy of
-    # the keep-list with the DEVTMPFS line flipped on (the air-gap
-    # *removal* profile does not mention DEVTMPFS, so it stays untouched
-    # and the tracked keep-list stays =n for shipped kernels).
-    PROFDIR="$KERN_NEXUS_BUILD/bare-profile"
-    mkdir -p "$PROFDIR"
-    sed 's/^CONFIG_DEVTMPFS=n/CONFIG_DEVTMPFS=y/' \
-        "$ROOT/components/linux/profiles/hammerhead-keep.list" \
-        > "$PROFDIR/keep-bare.list"
-    # Bare kern has no audio or video-codec client, so the LPASS and
-    # Venus PIL drivers are dead weight in this variant.  Force them
-    # off here (bare-only; the tracked keep-list/profile remain the
-    # general ROM-oriented defaults).  Device-tested 2026-12-14:
-    # camera and NFC work with both off.
-    cat >> "$PROFDIR/keep-bare.list" <<'EOF'
+    if [ "$KERNEL_KIND" = "mainline" ]; then
+        export KERNEL_OUT="$KERNEL_OUT_BARE"
+        export KERNEL_MAINLINE_TREE
+        bash scripts/build-kernel-mainline.sh
+    else
+        # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
+        # no ueventd).  The power-off wipe follows KERN_BARE_WIPE: default
+        # OFF (--no-wipe, reboot-heavy test loops must not take the wipe
+        # power-off path); KERN_BARE_WIPE=1 builds the release kernel with
+        # the wipe enabled, for flashed-recovery testing.
+        #
+        # The tracked keep-list deliberately forces CONFIG_DEVTMPFS=n (TWRP's
+        # ueventd provides nodes in the shipped image), and the profile
+        # stripper rejects a symbol that is both forced off and forced on.
+        # Follow the documented diagnostic pattern: pass a generated copy of
+        # the keep-list with the DEVTMPFS line flipped on (the air-gap
+        # *removal* profile does not mention DEVTMPFS, so it stays untouched
+        # and the tracked keep-list stays =n for shipped kernels).
+        mkdir -p "$PROFDIR"
+        sed 's/^CONFIG_DEVTMPFS=n/CONFIG_DEVTMPFS=y/' \
+            "$ROOT/components/linux/profiles/hammerhead-keep.list" \
+            > "$PROFDIR/keep-bare.list"
+        # Bare kern has no audio or video-codec client, so the LPASS and
+        # Venus PIL drivers are dead weight in this variant.  Force them
+        # off here (bare-only; the tracked keep-list/profile remain the
+        # general ROM-oriented defaults).  Device-tested 2026-12-14:
+        # camera and NFC work with both off.
+        cat >> "$PROFDIR/keep-bare.list" <<'EOF'
 CONFIG_MSM_PIL_LPASS_QDSP6V5=n
 CONFIG_MSM_PIL_VENUS=n
 EOF
-    # Release-only: also strip QSEECOM (TEE communicator surface with
-    # no bare-kern client).  Dev retains it (=y) so TEE experiments
-    # stay possible on the bench; see docs/design.md §10.
-    if [ "$VARIANT" = "release" ]; then
-        echo "CONFIG_QSEECOM=n" >> "$PROFDIR/keep-bare.list"
-    fi
-    export KERNEL_OUT="$KERNEL_OUT_BARE"
-    export KEEPLISTS="$PROFDIR/keep-bare.list"
-    # Dev/release kernel deltas: the wipe, plus QSEECOM (release
-    # only, above).  Clock debugfs stays compiled in (CONFIG_DEBUG_FS) in both;
-    # release simply never mounts debugfs (see bare_init.c), so the
-    # hierarchy is unreachable there.
-    if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
-        bash scripts/build-kernel.sh
-    else
-        bash scripts/build-kernel.sh --no-wipe
+        # Release-only: also strip QSEECOM (TEE communicator surface with
+        # no bare-kern client).  Dev retains it (=y) so TEE experiments
+        # stay possible on the bench; see docs/design.md §10.
+        if [ "$VARIANT" = "release" ]; then
+            echo "CONFIG_QSEECOM=n" >> "$PROFDIR/keep-bare.list"
+        fi
+        export KERNEL_OUT="$KERNEL_OUT_BARE"
+        export KEEPLISTS="$PROFDIR/keep-bare.list"
+        # Dev/release kernel deltas: the wipe, plus QSEECOM (release
+        # only, above).  Clock debugfs stays compiled in (CONFIG_DEBUG_FS) in both;
+        # release simply never mounts debugfs (see bare_init.c), so the
+        # hierarchy is unreachable there.
+        if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
+            bash scripts/build-kernel.sh
+        else
+            bash scripts/build-kernel.sh --no-wipe
+        fi
     fi
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
 grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
     echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
-# Bare-only PIL strip (see keep-bare.list generation above).  Guard
-# against SKIP_KERNEL=1 reusing a kernel built before this strip.
-grep -q '^# CONFIG_MSM_PIL_LPASS_QDSP6V5 is not set' "$KERNEL_OUT_BARE/.config" &&
-grep -q '^# CONFIG_MSM_PIL_VENUS is not set' "$KERNEL_OUT_BARE/.config" || {
-    echo "!! bare kernel does not have LPASS/VENUS stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
-if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
-    grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
-    grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
-        echo "!! KERN_BARE_WIPE=1 but the power-off wipe is not enabled" >&2; exit 1; }
-    echo "bare kernel: power-off wipe ENABLED (release)"
-    # Release-only QSEECOM strip must be present in .config (guard
-    # against SKIP_KERNEL=1 reusing a dev/other kernel).
-    grep -q '^# CONFIG_QSEECOM is not set' "$KERNEL_OUT_BARE/.config" || {
-        echo "!! release bare kernel does not have QSEECOM stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
+if [ "$KERNEL_KIND" = "mainline" ]; then
+    for sym in CONFIG_VIDEO_IMX179 CONFIG_VIDEO_DW9714 CONFIG_EEPROM_AT24 CONFIG_NFC_BCM2079X; do
+        grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
+            echo "!! mainline bare kernel lacks $sym=y" >&2; exit 1; }
+    done
+    if [ "$VARIANT" = "release" ]; then
+        for sym in CONFIG_QCOM_RAM_WIPE CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_SYSCON_REBOOT_MODE; do
+            grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
+                echo "!! mainline release kernel lacks $sym=y" >&2; exit 1; }
+        done
+    fi
+    if [ "$VARIANT" = "release" ]; then
+        echo "bare kernel: mainline (release; early-boot wipe enabled)"
+    else
+        echo "bare kernel: mainline (dev; early-boot wipe enabled)"
+    fi
 else
-    if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
-        echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y (dev build expected; set KERN_BARE_WIPE=1 for release)" >&2; exit 1
+    # Bare-only PIL strip (see keep-bare.list generation above).  Guard
+    # against SKIP_KERNEL=1 reusing a kernel built before this strip.
+    grep -q '^# CONFIG_MSM_PIL_LPASS_QDSP6V5 is not set' "$KERNEL_OUT_BARE/.config" &&
+    grep -q '^# CONFIG_MSM_PIL_VENUS is not set' "$KERNEL_OUT_BARE/.config" || {
+        echo "!! bare kernel does not have LPASS/VENUS stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
+    if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
+        grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config" &&
+        grep -q '^CONFIG_MEMORY_WIPE_ON_POWEROFF=y' "$KERNEL_OUT_BARE/.config" || {
+            echo "!! KERN_BARE_WIPE=1 but the power-off wipe is not enabled" >&2; exit 1; }
+        echo "bare kernel: power-off wipe ENABLED (release)"
+        # Release-only QSEECOM strip must be present in .config (guard
+        # against SKIP_KERNEL=1 reusing a dev/other kernel).
+        grep -q '^# CONFIG_QSEECOM is not set' "$KERNEL_OUT_BARE/.config" || {
+            echo "!! release bare kernel does not have QSEECOM stripped (rebuild without SKIP_KERNEL=1)" >&2; exit 1; }
+    else
+        if grep -q '^CONFIG_MEMORY_WIPE=y' "$KERNEL_OUT_BARE/.config"; then
+            echo "!! bare kernel unexpectedly has CONFIG_MEMORY_WIPE=y (dev build expected; set KERN_BARE_WIPE=1 for release)" >&2; exit 1
+        fi
     fi
 fi
 
 if [ "${SKIP_KERN:-0}" != "1" ]; then
     export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
     export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
-    cmake -S components/nexus5 -B "$BUILD_DIR" \
-        -DCMAKE_TOOLCHAIN_FILE="$ROOT/components/nexus5/toolchain-armhf.cmake" \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DMBEDTLS_ROOT="$MBEDTLS_ROOT" \
-        -DZLIB_ROOT="$ZLIB_ROOT" \
-        -DKERN_CAMERA_IN_PROCESS=ON \
-        -DKERN_BARE_INIT=ON \
-        -DKERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}" \
-        -DKERN_DEV_FILES="${KERN_DEV_FILES:-ON}" \
+    BARE_CMAKE_ARGS=(
+        -S components/nexus5 -B "$BUILD_DIR"
+        -DCMAKE_TOOLCHAIN_FILE="$ROOT/components/nexus5/toolchain-armhf.cmake"
+        -DCMAKE_BUILD_TYPE=Release
+        -DMBEDTLS_ROOT="$MBEDTLS_ROOT"
+        -DZLIB_ROOT="$ZLIB_ROOT"
+        -DKERN_CAMERA_IN_PROCESS=ON
+        -DKERN_BARE_INIT=ON
+        -DKERN_BARE_SHELL="${KERN_BARE_SHELL:-ON}"
+        -DKERN_DEV_FILES="${KERN_DEV_FILES:-ON}"
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
+    )
+    [ "$KERNEL_KIND" = "mainline" ] && BARE_CMAKE_ARGS+=(-DKERN_CAM_MAINLINE=ON)
+    cmake "${BARE_CMAKE_ARGS[@]}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
     cp -f "$BUILD_DIR/reboot-bootloader" "$KERN_NEXUS_BUILD/reboot-bootloader" 2>/dev/null || true
@@ -191,10 +259,11 @@ fi
 # and the few static nodes the kernel/console needs before PID 1 mounts
 # devtmpfs.  cpio is written with the kernel's own gen_init_cpio so the
 # device-node entries need no root privileges on the host.
-WORK="$KERN_NEXUS_BUILD/bare-rd"
 mkdir -p "$WORK"
 if [ ! -x "$WORK/gen_init_cpio" ]; then
-    gcc -O2 -o "$WORK/gen_init_cpio" "$ROOT/linux/usr/gen_init_cpio.c"
+    GEN_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/linux}"
+    [ -f "$GEN_TREE/usr/gen_init_cpio.c" ] || GEN_TREE="$ROOT/linux"
+    gcc -O2 -o "$WORK/gen_init_cpio" "$GEN_TREE/usr/gen_init_cpio.c"
 fi
 LIST="$WORK/initramfs.list"
 cat > "$LIST" <<EOF
@@ -299,6 +368,13 @@ BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
 [ "${KERN_BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.autostart=1"
 [ -n "${KERN_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$KERN_BARE_GATE_MS"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
+if [ "$KERNEL_KIND" = "mainline" ]; then
+    # The TWRP template cmdline is the 3.4 one (ttyHSL0, maxcpus=2); the
+    # mainline port uses ttyMSM0 with earlycon and all four CPUs.
+    export BOOT_CMDLINE="console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7"
+else
+    unset BOOT_CMDLINE || true
+fi
 EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE" \
 RAMDISK="$WORK/ramdisk.cpio.gz" \
     bash scripts/make-boot-image.sh \
@@ -307,7 +383,11 @@ RAMDISK="$WORK/ramdisk.cpio.gz" \
 
 if [ "$PUBLISH" = "1" ]; then
     source "$ROOT/scripts/publish-lib.sh"
-    publish_image "bare-$VARIANT" "$OUT"
+    if [ "$KERNEL_KIND" = "mainline" ]; then
+        publish_image "bare-mainline-$VARIANT" "$OUT"
+    else
+        publish_image "bare-$VARIANT" "$OUT"
+    fi
 else
     sha256sum "$OUT"
     echo "bare image: $OUT"

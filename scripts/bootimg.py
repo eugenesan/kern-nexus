@@ -32,7 +32,8 @@ Layout (header v0, little-endian u32 unless noted):
 
 Usage:
     bootimg.py unpack <boot.img> <outdir>
-    bootimg.py pack   <outdir> <ramdisk.cpio.gz> <out.boot.img> [--extra-cmdline S]
+    bootimg.py pack   <outdir> <ramdisk.cpio.gz> <out.boot.img>
+                      [--cmdline S] [--extra-cmdline S]
 """
 import hashlib
 import struct
@@ -111,7 +112,7 @@ def do_unpack(src, outdir):
     print(f"   -> {outdir}/")
 
 
-def do_pack(indir, ramdisk_path, out_path, extra_cmdline=""):
+def do_pack(indir, ramdisk_path, out_path, extra_cmdline="", cmdline_override=""):
     indir, outdir_p = Path(indir), Path(ramdisk_path)
     meta = {}
     for line in (indir / "meta.txt").read_text().splitlines():
@@ -122,7 +123,7 @@ def do_pack(indir, ramdisk_path, out_path, extra_cmdline=""):
     ramdisk = Path(ramdisk_path).read_bytes()
     psize = meta["page_size"]
 
-    cmdline = meta["cmdline"]
+    cmdline = cmdline_override if cmdline_override else meta["cmdline"]
     if extra_cmdline:
         cmdline = (cmdline + " " + extra_cmdline).strip()
     if len(cmdline.encode()) >= CMDLINE_LEN:
@@ -166,9 +167,12 @@ def main():
         do_unpack(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "pack" and len(sys.argv) >= 5:
         extra = ""
+        cmdline_override = ""
         if "--extra-cmdline" in sys.argv:
             extra = sys.argv[sys.argv.index("--extra-cmdline") + 1]
-        do_pack(sys.argv[2], sys.argv[3], sys.argv[4], extra)
+        if "--cmdline" in sys.argv:
+            cmdline_override = sys.argv[sys.argv.index("--cmdline") + 1]
+        do_pack(sys.argv[2], sys.argv[3], sys.argv[4], extra, cmdline_override)
     else:
         print(__doc__)
         return 2

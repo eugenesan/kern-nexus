@@ -33,6 +33,7 @@ KERNEL=${2:-$KERN_NEXUS_BUILD/ko/arch/arm/boot/zImage-dtb}
 OUT=${3:-$KERN_NEXUS_BUILD/boot-kern.img}
 RAMDISK=${RAMDISK:-$KERN_NEXUS_BUILD/ramdisk-kern}
 EXTRA_CMDLINE=${EXTRA_CMDLINE:-}
+BOOT_CMDLINE=${BOOT_CMDLINE:-}
 WORK=${WORK:-$KERN_NEXUS_BUILD/kern-boot}
 
 [ -f "$TEMPLATE" ] || { echo "no template boot image at $TEMPLATE" >&2; exit 1; }
@@ -53,12 +54,11 @@ fi
 rm -rf "$WORK"; mkdir -p "$WORK"
 python3 "$HERE/bootimg.py" unpack "$TEMPLATE" "$WORK" >/dev/null
 cp "$KERNEL" "$WORK/kernel"
-if [ -n "$EXTRA_CMDLINE" ]; then
-	python3 "$HERE/bootimg.py" pack "$WORK" "$RAMDISK" "$OUT" \
-		--extra-cmdline "$EXTRA_CMDLINE" >/dev/null
-else
-	python3 "$HERE/bootimg.py" pack "$WORK" "$RAMDISK" "$OUT" >/dev/null
-fi
+PACK_ARGS=()
+[ -n "$BOOT_CMDLINE" ] && PACK_ARGS+=(--cmdline "$BOOT_CMDLINE")
+[ -n "$EXTRA_CMDLINE" ] && PACK_ARGS+=(--extra-cmdline "$EXTRA_CMDLINE")
+python3 "$HERE/bootimg.py" pack "$WORK" "$RAMDISK" "$OUT" \
+	"${PACK_ARGS[@]}" >/dev/null
 size=$(stat -c %s "$OUT")
 echo "  -> $OUT ($size bytes)"
 # hammerhead's boot partition is 0x1600000 bytes.  A bundled ramdisk is

@@ -145,10 +145,48 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 
 ## 2. Kernel
 
-The kernel is the hammerhead 3.4 CAF tree (`linux/` submodule, branch
-`airgap-cam-wipe` on `origin/lineage-23.2`: camera/CPP, wipe, USB and
-board commits), configured by the tree defconfig plus
+The default kernel is the hammerhead 3.4 CAF tree (`linux/` submodule,
+branch `airgap-cam-wipe` on `origin/lineage-23.2`: camera/CPP, wipe, USB
+and board commits), configured by the tree defconfig plus
 `components/linux/profiles/` (see `components/linux/README.md`).
+
+The same image builders can also build **mainline** bare images
+(`--kernel mainline` / `KERN_KERNEL=mainline`).  The mainline kernel
+tree lives outside this repo at `../android-nexus/linux-7.3` by default
+(branch `hammerhead/7.3`; falls back to `../android-nexus/linux` for
+6.16, or override with `KERNEL_MAINLINE_TREE`); its build uses the full
+7.3 config snapshot
+`components/linux/profiles/hammerhead-mainline.config` via
+`scripts/build-kernel-mainline.sh` (refresh with `save-config`; the
+archived 6.16 snapshot is
+`components/linux/profiles/hammerhead-mainline-6.16.config`), and
+the bare builder enables `KERN_CAM_MAINLINE=ON`, uses a ttyMSM0 +
+earlycon boot cmdline and separate output paths, publishing
+`artifacts/kern-nexus-bare-mainline-dev.img` and
+`artifacts/kern-nexus-bare-mainline-release.img`.  Mainline `--release`
+is the recovery-installed wipe image (no shell/busybox shell, gate
+enabled, config guarded for `QCOM_RAM_WIPE`); its full recovery-flashed
+wipe cycle has been verified on-device.  3.4 images are never
+overwritten by mainline builds.  Note the mainline dev kernel arms the
+`/sys/kernel/wipe/arm` marker at kern start, so a normal
+reboot/poweroff without an explicit `wipe=test` will make the next
+wipe-capable boot wipe and power off.
+
+```sh
+# 3.4 (default): dev + release bare images
+bash scripts/build-image-bare.sh --dev
+bash scripts/build-image-bare.sh --release
+
+# mainline bare dev/release images (kernel tree default ../android-nexus/linux-7.3)
+bash scripts/build-image-bare.sh --dev --kernel mainline
+bash scripts/build-image-bare.sh --release --kernel mainline
+```
+
+The mainline build creates `ko-mainline-bare/`, `nexus5-bare-mainline/`,
+`kern-nexus-bare-mainline` and
+`boot-kern-bare-mainline-{dev,release}.img` under `$KERN_NEXUS_BUILD`,
+and `scripts/build-all.sh --kernel mainline` builds both images (plus
+deps, host tests and simulator) without the 3.4 pair.
 
 ```sh
 bash scripts/build-kernel.sh            # wipe-enabled (release default)

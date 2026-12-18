@@ -13,6 +13,27 @@ into `ko-bare`) via `KERNEL_OUT`
 from `scripts/build-image-bare.sh`.  If `linux/` is missing the script
 stops with the `git submodule update --init linux` hint.
 
+## Mainline kernel profile
+
+For the mainline bare dev/release images (`scripts/build-image-bare.sh
+--dev|--release --kernel mainline`) the kernel source is the external
+mainline tree
+(default `../android-nexus/linux-7.3`, branch `hammerhead/7.3`; if that
+worktree is absent it falls back to `../android-nexus/linux`, branch
+`hammerhead/6.16`; override `KERNEL_MAINLINE_TREE`).
+`scripts/build-kernel-mainline.sh` builds it with the full config
+snapshot `profiles/hammerhead-mainline.config` (currently the Linux
+7.3 config; source of truth, refresh via
+`scripts/build-kernel-mainline.sh save-config`) and writes
+`zImage+DTB = zImage-dtb`.  The profile includes the early-boot RAM wipe
+(`QCOM_RAM_WIPE`, `QCOM_RAM_WIPE_ON_POWEROFF`, `SYSCON_REBOOT_MODE`) so
+both mainline variants carry the wipe; release strips the shell in the
+ramdisk instead.  The 6.16 snapshot is kept at
+`profiles/hammerhead-mainline-6.16.config`; to rebuild 6.16 use it with
+`KERNEL_MAINLINE_TREE=../android-nexus/linux
+KERNEL_MAINLINE_CONFIG=components/linux/profiles/hammerhead-mainline-6.16.config`.
+The 3.4 defconfig/profile mechanism below is unchanged.
+
 ## Layout
 
 ```
@@ -20,6 +41,10 @@ profiles/hammerhead.list        strip profile (force-OFF list, below)
 profiles/hammerhead-keep.list   shipped keep-list (force on/off)
 profiles/hammerhead-dev-nowipe.list
                                 force the power-off wipe off (dev builds)
+profiles/hammerhead-mainline.config
+                                full mainline .config snapshot (7.3)
+profiles/hammerhead-mainline-6.16.config
+                                archived 6.16 mainline .config snapshot
 apply-defconfig.py              the profile applier (below)
 ```
 
