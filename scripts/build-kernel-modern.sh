@@ -68,8 +68,15 @@ OUT="${KERNEL_OUT:-$KERN_NEXUS_BUILD/ko-$KERNEL_KIND}"
 CFG="${KERNEL_CONFIG:-$ROOT/components/linux/profiles/msm8974-kern-$KERNEL_KIND.config}"
 CROSS="${CROSS:-arm-linux-gnueabihf-}"
 export ARCH=arm CROSS_COMPILE="$CROSS"
-export CC="${CC:-ccache ${CROSS}gcc}"
-export HOSTCC="${HOSTCC:-ccache gcc}"
+# The kernel Makefile assigns CC/HOSTCC itself (`CC = $(CROSS_COMPILE)gcc`),
+# overriding environment variables; pass the compiler (optionally wrapped
+# in ccache) on the make command line instead of exporting it.
+CCACHE_BIN=""
+if [ "${CCACHE_DISABLE:-0}" != "1" ] && command -v ccache >/dev/null 2>&1; then
+    CCACHE_BIN="ccache "
+fi
+CC_CMD="${CC:-${CCACHE_BIN}${CROSS}gcc}"
+HOSTCC_CMD="${HOSTCC:-${CCACHE_BIN}gcc}"
 JOBS="${JOBS:-$(nproc)}"
 
 if [ "$SAVE_CONFIG" = "1" ]; then
@@ -99,8 +106,10 @@ for setting in CONFIG_QCOM_RAM_WIPE=y CONFIG_QCOM_RAM_WIPE_ON_POWEROFF=y CONFIG_
     set_config_symbol "${setting%%=*}" "${setting#*=}"
 done
 
-make -C "$KERNEL_TREE" O="$OUT" olddefconfig > "$OUT.config.log" 2>&1
-make -C "$KERNEL_TREE" O="$OUT" -j"$JOBS" zImage dtbs > "$OUT.build.log" 2>&1
+MAKE_ARGS=(-C "$KERNEL_TREE" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS"
+            CC="$CC_CMD" HOSTCC="$HOSTCC_CMD")
+make "${MAKE_ARGS[@]}" olddefconfig > "$OUT.config.log" 2>&1
+make "${MAKE_ARGS[@]}" -j"$JOBS" zImage dtbs > "$OUT.build.log" 2>&1
 
 ZIMAGE="$OUT/arch/arm/boot/zImage"
 DTB="$OUT/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dtb"
