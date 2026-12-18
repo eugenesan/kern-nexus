@@ -7,7 +7,13 @@ map and rollback point.
 
 Hard rules:
 
-* Target is the LG Nexus 5: ARMv7-A, hard-float, Linux 3.4, static binary.
+* Target is the LG Nexus 5: ARMv7-A, hard-float, static binary.  Kernels
+  are built from the shared `../linux` tree (`KERNEL_TREE`): **7.3**
+  (`qcom-msm8974-7.3.y-wipe`) is the main working/default kernel;
+  **6.16** (`qcom-msm8974-6.16.y-wipe`) and **3.4**
+  (`airgap-cam-wipe`) are retained for now.  Switch the shared
+  checkout's branch to match `--kernel` (the build scripts validate
+  this).  There is no in-tree `linux/` submodule any more.
 * Never flash `boot`.  Dev images are `fastboot boot`; the delivered image
   is written to `recovery`.
 * Start kern only from a complete power-off with the USB cable
@@ -34,12 +40,17 @@ Hard rules:
   `kern/components/cUR` takes `BUILD=` for the same reason.
   Exception: published final images live at
   `artifacts/kern-nexus-{dev,release}.img` (bare variants:
-  `kern-nexus-bare-{dev,release}.img`) via the integrated publish
-  step in `scripts/build-image-{recovery,bare}.sh` (each publish
-  overwrites the previous image; no rotation/archiving).
-* Heavy development: build the kernel with WIPE disabled
+  `kern-nexus-bare-{dev,release}.img` — those canonical bare names
+  are the **7.3** images; 6.16/3.4 publish
+  `kern-nexus-bare-{6.16,3.4}-{dev,release}.img`) via the integrated
+  publish step in `scripts/build-image-{recovery,bare}.sh` (each
+  publish overwrites the previous image; no rotation/archiving).
+* Heavy development (3.4): build the kernel with WIPE disabled
   (`scripts/build-kernel.sh --no-wipe` or `KERN_WIPE=0`) so test-loop
   reboots/power-off requests can't trigger the wipe power-off path.
+  The 6.16/7.3 kernels carry the early-boot wipe in both dev and
+  release configs (`scripts/build-kernel-modern.sh` forces it);
+  dev images are only ever `fastboot boot`ed, never flashed.
   Wipe-enabled is the release default; ship only those images.
 
 Build and test:

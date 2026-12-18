@@ -1,38 +1,54 @@
 # components/linux/
 
-Kernel build assets for the `linux/` submodule: the hammerhead 3.4 CAF
-tree on branch `airgap-cam-wipe` (five topic commits on
+Kernel build assets for the shared `../linux` tree (`KERNEL_TREE`;
+there is no in-tree `linux/` submodule).  Three hammerhead kernels
+live there, selected by `--kernel 3.4|6.16|7.3` (or branch name,
+default 7.3 — the main working kernel):
+
+| kernel | branch | builder |
+|---|---|---|
+| 7.3 | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel-modern.sh` |
+| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel-modern.sh` |
+| 3.4 | `airgap-cam-wipe` | `scripts/build-kernel.sh` |
+
+`scripts/kernel-common.sh` resolves/validates the tree: its `HEAD`
+must be the tip of the selected kernel's branch with no tracked
+modifications (`git -C ../linux switch <branch>` to change; the
+builder prints the fix command).  Past snapshots of these branches
+(`hammerhead/6.16`, `hammerhead/7.3` in older checkouts) are historic
+records under `docs/android-nexus/`.
+
+## 3.4 kernel (airgap-cam-wipe)
+
+The hammerhead 3.4 CAF tree (five topic commits on
 `origin/lineage-23.2` at `59eb6b5`: camera, airgap wipe, usb, board,
-config).  The submodule branch is canonical — there is no patch series
-to maintain (see "Former patches/" below).  The single entry point is
+config).  The branch is canonical — there is no patch series to
+maintain (see "Former patches/" below).  The entry point is
 `scripts/build-kernel.sh` (preamble: tree check, wipe selection; then
 the air-gap builder body: toolchain detection, defconfig+profile
 application, compile).  Shipped kernels build into
 `$KERN_NEXUS_BUILD/ko` (dev shipped kernels into `ko-dev`, bare kernels
-into `ko-bare`) via `KERNEL_OUT`
-from `scripts/build-image-bare.sh`.  If `linux/` is missing the script
-stops with the `git submodule update --init linux` hint.
+into `ko-bare-3.4`) via `KERNEL_OUT`
+from `scripts/build-image-bare.sh`.
 
-## Mainline kernel profile
+## 6.16 / 7.3 kernel profiles
 
-For the mainline bare dev/release images (`scripts/build-image-bare.sh
---dev|--release --kernel mainline`) the kernel source is the external
-mainline tree
-(default `../android-nexus/linux-7.3`, branch `hammerhead/7.3`; if that
-worktree is absent it falls back to `../android-nexus/linux`, branch
-`hammerhead/6.16`; override `KERNEL_MAINLINE_TREE`).
-`scripts/build-kernel-mainline.sh` builds it with the full config
-snapshot `profiles/hammerhead-mainline.config` (currently the Linux
-7.3 config; source of truth, refresh via
-`scripts/build-kernel-mainline.sh save-config`) and writes
-`zImage+DTB = zImage-dtb`.  The profile includes the early-boot RAM wipe
-(`QCOM_RAM_WIPE`, `QCOM_RAM_WIPE_ON_POWEROFF`, `SYSCON_REBOOT_MODE`) so
-both mainline variants carry the wipe; release strips the shell in the
-ramdisk instead.  The 6.16 snapshot is kept at
-`profiles/hammerhead-mainline-6.16.config`; to rebuild 6.16 use it with
-`KERNEL_MAINLINE_TREE=../android-nexus/linux
-KERNEL_MAINLINE_CONFIG=components/linux/profiles/hammerhead-mainline-6.16.config`.
-The 3.4 defconfig/profile mechanism below is unchanged.
+For the 6.16/7.3 bare dev/release images (`scripts/build-image-bare.sh
+--dev|--release --kernel 6.16|7.3`) `scripts/build-kernel-modern.sh`
+builds the shared `../linux` tree with the tracked full-config
+snapshot (`profiles/msm8974-kern-7.3.config` resp.
+`profiles/msm8974-kern-6.16.config`; refresh via
+`build-kernel-modern.sh save-config`, snapshot selected with
+`KERNEL_CONFIG`) and writes `zImage+DTB = zImage-dtb`.  The 7.3
+snapshot is byte-identical to its `../android-nexus` import; the 6.16
+snapshot is the earlier kern-nexus one (the android-nexus 6.16 copy
+lacks the wipe symbols).  As a guard the builder forces the
+early-boot RAM wipe on top of the snapshot copy
+(`QCOM_RAM_WIPE=y`, `QCOM_RAM_WIPE_ON_POWEROFF=y`,
+`SYSCON_REBOOT_MODE=y` — both kernels default the wipe symbols off in
+Kconfig), so both variants carry the wipe; release strips the shell
+in the ramdisk instead.  The 3.4 defconfig/profile mechanism below
+is unchanged.
 
 ## Layout
 
@@ -41,10 +57,10 @@ profiles/hammerhead.list        strip profile (force-OFF list, below)
 profiles/hammerhead-keep.list   shipped keep-list (force on/off)
 profiles/hammerhead-dev-nowipe.list
                                 force the power-off wipe off (dev builds)
-profiles/hammerhead-mainline.config
-                                full mainline .config snapshot (7.3)
-profiles/hammerhead-mainline-6.16.config
-                                archived 6.16 mainline .config snapshot
+profiles/msm8974-kern-7.3.config
+                                full 7.3 .config snapshot
+profiles/msm8974-kern-6.16.config
+                                full 6.16 .config snapshot (wipe-enabled)
 apply-defconfig.py              the profile applier (below)
 ```
 
@@ -121,11 +137,11 @@ and its limits.
 
 This directory used to hold the squashed bootstrap patch
 (`kern-nexus-kernel.patch`, lineage-23.2 → airgap-cam-wipe) and a
-standalone CPP timeout guard patch. Both were dropped: the submodule
-branch already contains everything (the guard landed in the camera
-commit), and fresh clones get the tree via the submodule. If a
+standalone CPP timeout guard patch. Both were dropped: the
+`airgap-cam-wipe` branch in the shared `../linux` tree already
+contains everything (the guard landed in the camera commit). If a
 bootstrap patch is ever needed again, regenerate it with:
 
 ```sh
-git -C linux diff --binary origin/lineage-23.2..airgap-cam-wipe > /tmp/kern-nexus-kernel.patch
+git -C ../linux diff --binary origin/lineage-23.2..airgap-cam-wipe > /tmp/kern-nexus-kernel.patch
 ```

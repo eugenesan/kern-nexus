@@ -4,18 +4,25 @@
 # userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself
 # (see components/nexus5/bare_init.c and docs/design.md).
 #
-#   bash scripts/build-image-bare.sh [--dev|--release] [--kernel 3.4|mainline]
+#   bash scripts/build-image-bare.sh [--dev|--release] [--kernel 3.4|6.16|7.3]
 #                                    [--autostart] [--no-busybox] [--no-autostart]
 #                                    [--no-publish] [--clean]
 #
-#   --kernel 3.4|mainline  kernel to build and boot (default 3.4, or
-#                          KERN_KERNEL).  mainline supports --dev (shell;
-#                          fastboot boot) and --release (no shell; wipe
-#                          kernel; flash to recovery).  It builds
-#                          ../linux (adjacent shared Linux tree, or
-#                          KERNEL_MAINLINE_TREE) with the tracked config
-#                          snapshot and publishes a distinct
-#                          kern-nexus-bare-mainline-*.img.
+#   --kernel 3.4|6.16|7.3 (or branch name)  kernel to build and boot
+#                          (default 7.3, or KERN_KERNEL; 7.3 is the main
+#                          working kernel).  All kernels live in the
+#                          shared ../linux tree (KERNEL_TREE) on their
+#                          branch (airgap-cam-wipe /
+#                          qcom-msm8974-6.16.y-wipe /
+#                          qcom-msm8974-7.3.y-wipe).  6.16/7.3 build
+#                          with scripts/build-kernel-modern.sh (V4L2
+#                          camera backend, tracked config snapshot);
+#                          3.4 builds with scripts/build-kernel.sh
+#                          (defconfig+profile, CPP firmware included).
+#                          7.3 publishes the canonical
+#                          kern-nexus-bare-{dev,release}.img; 6.16 and
+#                          3.4 publish kern-nexus-bare-<kind>-*.img so
+#                          they never clobber the 7.3 release image.
 #   --clean  wipe this variant's kernel out dir, kern build dir,
 #            ramdisk work dir and the dep installs/libs (mbedTLS,
 #            zlib, busybox, fsck) under $KERN_NEXUS_BUILD/$KERN_NEXUS_DEPS
@@ -39,12 +46,13 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
+source "$ROOT/scripts/kernel-common.sh"
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 VARIANT=dev
 PUBLISH=1
 CLEAN=0
-KERNEL_KIND="${KERN_KERNEL:-3.4}"
+KERNEL_KIND="${KERN_KERNEL:-7.3}"
 while [ $# -gt 0 ]; do
     arg="$1"
     case "$arg" in
@@ -62,10 +70,8 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-case "$KERNEL_KIND" in
-    3.4|mainline) ;;
-    *) echo "build-image-bare: --kernel must be 3.4 or mainline (got '$KERNEL_KIND')" >&2; exit 2 ;;
-esac
+kernel_kind_normalize "$KERNEL_KIND" || exit 2
+kernel_resolve_tree "$KERNEL_KIND" || exit 1
 if [ "$VARIANT" = "release" ]; then
     if [ "${KERN_BARE_AUTOSTART:-0}" = "1" ]; then
         echo "build-image-bare: --autostart conflicts with --release" >&2
@@ -83,34 +89,22 @@ else
 fi
 
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
-if [ "$KERNEL_KIND" = "mainline" ]; then
-    if [ -z "${KERNEL_MAINLINE_TREE:-}" ]; then
-        for c in "$ROOT/../linux"; do
-            if [ -f "$c/Makefile" ]; then
-                KERNEL_MAINLINE_TREE="$c"
-                break
-            fi
-        done
-        KERNEL_MAINLINE_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/../linux}"
-    fi
-    [ -f "$KERNEL_MAINLINE_TREE/Makefile" ] || {
-        echo "build-image-bare: no mainline kernel tree at $KERNEL_MAINLINE_TREE (set KERNEL_MAINLINE_TREE)" >&2
-        exit 1; }
-    KERNEL_MAINLINE_TREE="$(cd "$KERNEL_MAINLINE_TREE" && pwd)"
-    KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-mainline-bare}"
-    BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare-mainline}"
-    KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare-mainline"
-    WORK="$KERN_NEXUS_BUILD/bare-rd-mainline"
-    PROFDIR="$KERN_NEXUS_BUILD/bare-profile-mainline"
-    OUT="$KERN_NEXUS_BUILD/boot-kern-bare-mainline-${VARIANT}.img"
+# 7.3 (the default) keeps the canonical unsuffixed output names;
+# 6.16/3.4 get a -<kind> suffix everywhere so parallel kernel build
+# trees never reuse each other's kernel/kern binary by accident.
+if [ "$KERNEL_KIND" = "7.3" ]; then
+    KSUFFIX=""
+    PUBLISH_NAME="bare-$VARIANT"
 else
-    KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare}"
-    BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare}"
-    KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare"
-    WORK="$KERN_NEXUS_BUILD/bare-rd"
-    PROFDIR="$KERN_NEXUS_BUILD/bare-profile"
-    OUT="$KERN_NEXUS_BUILD/boot-kern-bare-${VARIANT}.img"
+    KSUFFIX="-$KERNEL_KIND"
+    PUBLISH_NAME="bare-$KERNEL_KIND-$VARIANT"
 fi
+KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare$KSUFFIX}"
+BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare$KSUFFIX}"
+KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare$KSUFFIX"
+WORK="$KERN_NEXUS_BUILD/bare-rd$KSUFFIX"
+PROFDIR="$KERN_NEXUS_BUILD/bare-profile$KSUFFIX"
+OUT="$KERN_NEXUS_BUILD/boot-kern-bare$KSUFFIX-${VARIANT}.img"
 
 if [ "$CLEAN" = "1" ]; then
     if [ "${SKIP_KERNEL:-0}" = "1" ] || [ "${SKIP_KERN:-0}" = "1" ]; then
@@ -135,15 +129,17 @@ if [ "$CLEAN" = "1" ]; then
     bash "$ROOT/scripts/build-zlib.sh"
 fi
 
-if [ "$KERNEL_KIND" != "mainline" ]; then
+if [ "$KERNEL_KIND" = "3.4" ]; then
     [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
 fi
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
-    if [ "$KERNEL_KIND" = "mainline" ]; then
+    if [ "$KERNEL_KIND" != "3.4" ]; then
+        # 6.16/7.3: tracked config snapshot, wipe symbols forced by
+        # the builder (both variants carry the early-boot wipe).
         export KERNEL_OUT="$KERNEL_OUT_BARE"
-        export KERNEL_MAINLINE_TREE
-        bash scripts/build-kernel-mainline.sh
+        export KERNEL_TREE
+        bash scripts/build-kernel-modern.sh --kernel "$KERNEL_KIND"
     else
         # Experiment kernel: devtmpfs compiled in (PID 1 mounts it; there is
         # no ueventd).  The power-off wipe follows KERN_BARE_WIPE: default
@@ -194,22 +190,18 @@ KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
 grep -q '^CONFIG_DEVTMPFS=y' "$KERNEL_OUT_BARE/.config" || {
     echo "!! bare kernel lacks CONFIG_DEVTMPFS=y" >&2; exit 1; }
-if [ "$KERNEL_KIND" = "mainline" ]; then
+if [ "$KERNEL_KIND" != "3.4" ]; then
     for sym in CONFIG_VIDEO_IMX179 CONFIG_VIDEO_DW9714 CONFIG_EEPROM_AT24 CONFIG_NFC_BCM2079X; do
         grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
-            echo "!! mainline bare kernel lacks $sym=y" >&2; exit 1; }
+            echo "!! $KERNEL_KIND bare kernel lacks $sym=y" >&2; exit 1; }
     done
-    if [ "$VARIANT" = "release" ]; then
-        for sym in CONFIG_QCOM_RAM_WIPE CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_SYSCON_REBOOT_MODE; do
-            grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
-                echo "!! mainline release kernel lacks $sym=y" >&2; exit 1; }
-        done
-    fi
-    if [ "$VARIANT" = "release" ]; then
-        echo "bare kernel: mainline (release; early-boot wipe enabled)"
-    else
-        echo "bare kernel: mainline (dev; early-boot wipe enabled)"
-    fi
+    # Both variants carry the early-boot wipe on 6.16/7.3 (the builder
+    # forces the symbols; dev images are only ever fastboot-booted).
+    for sym in CONFIG_QCOM_RAM_WIPE CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_SYSCON_REBOOT_MODE; do
+        grep -q "^$sym=y" "$KERNEL_OUT_BARE/.config" || {
+            echo "!! $KERNEL_KIND bare kernel lacks $sym=y" >&2; exit 1; }
+    done
+    echo "bare kernel: $KERNEL_KIND ($VARIANT; early-boot wipe enabled)"
 else
     # Bare-only PIL strip (see keep-bare.list generation above).  Guard
     # against SKIP_KERNEL=1 reusing a kernel built before this strip.
@@ -247,7 +239,7 @@ if [ "${SKIP_KERN:-0}" != "1" ]; then
         -DKERN_DEV_FILES="${KERN_DEV_FILES:-ON}"
         -DKERN_CAM_VERBOSE="${KERN_CAM_VERBOSE:-OFF}"
     )
-    [ "$KERNEL_KIND" = "mainline" ] && BARE_CMAKE_ARGS+=(-DKERN_CAM_MAINLINE=ON)
+    [ "$KERNEL_KIND" != "3.4" ] && BARE_CMAKE_ARGS+=(-DKERN_CAM_V4L2=ON)
     cmake "${BARE_CMAKE_ARGS[@]}"
     cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
     cp -f "$BUILD_DIR/kern-nexus" "$KERN_BIN_BARE"
@@ -263,8 +255,9 @@ fi
 # host.
 mkdir -p "$WORK"
 if [ ! -x "$WORK/gen_init_cpio" ]; then
-    GEN_TREE="${KERNEL_MAINLINE_TREE:-$ROOT/linux}"
-    [ -f "$GEN_TREE/usr/gen_init_cpio.c" ] || GEN_TREE="$ROOT/linux"
+    GEN_TREE="${KERNEL_TREE:-$ROOT/../linux}"
+    [ -f "$GEN_TREE/usr/gen_init_cpio.c" ] || {
+        echo "no gen_init_cpio.c in $GEN_TREE (set KERNEL_TREE to the shared ../linux checkout)" >&2; exit 1; }
     gcc -O2 -o "$WORK/gen_init_cpio" "$GEN_TREE/usr/gen_init_cpio.c"
 fi
 LIST="$WORK/initramfs.list"
@@ -287,9 +280,9 @@ dir /lib 755 0 0
 dir /lib/firmware 755 0 0
 file /init $KERN_BIN_BARE 755 0 0
 EOF
-if [ "$KERNEL_KIND" = "mainline" ]; then
-    # Mainline camera is raw CAMSS/camd: no downstream CPP firmware.
-    echo "bare firmware: none (mainline CAMSS raw path, no CPP firmware)"
+if [ "$KERNEL_KIND" != "3.4" ]; then
+    # 6.16/7.3 camera is raw CAMSS/camd: no downstream CPP firmware.
+    echo "bare firmware: none ($KERNEL_KIND CAMSS raw path, no CPP firmware)"
 else
     echo "file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0" >> "$LIST"
     echo "bare firmware: CPP firmware included ($FW_SRC)"
@@ -364,9 +357,9 @@ BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
 [ "${KERN_BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.autostart=1"
 [ -n "${KERN_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$KERN_BARE_GATE_MS"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
-if [ "$KERNEL_KIND" = "mainline" ]; then
+if [ "$KERNEL_KIND" != "3.4" ]; then
     # The TWRP template cmdline is the 3.4 one (ttyHSL0, maxcpus=2); the
-    # mainline port uses ttyMSM0 with earlycon and all four CPUs.
+    # 6.16/7.3 kernels use ttyMSM0 with earlycon and all four CPUs.
     export BOOT_CMDLINE="console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7"
 else
     unset BOOT_CMDLINE || true
@@ -379,11 +372,7 @@ RAMDISK="$WORK/ramdisk.cpio.gz" \
 
 if [ "$PUBLISH" = "1" ]; then
     source "$ROOT/scripts/publish-lib.sh"
-    if [ "$KERNEL_KIND" = "mainline" ]; then
-        publish_image "bare-mainline-$VARIANT" "$OUT"
-    else
-        publish_image "bare-$VARIANT" "$OUT"
-    fi
+    publish_image "$PUBLISH_NAME" "$OUT"
 else
     sha256sum "$OUT"
     echo "bare image: $OUT"

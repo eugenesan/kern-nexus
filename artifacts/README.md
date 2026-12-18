@@ -34,10 +34,12 @@ this directory is the one exception to "generated files go to /tmp"):
 |---|---|
 | `kern-nexus-recovery-dev.img` | latest **dev** image: recovery dev build (adb on; `fastboot boot` this) |
 | `kern-nexus-recovery-release.img` | latest **release** image: sealed recovery build (flash to `recovery`) |
-| `kern-nexus-bare-dev.img` | latest bare **dev** image: shell+busybox, no-wipe kernel (`fastboot boot` only) |
-| `kern-nexus-bare-release.img` | latest bare **release** image: no shell, wipe kernel (flash to `recovery`) |
-| `kern-nexus-bare-mainline-dev.img` | latest bare **mainline dev** image (`--kernel mainline`; shell, includes early-boot wipe/marker support; `fastboot boot` only) |
-| `kern-nexus-bare-mainline-release.img` | latest bare **mainline release** image (`--kernel mainline`; no shell, wipe kernel; flash to `recovery`) |
+| `kern-nexus-bare-dev.img` | latest bare **7.3 dev** image (default kernel; shell+busybox, early-boot wipe/marker support; `fastboot boot` only) |
+| `kern-nexus-bare-release.img` | latest bare **7.3 release** image (default kernel; no shell, wipe kernel; flash to `recovery`) |
+| `kern-nexus-bare-6.16-dev.img` | latest bare **6.16 dev** image (`--kernel 6.16`; shell, early-boot wipe/marker support; `fastboot boot` only) |
+| `kern-nexus-bare-6.16-release.img` | latest bare **6.16 release** image (`--kernel 6.16`; no shell, wipe kernel; flash to `recovery`) |
+| `kern-nexus-bare-3.4-dev.img` | latest bare **3.4 dev** image (`--kernel 3.4`; shell+busybox, no-wipe kernel; `fastboot boot` only) |
+| `kern-nexus-bare-3.4-release.img` | latest bare **3.4 release** image (`--kernel 3.4`; no shell, wipe kernel; flash to `recovery`) |
 | `kern_simulator` | host simulator binary (built from `kern/simulator/`; run via `scripts/run-simulator.sh`, default 540×960) |
 
 ```sh

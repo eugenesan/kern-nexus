@@ -50,7 +50,10 @@ kern-nexus/
                         init-stub (boot/ramdisk), linux (kernel
                         patches/profiles/builder)
   scripts/              build, image and deploy wrappers + host helpers
-  linux/                kernel tree (submodule, airgap-cam-wipe)
+  ../linux/             shared kernel tree (sibling of this repo):
+                        7.3 (qcom-msm8974-7.3.y-wipe, default),
+                        6.16 (qcom-msm8974-6.16.y-wipe) and
+                        3.4 (airgap-cam-wipe) — no linux/ submodule
   artifacts/            TWRP template (tracked) + published images (gitignored)
   docs/                 this guide and the detail documents
 ```
@@ -291,15 +294,21 @@ byte-identical before touching hardware.
 
 ## 9. Kernel and memory wipe
 
-The kernel is the same hammerhead 3.4 CAF fork used by `krux-nexus`, branch
-`airgap-cam-wipe` (five topic commits on `origin/lineage-23.2`; see
-`status.md` §8 for the map).  It carries the camera/CPP fixes, the
-kernel-only power-off wipe, USB gadget/adb fixes and the hammerhead board
-fix (volume-key `master-en` plus panic restart; `msm-pm8941.dtsi` stays
-upstream).  The kernel is **GZIP** — no XZ, no KernelSU, no kexec.  Build
-it with `lineageos_hammerhead_defconfig` and the air-gap profile; use
-`zImage-dtb`.  The kernel camera changes are documented in
-[camera.md](camera.md).
+Three hammerhead kernels build from the shared `../linux` tree,
+selected by `--kernel 3.4|6.16|7.3` (default **7.3**, the main
+working kernel; branches `qcom-msm8974-7.3.y-wipe`,
+`qcom-msm8974-6.16.y-wipe`, `airgap-cam-wipe` — see `status.md` §8
+for the map).  The 3.4 CAF fork (same as `krux-nexus`, five topic
+commits on `origin/lineage-23.2`) carries the camera/CPP fixes, the
+kernel-only power-off wipe, USB gadget/adb fixes and the hammerhead
+board fix (volume-key `master-en` plus panic restart;
+`msm-pm8941.dtsi` stays upstream); it builds with
+`lineageos_hammerhead_defconfig` and the air-gap profile, and its
+camera changes are documented in [camera.md](camera.md).  The
+6.16/7.3 kernels build from tracked full-config snapshots with the
+V4L2 camera backend and an equivalent `QCOM_RAM_WIPE` early-boot
+wipe.  All kernels are **GZIP** — no XZ, no KernelSU, no kexec; use
+`zImage-dtb`.
 
 The wipe is **kernel and RAM only**:
 
@@ -333,8 +342,9 @@ The same tree also builds a bare image: experiment kernel + minimal
 initramfs whose `/init` is kern itself (in-process camd), no TWRP and
 no userspace.  Kern-as-PID1 mounts proc/sysfs/devtmpfs/debugfs itself
 (`mount(2)` syscalls; the kernel is built with `CONFIG_DEVTMPFS=y`
-for this variant via a filtered keep-list copy — the shipped kernel
-keeps it off), bridges `/dev/graphics/fb0`, auto-reaps children, and
+for this variant — via a filtered keep-list copy on 3.4, already in
+the 6.16/7.3 snapshots), bridges `/dev/graphics/fb0`, auto-reaps
+children, and
 forks the firmware servant plus (dev builds) a serial shell before
 any threads start.  Build/boot commands: [build.md](build.md);
 current state: [status.md](status.md).
@@ -372,7 +382,7 @@ current state: [status.md](status.md).
   as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
   touched by kern.  Full assessment:
   [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
-* **LPASS/VENUS/QSEECOM (kernel config)**: bare builds strip
+* **LPASS/VENUS/QSEECOM (kernel config)**: 3.4 bare builds strip
   `CONFIG_MSM_PIL_LPASS_QDSP6V5` (audio DSP) and `CONFIG_MSM_PIL_VENUS`
   (video-codec Hexagon) via the generated bare keep-list in
   `scripts/build-image-bare.sh` — bare kern has no client for either,
@@ -536,7 +546,7 @@ fastboot writes the image length and leaves the partition tail
 unchanged, so only the logical digest is deterministic.  The earlier
 `/kern_manifest` component-hash file and the running-source rows were
 dropped: the logical hash is computed at build time and is the image
-identity users compare.  Mainline bare images omit the CPP firmware
+identity users compare.  6.16/7.3 bare images omit the CPP firmware
 (raw CAMSS camera path via the single `camd` daemon; 3.4 keeps it).
 
 **Runtime match proves nothing.**  On an unlocked bootloader the

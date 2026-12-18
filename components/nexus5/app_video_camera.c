@@ -27,8 +27,10 @@
 #include "video.h"
 #ifdef KERN_CAMERA_IN_PROCESS
 #include "kern_camera.h"
-#include "cam_actuator.h"
 #endif
+/* Pure constants (ACT_TOTAL_STEPS et al.): needed by the focus slider
+ * mapping below in both in-process and standalone-daemon builds. */
+#include "cam_actuator.h"
 
 #define CAMD_SOCK "/tmp/kern/camd.sock"
 /* Only the bundled daemon is ever executed.  A /data/kern/camd
@@ -97,10 +99,10 @@ static int read_int_file(const char *path, int def, int lo, int hi) {
  * "clipped" false-triggered the over-top branch on every
  * bright scene (aggressive exp cuts, limit cycle) where the
  * ISP tonemap kept paper below the threshold.  254 disables
- * the clip branch on mainline luma; the proportional level
+ * the clip branch on 6.16/7.3 luma; the proportional level
  * branches handle brightness. */
 #define AE_SATURATED 254
-/* Widened from 12 for the raw-domain mainline luma: at a
+/* Widened from 12 for the raw-domain 6.16/7.3 luma: at a
  * paper-edge framing p95 sits on a bistable boundary and
  * focus/blur jitter moves it by >12, waking AE into full
  * range swings.  20 keeps the lock through that jitter. */

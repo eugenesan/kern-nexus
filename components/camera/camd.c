@@ -43,7 +43,7 @@
 #include <dirent.h>
 #include <signal.h>
 #include <time.h>
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 #include "camd_v4l2.h"
 #endif
 #include <stdarg.h>
@@ -440,8 +440,8 @@ static volatile time_t last_request_at;
 
 static int sensor_set_vts(unsigned int vts)
 {
-#ifdef CAMD_MAINLINE
-	/* No VTS control on the mainline driver yet; idle slowing is
+#ifdef CAMD_V4L2
+	/* No VTS control on the 6.16/7.3 driver yet; idle slowing is
 	 * a no-op there (stream stop handles idle power instead). */
 	(void)vts;
 	return 0;
@@ -477,8 +477,8 @@ static void note_frame_request(void)
  */
 static int sensor_set_exposure_gain(int exp, int gain)
 {
-#ifdef CAMD_MAINLINE
-	/* The mainline driver wraps exposure/gain writes in group
+#ifdef CAMD_V4L2
+	/* The 6.16/7.3 driver wraps exposure/gain writes in group
 	 * hold (0x0104) itself, exactly like the sequence below. */
 	return camd_v4l2_set_exposure_gain(exp, gain);
 #endif
@@ -516,8 +516,8 @@ struct msm_camera_i2c_read_config {
 
 static int sensor_read_reg(uint16_t reg, uint16_t *val)
 {
-#ifdef CAMD_MAINLINE
-	/* Only the exposure/gain readback exists on mainline (via
+#ifdef CAMD_V4L2
+	/* Only the exposure/gain readback exists on 6.16/7.3 (via
 	 * ctrls); anything else reports failure like a dead bus. */
 	{
 		int e = 0, g = 0;
@@ -806,7 +806,7 @@ static int state_read_persist(const char *name, int def, int lo, int hi)
  * register helper reads one byte at a time. */
 static int sensor_read_exposure_gain(int *exp, int *gain)
 {
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	return camd_v4l2_read_exposure_gain(exp, gain);
 #endif
 	uint16_t eh = 0, el = 0, gh = 0, gl = 0;
@@ -1087,7 +1087,7 @@ static pthread_mutex_t frame_mutex = PTHREAD_MUTEX_INITIALIZER;
  */
 #define FULL_CROP 2160
 static int out_w = OUT_W, out_h = OUT_H;	/* published preview */
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 /* Mainline binned mode publishes the centered 1080x1080 window 1:1 in
  * sensor orientation; the display side rotates it once. */
 static int ml_native_crop;
@@ -1800,7 +1800,7 @@ static unsigned long af_sharpness(const unsigned char *p)
 	return s;
 }
 
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 /* Mainline AF sharpness on the native-resolution bounce buffer
  * (LUT'd Bayer greens, before the box downscale): the boxed
  * 720p luma averages away the focus gradient and its noise
@@ -2336,7 +2336,7 @@ static int actuator_fd = -1;
 
 static int actuator_open(void)
 {
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	/* Lazy lens open on first move (see camd_v4l2.c). */
 	return camd_v4l2_actuator_init(7);
 #endif
@@ -2383,7 +2383,7 @@ static int actuator_open(void)
 
 static int actuator_get_info(void)
 {
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	return camd_v4l2_actuator_init(7);
 #endif
 	struct act_cfg cfg;
@@ -2403,7 +2403,7 @@ static int actuator_get_info(void)
 
 static int actuator_set_default(int dest)
 {
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	(void)dest;
 	return 0;
 #endif
@@ -2434,8 +2434,8 @@ static int actuator_set_default(int dest)
 
 static int actuator_set_info(void)
 {
-#ifdef CAMD_MAINLINE
-	/* The mainline dw9714 driver owns the register-init and the
+#ifdef CAMD_V4L2
+	/* The 6.16/7.3 dw9714 driver owns the register-init and the
 	 * code mapping; camd keeps only the step domain. */
 	return 0;
 #endif
@@ -2538,8 +2538,8 @@ static int actuator_move(int step)
 	if (step >= ACT_TOTAL_STEPS)
 		step = ACT_TOTAL_STEPS - 1;
 
-#ifdef CAMD_MAINLINE
-	/* actuator_fd stays -1 on mainline (lazy lens open in
+#ifdef CAMD_V4L2
+	/* actuator_fd stays -1 on 6.16/7.3 (lazy lens open in
 	 * camd_v4l2): the fd check below must not pre-empt this. */
 	{
 		int rc = camd_v4l2_actuator_move(step);
@@ -2593,7 +2593,7 @@ static volatile int server_ready;
 
 static void *server_thread(void *arg)
 {
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	/* Mainline has no MSM session handshake: the client thread
 	 * sets up the media pipeline itself and streams.  This
 	 * thread only releases it. */
@@ -2805,9 +2805,9 @@ static void *client_thread(void *arg)
 		struct timespec ts = { 0, 20 * 1000 * 1000 };
 		nanosleep(&ts, NULL);
 	}
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	if (camd_v4l2_open(width, height) < 0) {
-		printf("[client] mainline pipeline setup failed\n");
+		printf("[client] V4L2 pipeline setup failed\n");
 		return NULL;
 	}
 	fd = camd_v4l2_fd();
@@ -2819,7 +2819,7 @@ static void *client_thread(void *arg)
 	 * snapshot) instead of forcing its own defaults, and the
 	 * first AE apply with unchanged values does not abort AF. */
 	camd_v4l2_read_exposure_gain(&cam_exposure, &cam_gain);
-	printf("[client] mainline pipeline up -- waiting for a frame\n");
+	printf("[client] V4L2 pipeline up -- waiting for a frame\n");
 	fflush(stdout);
 	{
 		int qi;
@@ -2987,7 +2987,7 @@ static void *client_thread(void *arg)
 	}
 	printf("[client] STREAMON ok -- waiting for a frame\n");
 	fflush(stdout);
-#endif /* CAMD_MAINLINE setup vs 3.4 setup */
+#endif /* CAMD_V4L2 setup vs 3.4 setup */
 	static unsigned last_requests;
 	static int idle;
 	static int no_frame;
@@ -3007,7 +3007,7 @@ static void *client_thread(void *arg)
 		int r;
 		int cfg_ok = 0;
 		uint64_t p0 = now_ns(), p1 = 0, p2 = 0, p3 = 0;
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 		p1 = p2 = p3 = p0; /* skipped ISP/CPP blocks leave them stale */
 #endif
 		uint64_t p4 = 0, p5 = 0, p5a = 0, p6 = 0, p7 = 0;
@@ -3063,7 +3063,7 @@ static void *client_thread(void *arg)
 		 * fixed in the kernel, not by starving the pipeline.
 		 */
 
-#ifndef CAMD_MAINLINE
+#ifndef CAMD_V4L2
 		/* The vendor's per-frame order: the chromatrix goes to
 		 * the CPP first (it carries the frame's buffer
 		 * addresses, which change), then the ISP's register
@@ -3128,7 +3128,7 @@ static void *client_thread(void *arg)
 			}
 		}
 		p3 = now_ns();
-#endif /* !CAMD_MAINLINE per-frame ISP/CPP cycle */
+#endif /* !CAMD_V4L2 per-frame ISP/CPP cycle */
 		r = poll(&pfd, 1, 2000);
 		if (r <= 0) {
 			/*
@@ -3169,7 +3169,7 @@ static void *client_thread(void *arg)
 		no_frame = 0;
 		p4 = now_ns();
 		{
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 			int midx = -1;
 			unsigned mseq = 0, mused = 0;
 			uint64_t mts_ns = 0;
@@ -3277,7 +3277,7 @@ static void *client_thread(void *arg)
 			 * the resume.
 			 */
 			if (!idle) {
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 				/* Packed RAW10 -> 8-bit Bayer staging
 				 * (stride == width), the layout the
 				 * bounce/demosaic below expects. */
@@ -3347,7 +3347,7 @@ static void *client_thread(void *arg)
 						       (size_t)(out_w / 2) *
 						       (out_h / 2) * 2);
 				}
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 				if (ml_native_crop) {
 					/* Center 1080x1080 crop, sensor
 					 * orientation, 1:1 luma: green sites
@@ -3424,7 +3424,7 @@ static void *client_thread(void *arg)
 								memset(mid, 0,
 								       (size_t)out_h * out_w * 2);
 							}
-#ifndef CAMD_MAINLINE
+#ifndef CAMD_V4L2
 							if (!two &&
 							    isp_stream_src !=
 							    PIX_VIEWFINDER) {
@@ -3512,7 +3512,7 @@ static void *client_thread(void *arg)
 											  r1[sx2] + r1[sx2 + 1]) >> 2);
 									}
 								}
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 							} else if (!two) {
 								/* Fused green-only box: average
 								 * the green sites in each output
@@ -3805,8 +3805,8 @@ static void *client_thread(void *arg)
 						starve = 0;
 					}
 					latest_mean = (int)s;
-#ifdef CAMD_MAINLINE
-					/* No CPP dark copies exist on mainline:
+#ifdef CAMD_V4L2
+					/* No CPP dark copies exist on 6.16/7.3:
 					 * every processed frame is the real one.
 					 * The luma gate above would withhold
 					 * frames whenever AE darkens the scene,
@@ -3886,14 +3886,14 @@ static void *client_thread(void *arg)
 					 * configured; the sweep overrides it. */
 					focus_step = -1;
 					/* The already-sharp shortcut is 3.4-only.  On
-					 * mainline its contrast reference belongs to
+					 * 6.16/7.3 its contrast reference belongs to
 					 * the previous scene/exposure: after
 					 * repointing it kept a wrong step for tens
 					 * of seconds (measured 140% and 99.8% "of
-					 * best" at a blurred hold).  Mainline goes
-					 * straight to local fine below, which
+					 * best" at a blurred hold).  The V4L2 path
+					 * goes straight to local fine below, which
 					 * detects flatness itself and escalates. */
-#ifndef CAMD_MAINLINE
+#ifndef CAMD_V4L2
 					if (!refocus_full && last_focus_step >= 0 &&
 					    af_best_contrast > 0) {
 						/* Is the lens still where it was?
@@ -4164,7 +4164,7 @@ static void *client_thread(void *arg)
 				}
 			}
 proc_done:
-#ifndef CAMD_MAINLINE
+#ifndef CAMD_V4L2
 			if (p_y != MAP_FAILED) munmap(p_y, y_sz);
 			if (p_uv != MAP_FAILED) munmap(p_uv, uv_sz);
 #endif
@@ -4187,7 +4187,7 @@ proc_done:
 		p6 = now_ns();
 
 		/* re-queue the buffer */
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 		if (camd_v4l2_qbuf(buf.index) < 0) {
 			qfail++;
 			if (qfail <= 10 || qfail % 100 == 0)
@@ -4617,10 +4617,10 @@ static void kern_camera_quiesce(void)
 			usleep(100000);
 		}
 	}
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	/* Mainline teardown is a plain STREAMOFF; there is no ISP
 	 * stream/buffer handle to release. */
-	cklog("[QUIESCE] mainline: camd_v4l2_close\n");
+	cklog("[QUIESCE] V4L2: camd_v4l2_close\n");
 	camd_v4l2_close();
 	camd_scrub_frames();
 	kern_camera_log("[camera] quiesce complete, child exiting\n");
@@ -4727,7 +4727,7 @@ static void *ctl_thread(void *arg)
 				 * CCI traffic from this thread fights the
 				 * running stream. */
 				unsigned char r[6];
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 				/* Live-read once if the cache was never seeded
 				 * (ae_start snapshot racing client setup). */
 				if (cam_exposure <= 0)
@@ -4911,7 +4911,7 @@ int main(int argc, char **argv)
 	last_request_at = time(NULL);
 	printf("[stream] idle VTS 0x%04x after %ds (0 disables), idle sleep %d ms\n",
 	       idle_vts, idle_after, idle_sleep_ms);
-#ifndef CAMD_MAINLINE
+#ifndef CAMD_V4L2
 	/*
 	 * The sensor mode is a persistent knob: 0 = the binned 1640x1232
 	 * mode, 1 = the full 3280x2464 mode.  The vendor's preview is a
@@ -4933,7 +4933,7 @@ int main(int argc, char **argv)
 		}
 	}
 #else
-	/* The mainline backend is the CAMIF_RAW equivalent: raw
+	/* The 6.16/7.3 backend is the CAMIF_RAW equivalent: raw
 	 * Bayer with userspace demosaic/downscale.  PIX_VIEWFINDER/
 	 * CPP do not exist there, so always use the raw path.
 	 * The sensor mode follows the persistent "mode" knob, not
@@ -4954,7 +4954,7 @@ int main(int argc, char **argv)
 		wh[0] = cam->width;
 		wh[1] = cam->height;
 	}
-	printf("[mode] MAINLINE: CAMIF_RAW %dx%d (binned=%d)\n",
+	printf("[mode] V4L2: CAMIF_RAW %dx%d (binned=%d)\n",
 	       wh[0], wh[1], cam->binned);
 #endif
 	/*
@@ -4986,7 +4986,7 @@ int main(int argc, char **argv)
 		out_h = 1280;
 		read_stride = 1280;
 	} else if (!cam->binned && (state_read_persist("fov", 0, 0, 1) == 1
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	    || 1 /* whole frame: the centre-crop window reads zoomed */
 #endif
 	    )) {
@@ -5019,7 +5019,7 @@ int main(int argc, char **argv)
 		out_w = OUT_W;
 		out_h = OUT_H;
 		read_stride = cam->width;
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 		/* Mainline binned: publish the centered 1080x1080 window
 		 * 1:1 in sensor orientation (no downscale, no rotation
 		 * here).  The display side applies the single upright
@@ -5111,12 +5111,12 @@ int main(int argc, char **argv)
 	printf("=== camera: %s (%s, subdev %s) ===\n", cam->name,
 	       cam->sensor_node, cam->sensor_subdev);
 
-#ifdef CAMD_MAINLINE
+#ifdef CAMD_V4L2
 	/* The sensor subdev is opened by the ml backend during
 	 * pipeline setup (links + formats + ctrls).  sensor_fd
 	 * stays unused there: every register access goes through
 	 * camd_v4l2 controls. */
-	printf("[sensor] mainline backend (subdev via camd_v4l2)\n");
+	printf("[sensor] V4L2 backend (subdev via camd_v4l2)\n");
 #else
 	sensor_fd = open(cam->sensor_subdev, O_RDWR);
 	if (sensor_fd < 0) {

@@ -59,7 +59,7 @@ static void *s_fb_map;
 static size_t s_fb_size;
 static uint32_t s_fb_stride;
 static uint32_t s_fb_w, s_fb_h;
-/* Set when MSMFB_DISPLAY_COMMIT proves unsupported (mainline fbdev
+/* Set when MSMFB_DISPLAY_COMMIT proves unsupported (6.16/7.3 fbdev
  * emulation): no mdss pipe-format quirk, so flush needs no R/B swap. */
 static int s_msmfb_gone;
 
@@ -92,7 +92,7 @@ static void write_int_file(const char *path, int value) {
 
 /* Mainline-kernel fallbacks (no-ops on the 3.4 kernel, where the
  * historic paths/names win because they are tried first): device
- * nodes and sysfs names differ between 3.4 and mainline. */
+ * nodes and sysfs names differ between 3.4 and 6.16/7.3. */
 static const char *find_input_node(const char *name_substr,
                                    const char *fallback) {
   static char pathbuf[64];
@@ -345,7 +345,7 @@ void bsp_display_blit_l8_rot90cw(const unsigned char *src, int src_w,
 /* Unbind fbcon from fb0 (where present): kernel printk would
  * otherwise be drawn onto the panel behind kern's UI.  Kern never
  * uses tty0/fbcon (serial console only), so unbinding loses
- * nothing; on mainline kern builds fbcon is compiled out
+ * nothing; on 6.16/7.3 kern builds fbcon is compiled out
  * (CONFIG_FRAMEBUFFER_CONSOLE=n) and this is a no-op. */
 static void unbind_fbcon(void) {
   int i;
@@ -436,7 +436,7 @@ esp_err_t bsp_display_brightness_set(int pct) {
    * linear, so kern's 10% slider minimum (25/255) is below the
    * visible threshold and 50% reads like ~25% on 3.4's mdss LED
    * mapping (operator-verified on 6.16). Apply a sqrt curve on
-   * the mainline class path only, with a 1/4-scale floor for
+   * the 6.16/7.3 class path only, with a 1/4-scale floor for
    * nonzero percentages; intentional off goes through
    * bsp_display_backlight_off (class 0), not through here. */
   if (pct > 0 && bl_bright &&
@@ -511,7 +511,7 @@ esp_err_t bsp_display_backlight_off(void) {
       write_int_file(bl, 0);
     /* Mainline fbdev/DRM: a black frame with the backlight off still
      * keeps the panel powered and the MDP/DSI clocks running.  Power
-     * the display pipeline down too; mainline unblank restores DSI and
+     * the display pipeline down too; 6.16/7.3 unblank restores DSI and
      * MDSS cleanly (verified on device: mdss genpd suspends and DSI
      * clocks/rails turn off).  3.4 uses the LED path above and must
      * not take this path (FBIOBLANK powerdown breaks its commits). */

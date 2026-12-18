@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Build the hammerhead kernel with the kern-nexus patch set and profiles.
+# Build the hammerhead 3.4 kernel with the kern-nexus patch set and
+# profiles, from the shared ../linux tree (branch airgap-cam-wipe).
+# The 6.16/7.3 kernels build with scripts/build-kernel-modern.sh.
 #
-#   bash scripts/build-kernel.sh [--no-wipe|--wipe] [builder options]
+#   bash scripts/build-kernel.sh [--kernel 3.4] [--no-wipe|--wipe] [builder options]
 #   KERNEL_OUT=/path/to/ko bash scripts/build-kernel.sh --no-wipe
 #   bash scripts/build-kernel.sh --clean [--no-wipe|--wipe]
 #       --clean wipes the kernel output dir (default
 #       $KERN_NEXUS_BUILD/ko) before configuring, for a from-scratch
 #       kernel build without manual rm.
+#
+# The source tree is ${KERNEL_TREE:-../linux} checked out at
+# airgap-cam-wipe (scripts/kernel-common.sh validates; switch with
+# `git -C ../linux switch airgap-cam-wipe`).
 #
 # Single entry point: the kern-nexus preamble (defaults: tree, output
 # dir, wipe selection, keep-lists) followed by the air-gap builder body
@@ -23,19 +29,52 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NO_WIPE="${KERN_WIPE:-1}"
 CLEAN=0
 REST=()
+KERNEL_KIND_ARG="${KERN_KERNEL:-3.4}"
 for arg in "$@"; do
     case "$arg" in
         --no-wipe) NO_WIPE=0 ;;
         --wipe)    NO_WIPE=1 ;;
         --clean) CLEAN=1 ;;
+        --kernel) ;;
+        --kernel=*) KERNEL_KIND_ARG="${arg#*=}" ;;
         *)         REST+=("$arg") ;;
     esac
 done
+# --kernel <value> (separate word): the value sits in REST; lift it out.
+REST2=()
+prev=""
+for arg in "${REST[@]}"; do
+    if [ "$prev" = "--kernel" ]; then
+        KERNEL_KIND_ARG="$arg"
+    elif [ "$arg" != "--kernel" ]; then
+        REST2+=("$arg")
+    fi
+    prev="$arg"
+done
+REST=("${REST2[@]}")
 
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
+source "$ROOT/scripts/kernel-common.sh"
 
-TREE="${KERNEL_TREE:-$ROOT/linux}"
+kernel_kind_normalize "$KERNEL_KIND_ARG" || exit 2
+if [ "$KERNEL_KIND" != "3.4" ]; then
+    echo "build-kernel: --kernel $KERNEL_KIND_ARG builds with scripts/build-kernel-modern.sh" >&2
+    exit 2
+fi
+KERNEL_KIND="3.4" KERNEL_BRANCH="airgap-cam-wipe"
+# Validate the shared tree unless the caller passes an explicit
+# --tree to the builder body below (then the body owns the check).
+HAS_TREE_ARG=0
+for arg in "${REST[@]}"; do
+    case "$arg" in --tree|--tree=*) HAS_TREE_ARG=1 ;; esac
+done
+if [ "$HAS_TREE_ARG" = "0" ]; then
+    kernel_resolve_tree "3.4" || exit 1
+    TREE="$KERNEL_TREE"
+else
+    TREE="${KERNEL_TREE:-$ROOT/../linux}"
+fi
 OUT="${KERNEL_OUT:-$KERN_NEXUS_BUILD/ko}"
 PROFILE="${PROFILE:-$ROOT/components/linux/profiles/hammerhead.list}"
 KEEPLISTS="${KEEPLISTS:-$ROOT/components/linux/profiles/hammerhead-keep.list}"
@@ -46,8 +85,8 @@ JOBS="${JOBS:-$(nproc)}"
 
 if [ ! -f "$TREE/Makefile" ]; then
     echo "kernel: no tree at $TREE" >&2
-    echo "kernel: the linux submodule (branch airgap-cam-wipe) is required:" >&2
-    echo "kernel:   git submodule update --init linux" >&2
+    echo "kernel: the shared ../linux checkout (branch airgap-cam-wipe) is required:" >&2
+    echo "kernel:   git -C $TREE switch airgap-cam-wipe   # or set KERNEL_TREE" >&2
     exit 1
 fi
 
@@ -221,7 +260,7 @@ info() { echo "   ..  $*"; }
 # ================================================================ 1. locate
 step "1. locate the kernel tree"
 if [ -z "$TREE" ]; then
-    for c in "$here/../linux" \
+    for c in "$here/../../linux" \
              "$here/../standalone/vendor/android_kernel_lge_hammerhead" \
              "$here/../android_kernel_lge_hammerhead" \
              "$here/../kernel" \
@@ -274,7 +313,7 @@ ok "${DEFCONFIG#$TREE/}"
 step "3. find the toolchain"
 if [ -z "$PREBUILTS" ]; then
     # The AOSP prebuilt lives with the other toolchains now.
-    for c in "$here/../linux" "$here/../standalone/vendor/toolchain" "$$here/../standalone/vendor/toolchain/prebuilts" \
+    for c in "$here/../../linux" "$here/../standalone/vendor/toolchain" "$$here/../standalone/vendor/toolchain/prebuilts" \
              "$TREE/../prebuilts" "$HOME/prebuilts" "$TREE/prebuilts" /usr; do
         [ -d "$c" ] && { PREBUILTS="$(cd "$c" && pwd)"; break; }
     done
@@ -461,21 +500,29 @@ ok "$JOBS parallel jobs, output in $OUT"
 # any `make -C <tree>` WITHOUT O=, which is exactly what the config
 # re-resolution used to do before it was fixed.
 #
-# So: check first, and say plainly how to undo it. The tree is a git checkout,
-# so `git clean -xdff` restores it exactly -- `make mrproper` would also work
-# but touches more.
-if [ -d "$TREE/.git" ] && command -v git >/dev/null 2>&1; then
-    dirty=$(cd "$TREE" && git clean -xdff --dry-run 2>/dev/null | head -20)
-    if [ -n "$dirty" ]; then
+# So: check first, and say plainly how to undo it. The tree is the
+# SHARED ../linux checkout (also used by other sessions/projects), so
+# never `git clean` it blindly: refuse only on tracked modifications
+# (kernel_resolve_tree already does unless --tree overrode it) and
+# warn about untracked files, which may belong to someone else.
+# Ignored in-tree build artifacts still trip the kernel's own O=
+# cleanliness check with its own message.
+if command -v git >/dev/null 2>&1 && git -C "$TREE" rev-parse --git-dir >/dev/null 2>&1; then
+    tracked_dirty=$(git -C "$TREE" status --porcelain --untracked-files=no)
+    if [ -n "$tracked_dirty" ]; then
         echo ""
-        echo "   !! the kernel source tree is not clean:"
-        echo "$dirty" | sed 's/^/        /'
+        echo "   !! the kernel source tree has tracked modifications:"
+        echo "$tracked_dirty" | head -20 | sed 's/^/        /'
         echo ""
-        echo "      Out-of-tree builds refuse to run on a dirty tree. To fix:"
-        echo "        (cd \"$TREE\" && git clean -xdff)"
-        echo ""
-        echo "      Nothing tracked by git is touched by that command."
+        echo "      Commit or stash them in $TREE first (or set KERNEL_ALLOW_DIRTY=1)."
         die "kernel source tree is dirty"
+    fi
+    untracked=$(git -C "$TREE" status --porcelain --untracked-files=normal | grep '^??' | head -20)
+    if [ -n "$untracked" ]; then
+        echo ""
+        echo "   .. untracked files in the shared kernel tree (left alone):"
+        echo "$untracked" | sed 's/^/        /'
+        echo ""
     fi
 fi
 

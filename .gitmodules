@@ -2,7 +2,3 @@
 	path = kern
 	url = git@github.com:eugenesan/kern.git
 	branch = master
-[submodule "linux"]
-	path = linux
-	url = https://github.com/eugenesan/android_kernel_lge_hammerhead.git
-	branch = airgap-cam-wipe

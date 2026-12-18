@@ -1,7 +1,8 @@
 /*
- * camd_v4l2.h -- mainline (V4L2/media-controller) transport for camd.
+ * camd_v4l2.h -- V4L2/media-controller transport for camd on the
+ * 6.16/7.3 kernels.
  *
- * Built only with CAMD_MAINLINE; camd.c's 3.4 (MSM) transport is
+ * Built only with CAMD_V4L2; camd.c's 3.4 (MSM) transport is
  * untouched when the define is absent.  This TU uses the system
  * <linux/videodev2.h> ABI and therefore must not be included from
  * files that use camd's v4l2_caf.h shim (3.4 layouts).
@@ -43,7 +44,7 @@ unsigned char *camd_v4l2_unpack8(int index);
 
 /* Sensor exposure/gain via V4L2 ctrls on the sensor subdev.  Values
  * are the IMX179 register values (exposure lines, analogue gain);
- * the mainline driver wraps writes in group hold. */
+ * the 6.16/7.3 driver wraps writes in group hold. */
 int camd_v4l2_set_exposure_gain(int exp, int gain);
 int camd_v4l2_read_exposure_gain(int *exp, int *gain);
 

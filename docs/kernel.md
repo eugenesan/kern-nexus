@@ -9,9 +9,22 @@
 * head: `airgap-cam-wipe` topic commits on `origin/lineage-23.2` (`59eb6b5`)
   — exact current/backup tips and rollback commands: `status.md` §8
 * base for the patch series: `lineage-23.2`
-* source: `linux/` submodule, branch `airgap-cam-wipe` on
-  `origin/lineage-23.2` (five topic commits: camera, wipe, usb,
-  board, config); defconfig/profiles in `components/linux/`
+* source: the shared `../linux` tree (`KERNEL_TREE`), branch
+  `airgap-cam-wipe` on `origin/lineage-23.2` (five topic commits:
+  camera, wipe, usb, board, config); defconfig/profiles in
+  `components/linux/`.  There is no in-tree `linux/` submodule.
+
+The same shared tree also carries the 6.16 and 7.3 hammerhead kernels
+on branches `qcom-msm8974-6.16.y-wipe` and
+`qcom-msm8974-7.3.y-wipe` (7.3 is the main working/default kernel).
+They build with `scripts/build-kernel-modern.sh` from the tracked
+full-config snapshots `components/linux/profiles/msm8974-kern-7.3.config`
+/ `msm8974-kern-6.16.config`; their power-off wipe is the
+`QCOM_RAM_WIPE` mechanism (marker at `0x100f0000`, recovery reboot,
+early-boot wipe, power off before userspace) rather than the 3.4
+`MEMORY_WIPE` design below, with the same user-visible flow.  The
+rest of this document describes the 3.4 kernel; see `build.md` §2 for
+kernel selection and `components/linux/README.md` for the profiles.
 
 The patch series includes:
 
@@ -175,10 +188,15 @@ bash scripts/build-kernel.sh
 # -> /tmp/kern-nexus/ko/arch/arm/boot/zImage-dtb
 ```
 
-The script requires the `linux/` submodule (branch `airgap-cam-wipe`);
-if it is missing it stops with the `git submodule update --init linux`
-hint.  `KERNEL_OUT` selects another output directory.  The output must be
-on disk, not `/tmp` (tmpfs).
+The script requires the shared `../linux` tree checked out on branch
+`airgap-cam-wipe` (`git -C ../linux switch airgap-cam-wipe`); it
+validates the branch/tip and refuses tracked modifications
+(`scripts/kernel-common.sh`, `KERNEL_ALLOW_DIRTY=1` overrides).
+`KERNEL_OUT` selects another output directory.  The output must be
+on disk, not `/tmp` (tmpfs).  For 6.16/7.3 use
+`scripts/build-kernel-modern.sh --kernel 6.16|7.3` instead (output
+`$KERN_NEXUS_BUILD/ko-<kind>/...`), with the shared tree switched to
+`qcom-msm8974-<kind>.y-wipe`.
 
 The kernel and ramdisk are packed by `scripts/build-image-recovery.sh` using the
 TWRP template.  The image is gzip.

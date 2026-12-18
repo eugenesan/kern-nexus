@@ -14,8 +14,8 @@ to `artifacts/`:
 sudo apt install build-essential cmake libsdl2-dev libmbedtls-dev zlib1g-dev \
   gcc-arm-linux-gnueabihf cpio xz-utils bc flex bison   # see §1 for the full list
 bash scripts/build-all.sh
-# -> artifacts/kern-nexus-bare-dev.img       (no-wipe kernel, shell; fastboot boot only)
-# -> artifacts/kern-nexus-bare-release.img   (wipe kernel, sealed; flash to recovery)
+# -> artifacts/kern-nexus-bare-dev.img       (7.3 default kernel, shell; fastboot boot only)
+# -> artifacts/kern-nexus-bare-release.img   (7.3 wipe kernel, sealed; flash to recovery)
 # -> artifacts/kern_simulator                (host simulator, PC/SC backend ON)
 
 bash scripts/run-simulator.sh                # simulator, default 540x960
@@ -82,7 +82,7 @@ parse/match were removed; Analyze Device shows only the whole-device
 fingerprint, the partition/logical hashes, the kern-files hash, the
 boot reason parsed from `/proc/cmdline`, the pre-clear BCB request
 snapshotted to `/tmp/kern/bcb.bin`, and a boot hint derived from both.
-Mainline bare images also omit the CPP firmware (raw CAMSS camera path
+6.16/7.3 bare images also omit the CPP firmware (raw CAMSS camera path
 via the single `camd` daemon; 3.4 keeps the firmware file in the ramdisk
 for its CPP camera path).
 
@@ -191,75 +191,87 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 
 ## 2. Kernel
 
-The default kernel is the hammerhead 3.4 CAF tree (`linux/` submodule,
-branch `airgap-cam-wipe` on `origin/lineage-23.2`: camera/CPP, wipe, USB
-and board commits), configured by the tree defconfig plus
-`components/linux/profiles/` (see `components/linux/README.md`).
+All kernels build from the one shared kernel tree at `../linux`
+(override with `KERNEL_TREE`), checked out on the branch for the
+selected kernel.  The build scripts validate that (`scripts/kernel-common.sh`):
+the tree's `HEAD` must be the tip of the kernel's branch and carry no
+tracked modifications, so switch it explicitly when changing kernels:
 
-The same image builders can also build **mainline** bare images
-(`--kernel mainline` / `KERN_KERNEL=mainline`).  The mainline kernel
-tree lives outside this repo at `../linux` by default (shared mainline
-repo; branch `hammerhead/7.3`, with `hammerhead/6.16` also in the same
-tree, or override with `KERNEL_MAINLINE_TREE`); its build uses the full
-7.3 config snapshot
-`components/linux/profiles/hammerhead-mainline.config` via
-`scripts/build-kernel-mainline.sh` (refresh with `save-config`; the
-archived 6.16 snapshot is
-`components/linux/profiles/hammerhead-mainline-6.16.config`), and
-the bare builder enables `KERN_CAM_MAINLINE=ON`, uses a ttyMSM0 +
-earlycon boot cmdline and separate output paths, publishing
-`artifacts/kern-nexus-bare-mainline-dev.img` and
-`artifacts/kern-nexus-bare-mainline-release.img`.  Mainline `--release`
-is the recovery-installed wipe image (no shell/busybox shell, gate
-enabled, config guarded for `QCOM_RAM_WIPE`); its full recovery-flashed
-wipe cycle has been verified on-device.  3.4 images are never
-overwritten by mainline builds.  Note the mainline dev kernel arms the
-`/sys/kernel/wipe/arm` marker at kern start, so a normal
-reboot/poweroff without an explicit `wipe=test` will make the next
-wipe-capable boot wipe and power off.
+| kernel | branch in `../linux` | builder | config |
+|---|---|---|---|
+| **7.3** (default, main working kernel) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/profiles/msm8974-kern-7.3.config` |
+| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/profiles/msm8974-kern-6.16.config` |
+| 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`: camera/CPP, wipe, USB, board) | `scripts/build-kernel.sh` | tree defconfig + `components/linux/profiles/` |
+
+There is no in-tree `linux/` submodule any more.  Select the kernel
+with `--kernel 3.4|6.16|7.3` (branch names work too) or `KERN_KERNEL`;
+the default is **7.3**.  6.16/7.3 builds use the tracked full-config
+snapshots (refresh with `build-kernel-modern.sh save-config`), enable
+`KERN_CAM_V4L2=ON` (the V4L2/media-controller `camd_v4l2.c` transport),
+use a ttyMSM0 + earlycon boot cmdline, and force the early-boot wipe
+symbols (`QCOM_RAM_WIPE`, `QCOM_RAM_WIPE_ON_POWEROFF`,
+`SYSCON_REBOOT_MODE`) on top of the snapshot copy — both dev and
+release variants carry the wipe on 6.16/7.3 (dev is still only ever
+`fastboot boot`ed; note the dev kernel arms the `/sys/kernel/wipe/arm`
+marker at kern start, so a normal reboot/poweroff without an explicit
+`wipe=test` will make the next wipe-capable boot wipe and power off).
+7.3 publishes the canonical
+`artifacts/kern-nexus-bare-{dev,release}.img`; 6.16 and 3.4 publish
+`artifacts/kern-nexus-bare-{6.16,3.4}-{dev,release}.img` so they never
+clobber the 7.3 release image.  6.16/7.3 `--release` is the
+recovery-installed wipe image (no shell/busybox shell, gate enabled,
+config guarded for `QCOM_RAM_WIPE`); its full recovery-flashed wipe
+cycle has been verified on-device.  See `components/linux/README.md`
+and `kernel.md`.
 
 ```sh
-# 3.4 (default): dev + release bare images
+# 7.3 (default): dev + release bare images
 bash scripts/build-image-bare.sh --dev
 bash scripts/build-image-bare.sh --release
 
-# mainline bare dev/release images (kernel tree default ../linux)
-bash scripts/build-image-bare.sh --dev --kernel mainline
-bash scripts/build-image-bare.sh --release --kernel mainline
+# 6.16 / 3.4 bare dev/release images
+bash scripts/build-image-bare.sh --dev --kernel 6.16
+bash scripts/build-image-bare.sh --release --kernel 6.16
+bash scripts/build-image-bare.sh --dev --kernel 3.4
+bash scripts/build-image-bare.sh --release --kernel 3.4
 ```
 
-The mainline build creates `ko-mainline-bare/`, `nexus5-bare-mainline/`,
-`kern-nexus-bare-mainline` and
-`boot-kern-bare-mainline-{dev,release}.img` under `$KERN_NEXUS_BUILD`,
-and `scripts/build-all.sh --kernel mainline` builds both images (plus
-deps, host tests and simulator) without the 3.4 pair.
+Non-default kernels suffix their build outputs (`ko-bare-6.16/`,
+`nexus5-bare-6.16/`, `kern-nexus-bare-6.16`,
+`boot-kern-bare-6.16-{dev,release}.img`, likewise `-3.4`) under
+`$KERN_NEXUS_BUILD`; 7.3 keeps the unsuffixed `ko-bare/`,
+`nexus5-bare/`, `kern-nexus-bare`, `boot-kern-bare-{dev,release}.img`.
+`scripts/build-all.sh --kernel <kind>` (default 7.3) builds both
+images for that kernel plus deps, host tests and simulator.
 
 ```sh
-bash scripts/build-kernel.sh            # wipe-enabled (release default)
+bash scripts/build-kernel.sh            # 3.4, wipe-enabled (release default)
 # -> $KERN_NEXUS_BUILD/ko/arch/arm/boot/zImage-dtb
 #    (default: /tmp/kern-nexus/artifacts/build/ko/...)
 
 # Development: no RAM wipe on poweroff (no second boot / power-off).
 bash scripts/build-kernel.sh --no-wipe
 # from-scratch kernel build: add --clean (wipes only the ko dir)
+
+bash scripts/build-kernel-modern.sh                 # 7.3 (default) -> $KERN_NEXUS_BUILD/ko-7.3/...
+bash scripts/build-kernel-modern.sh --kernel 6.16   # -> $KERN_NEXUS_BUILD/ko-6.16/...
 ```
 
-> **Heavy development: build with WIPE disabled.**  With the wipe enabled
-> (the release default), a power-off request enters the wipe-reboot path
-> and the phone ends up powered off — painful during reboot-heavy test
-> loops.  For day-to-day development use the `--no-wipe` kernel above
-> (`KERN_WIPE=0 bash scripts/build-kernel.sh`); bare-dev images are
-> no-wipe by construction.
-> The switch is kernel-side (`CONFIG_MEMORY_WIPE*` off via
-> `hammerhead-dev-nowipe.list`); kern itself has no wipe toggle.  The
-> build prints and verifies the mode; publish/ship only wipe-enabled
-> images.
+> **Heavy development (3.4): build with WIPE disabled.**  With the wipe
+> enabled (the release default), a power-off request enters the
+> wipe-reboot path and the phone ends up powered off — painful during
+> reboot-heavy test loops.  For day-to-day 3.4 development use the
+> `--no-wipe` kernel above (`KERN_WIPE=0 bash scripts/build-kernel.sh`);
+> 3.4 bare-dev images are no-wipe by construction.  The switch is
+> kernel-side (`CONFIG_MEMORY_WIPE*` off via `hammerhead-dev-nowipe.list`);
+> kern itself has no wipe toggle.  The build prints and verifies the
+> mode; publish/ship only wipe-enabled images.  The 6.16/7.3 kernels
+> carry the wipe in both dev and release configs — their dev images
+> are `fastboot boot` test images only, never flashed.
 
-The script:
+The 3.4 script:
 
-1. uses `linux/` if it is a kernel tree; otherwise clones
-   `eugenesan/android_kernel_lge_hammerhead` branch `airgap-cam-wipe`
-   (or applies the patch to a `lineage-23.2` tree);
+1. requires the shared `../linux` tree on branch `airgap-cam-wipe`;
 2. runs `lineageos_hammerhead_defconfig`;
 3. applies `components/linux/profiles/hammerhead.list` and the keep-list;
 4. verifies nothing re-enabled the radios;
@@ -306,14 +318,14 @@ The CMake target compiles:
 It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.
 
 `scripts/build-camd.sh` builds the camera daemon as `camd` for both
-kernels: `camd.c` is the daemon and mainline builds compile the V4L2
-transport `camd_v4l2.c` into the same binary (no separate `camd-ml`
-binary/name).  `build-image-recovery.sh` bundles it as
-`/opt/kern/camd` next to kern and the CPP firmware.  `build-all.sh` runs
-mbedTLS, zlib, kern, camd, the host tests, the bare dev+release images
-and the simulator in order (`--recovery` adds the deprecated recovery
-dev image), which is the way to prove the tree still builds from
-scratch.
+kernel families: `camd.c` is the daemon and 6.16/7.3 builds compile
+the V4L2 transport `camd_v4l2.c` into the same binary (no separate
+binary/name; select with `KERN_CAM_V4L2=1`/`CAMD_V4L2=1`).
+`build-image-recovery.sh` bundles it as `/opt/kern/camd` next to kern
+and the CPP firmware.  `build-all.sh` runs mbedTLS, zlib, kern, camd,
+the host tests, the bare dev+release images and the simulator in
+order (`--recovery` adds the deprecated 3.4 recovery dev image),
+which is the way to prove the tree still builds from scratch.
 
 ### Bare variant (shipping form)
 
@@ -324,9 +336,9 @@ the delivered signer form; the recovery variant above is dev-only and
 deprecated.
 
 ```sh
-bash scripts/build-image-bare.sh --dev        # shell+busybox, no-wipe kernel (default)
-bash scripts/build-image-bare.sh --release    # no shell, no busybox, wipe kernel
-# -> artifacts/kern-nexus-bare-{dev,release}.img (published)
+bash scripts/build-image-bare.sh --dev        # shell+busybox, 7.3 kernel (default)
+bash scripts/build-image-bare.sh --release    # no shell, 7.3 wipe kernel
+# -> artifacts/kern-nexus-bare-{dev,release}.img (published; 7.3)
 ```
 
 Dev is for `fastboot boot` testing only (never flash it anywhere);
@@ -334,9 +346,10 @@ release is the image flashed to `recovery`.  The bare build differs
 from the recovery build above in four ways: `KERN_BARE_INIT=1`
 (kern as PID 1), camd compiled **in-process** (`KERN_CAMERA_IN_PROCESS=ON`
 — no external `camd` binary in the ramdisk), `KERN_BARE_SHELL` (dev
-on, release off), and `KERN_BARE_WIPE` (dev off, release on; the
-script builds/verifies the matching `ko-bare` kernel config either
-way).  Dev autostarts by default (skips the Vol+ gate;
+on, release off), and `KERN_BARE_WIPE` (3.4: dev off, release on;
+6.16/7.3: wipe in both variants; the script builds/verifies the
+matching `ko-bare` kernel config either way).  Dev autostarts by
+default (skips the Vol+ gate;
 `--no-autostart` or `KERN_BARE_AUTOSTART=0` re-enables it).  Knobs:
 `--no-busybox`, `--no-publish`, env `KERN_BARE_PERSIST=cache|userdata|ramfs`,
 `KERN_BARE_GATE_MS=<n>`, `KERN_CAM_VERBOSE=1`, `SKIP_KERNEL=1` /
@@ -528,9 +541,9 @@ devmode image.)
 `design.md` §10):
 
 ```sh
-bash scripts/build-image-bare.sh --dev        # shell+busybox, no-wipe kernel (default)
-bash scripts/build-image-bare.sh --release    # no shell, no busybox, wipe kernel
-# -> artifacts/kern-nexus-bare-{dev,release}.img (published)
+bash scripts/build-image-bare.sh --dev        # shell+busybox, 7.3 kernel (default)
+bash scripts/build-image-bare.sh --release    # no shell, no busybox, 7.3 wipe kernel
+# -> artifacts/kern-nexus-bare-{dev,release}.img (published; 7.3)
 ```
 
 Dev is for `fastboot boot` testing; release is the one to flash to

@@ -40,7 +40,7 @@ extern bool screensaver_is_active(void);
 extern void session_activity(void);
 extern void session_lock_now(void);
 
-/* Open an evdev node by device-name substring (mainline enumeration
+/* Open an evdev node by device-name substring (6.16/7.3 enumeration
  * order differs from 3.4); fall back to the historic hardcoded node.
  * Returns fd or -1. */
 static int open_input_by_name(const char *substr, const char *fallback) {

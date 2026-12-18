@@ -1,14 +1,20 @@
 # kern-nexus — state of the port
 
-**Date:** 2026-12-09 (masters rebuilt 2026-12-08: sealed-store/pairing parked; Verify Device State + trusted-card identification + pre-power-off fingerprint added; ACM dev console.  Dec 9: seed-entry/keyboard UI tuning finished in the simulator and squashed — see §8).  This is the short, current
+**Date:** 2026-12-17 (unified `../linux` migration landed: 7.3 is the
+main/default kernel, 6.16 + 3.4 retained, `mainline-k1` folded back
+into `master` — see §8.  Earlier: masters rebuilt 2026-12-08:
+sealed-store/pairing parked; Verify Device State + trusted-card
+identification + pre-power-off fingerprint added; ACM dev console.
+Dec 9: seed-entry/keyboard UI tuning finished in the simulator and
+squashed — see §8).  This is the short, current
 picture and the new-session entry point; [design.md](design.md) is the
 design, this document is what is true today.
 
 | | |
 |---|---|
-| outer tree | `master` (`git log -1`) |
-| kern subtree | `kern/master` on `odudex/master` (see `git -C kern log --oneline -1`) |
-| linux subtree | `airgap-cam-wipe` on `origin/lineage-23.2` |
+| outer tree | `master` — `mainline-k1` folded in (see §8) |
+| kern subtree | `kern/master` (see `git -C kern log --oneline -1`; `mainline-k1` folded in, §8) |
+| linux (shared sibling) | `../linux`: **7.3** `qcom-msm8974-7.3.y-wipe` (default), 6.16 `qcom-msm8974-6.16.y-wipe`, 3.4 `airgap-cam-wipe` — no `linux/` submodule |
 | dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
 | release image | `artifacts/kern-nexus-bare-release.img` (published sealed build; recovery is dev-only) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
@@ -25,9 +31,11 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
 `kernel.md`, `camera.md`).  The hard rules in the repo-root
 `AGENTS.md` are canonical when summaries differ:
 
-* LG Nexus 5 (`hammerhead`, ARMv7-A hard-float, Linux 3.4), one static
-  binary.  No Python/MicroPython, no network stack/Wi-Fi/Bluetooth/cellular;
-  NFC is the only wireless interface.
+* LG Nexus 5 (`hammerhead`, ARMv7-A hard-float), one static binary.
+  Kernels build from the shared `../linux` tree: **7.3** default/main,
+  6.16 and 3.4 retained (--kernel; switch the shared checkout's branch,
+  the builders validate it).  No Python/MicroPython, no network
+  stack/Wi-Fi/Bluetooth/cellular; NFC is the only wireless interface.
 * Never flash `boot`.  Dev images are `fastboot boot`ed; the delivered image
   goes to `recovery` (`mmcblk0p20`).  Sealed images hide `adbd`; use
   `start-adb` / `start-serial`.
@@ -56,8 +64,9 @@ bridge + AE/AF in `app_video_camera.c`, main loop); `components/` holds
 `bitcoin` (sighash generator) (`components/xbt/` was dropped);
 `kern/` is the pinned kern fork (our additions: unified sighash in
 `main/core`, Y8 scanner/entropy pages, `main/pages/seedkeeper/*`);
-`components/init-stub/`, `components/linux/`, `scripts/`, `linux/` are
-boot/kernel-patches/build/kernel-tree.
+`components/init-stub/`, `components/linux/`, `scripts/` are
+boot/kernel-patches/build; the kernel tree is the sibling `../linux`
+(no `linux/` submodule).
 `components/camera/re/` is a git-ignored local RE archive — not part of the
 build; read its `README.md`/`STREAM-RESTART.md` before changing the camera
 stream lifecycle.
@@ -77,7 +86,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | kern UI | display (fbdev + MSM commit), touch, keys, PIN/settings in `/data/kern`; physical power button: single-press screensaver toggle (400 ms delayed engage), double-press locks from any screen (design §11) |
 | camera | Y8 960×1280 frames; AE, AF, tap-to-focus, −/+ exposure, exposure/focus sliders; entropy preview with its own −/Focus/+ controls and 1:1 crop |
 | front camera | MT9M114B path exists in camd (`front` argv, kernel programs the sensor) but is **untested/unsafe** — see §2 |
-| in-process camd | `KERN_CAMERA_IN_PROCESS` ON for bare builds: single `camd` daemon linked into kern and exec'd as `--camd`; mainline uses its `camd_v4l2.c` transport in the same binary (no separate camd-ml); sockets unchanged (§5) |
+| in-process camd | `KERN_CAMERA_IN_PROCESS` ON for bare builds: single `camd` daemon linked into kern and exec'd as `--camd`; 6.16/7.3 use its `camd_v4l2.c` transport in the same binary (no separate daemon binary); sockets unchanged (§5) |
 | bare variant | kern-as-PID1 on a bare kernel (merged): self-mounts proc/sysfs/devtmpfs, firmware servant, Vol+ gate, cache `/data`; dev shell+busybox / release shell-less; camera+QR verified (design §10) |
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
@@ -513,7 +522,22 @@ plus trusted-card identification and Verify Device State.
 | outer | `master` (`469314d` + pointer/docs commits) — topic-squashed 2026-12-12, kern pointer now on linearized kern (below) | `ddc26c1` | `backup/master-20261212-pre-squash2` (`68300f0`) |
 | kern | `master` — 18 topic commits directly on `odudex/master` `5494d6b` (regrouped 2026-12-13, then Unload Seed/Mnemonic surgically removed from every tree — Lock supersedes it; final tree = merged tip `563a61c` minus that entry and its now-unused include; cleanup round 3 same day: add-then-remove hunks excised — duplicate Wipe Flash copy in the storage block, home SeedKeeper entry, login-settings About and wallet-settings Device Settings entries, keyboard/sim_flash/home comment final forms pre-applied, power-dialog text/layout finalized in the verify block so PIN/power only adds Lock, volatile helpers moved to the volatile block, SD disablement collected in the fork block (load flash rewrite + scan remount conditional); PN532 NFC stub backend dropped (NFC fork-only: BCM2079x/NCI on Nexus — kernel driver is framed transport only, `CONFIG_NFC` off — plus PC/SC simulator); host-test Makefiles pointed at the installed host mbedTLS instead of the removed submodule). Former PR-branch commits live flat in this history; `master-upstream-*` branches deleted locally (recreate when resubmitting) | `5494d6b` | `backup/master-20261213-pre-surgery` (`1b1f922`); `backup/master-20261213-pre-linearize` (`563a61c`); `backup/master-20261213-pre-cleanup3` (`5083000`) |
 | feature (parked) | `feature/sealed-vault-pairing-20261208` outer `bc02cbf` / kern `403be9d` | — | sealed store + pairing (design §11) |
-| linux | `airgap-cam-wipe` (`591ebb8`) | `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`) |
+| linux (shared `../linux`, not a submodule) | 7.3 `qcom-msm8974-7.3.y-wipe` (`b703d748`, default) / 6.16 `qcom-msm8974-6.16.y-wipe` (`8c5c8f62`) / 3.4 `airgap-cam-wipe` (`39a848f5`) | 3.4 base `origin/lineage-23.2` `59eb6b5` | `airgap-cam-wipe-20261206` (same tip `47ba790`); former in-tree `linux/` submodule removed at integration |
+
+Unified-kernel integration (2026-12-17): the `mainline-k1` branches
+(outer + kern) are folded fast-forward into `master` and deleted
+locally — there is one `master` again.  Kernels are named `3.4` /
+`6.16` / `7.3` (or by branch) via `--kernel`, all built from the
+shared `../linux` tree (`KERNEL_TREE`; switch its branch to match,
+builders validate tip + cleanliness).  7.3 publishes the canonical
+`kern-nexus-bare-{dev,release}.img`; 6.16/3.4 publish
+`kern-nexus-bare-{6.16,3.4}-*.img`.  The old `mainline` selection,
+`KERNEL_MAINLINE_TREE`, `build-kernel-mainline.sh` and the
+`hammerhead-mainline*` config names are gone (contents carried to
+`components/linux/profiles/msm8974-kern-{7.3,6.16}.config`; the 6.16
+snapshot is the kern-nexus wipe-enabled one).  Imported
+`../android-nexus` porting docs live as historic records in
+`docs/android-nexus/`.
 
 Upstream PRs (2026-12-11): all three submitted PRs were declined;
 the UI one with a request to split it. `master-upstream-ui` is

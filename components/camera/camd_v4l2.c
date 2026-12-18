@@ -1,7 +1,8 @@
 /*
- * camd_v4l2.c -- mainline (V4L2/media-controller) transport for camd.
- * See camd_v4l2.h.  Pipeline setup mirrors scripts/camtest.c (the
- * proven hammerhead mainline recipe); everything here is rear
+ * camd_v4l2.c -- V4L2/media-controller transport for camd on the
+ * 6.16/7.3 kernels.  See camd_v4l2.h.  Pipeline setup mirrors
+ * scripts/camtest.c (the proven hammerhead 6.16/7.3 recipe);
+ * everything here is rear
  * camera only (csiphy0 path), binned or full by S_FMT size.
  */
 #define _GNU_SOURCE

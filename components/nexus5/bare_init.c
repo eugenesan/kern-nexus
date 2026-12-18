@@ -102,7 +102,7 @@ static int bare_cmdline_int(const char *key, int def);
  * looped into recovery forever.  Best-effort: absence is not fatal. */
 /* Write a BCB command ("bootloader" -> fastboot, "boot-recovery" ->
  * recovery).  The RESTART2 reason alone does not reliably enter
- * fastboot on mainline (observed: plain Android boot), while the LK
+ * fastboot on 6.16/7.3 (observed: plain Android boot), while the LK
  * bootloader honours the BCB -- the same path Android's own
  * `reboot bootloader` uses on this device. */
 static void bare_bcb_set_command(const char *cmd) {
@@ -828,7 +828,7 @@ static void shell_busybox(int fd) {
   if (pid == 0) {
     /* Give busybox a controlling terminal on this transport.
      * Without one it prints "can't access tty", then dies on
-     * stdin EOF (UART) or stdout EBADF (ACM) — seen on mainline
+     * stdin EOF (UART) or stdout EBADF (ACM) — seen on 6.16/7.3
      * boots; the 3.4 transport happened to already be PID1's
      * ctty.  New session + TIOCSCTTY on the transport fd. */
     setsid();
@@ -1056,7 +1056,7 @@ static void shell_dispatch(int fd, char *line) {
  * and clear O_NONBLOCK.  Canonical mode + echo stay as the tty defaults,
  * so typed lines arrive line-buffered with local echo. */
 static int open_serial(void) {
-  /* 3.4 names the UART ttyHSL0, mainline ttyMSM0. On a fast mainline
+  /* 3.4 names the UART ttyHSL0, 6.16/7.3 ttyMSM0. On a fast 6.16/7.3
    * boot the serial driver probe is deferred and may not have
    * registered when PID1 gets here (observed: "unable to open an
    * initial console" panic when PID1 relied on kernel stdio), so
@@ -1102,7 +1102,7 @@ static int open_serial(void) {
  * shell start so a missing UDC never blocks boot. */
 static int g_acm_tried = 0;
 
-/* Configfs ACM gadget (mainline fallback when the 3.4 android_usb
+/* Configfs ACM gadget (6.16/7.3 fallback when the 3.4 android_usb
  * sysfs is absent).  Idempotent: safe to retry until the UDC binds
  * and /dev/ttyGS0 appears.  Mirrors the rescue-shell gadget setup. */
 static int acm_wr(const char *path, const char *val) {
@@ -1796,12 +1796,12 @@ int bare_init_setup(void) {
   bare_mount("devtmpfs", "/dev", "devtmpfs");
 
   /* Entropy source: the stub prefers /dev/hw_random (3.4 msm_rng),
-   * then /dev/hwrng (mainline qcom,prng), then /dev/urandom.
+   * then /dev/hwrng (6.16/7.3 qcom,prng), then /dev/urandom.
    * The Dec-2026 bring-up unlink of /dev/hwrng (dead misc node,
-   * ENODEV reads, hard abort) is gone: the mainline kernel now
+   * ENODEV reads, hard abort) is gone: the 6.16/7.3 kernel now
    * registers a working hwrng (hwrng_support=true, block enabled
    * at probe, clock on reads; CRNG seeds in ~3 s). Verified under
-   * PID1 on mainline: node present after devtmpfs mount and
+   * PID1 on 6.16/7.3: node present after devtmpfs mount and
    * readable (bare shell `status`/`sh` dd test). */
 
   mkdir("/tmp", 0755);
@@ -1822,7 +1822,7 @@ int bare_init_setup(void) {
 #endif
 
   /* The BSP opens /dev/graphics/fb0 (a ueventd symlink under TWRP);
-   * devtmpfs provides /dev/fb0.  Bridge the path here.  On mainline
+   * devtmpfs provides /dev/fb0.  Bridge the path here.  On 6.16/7.3
    * the DRM/fbdev probe is deferred and /dev/fb0 can appear ~0.5 s
    * after PID1 setup starts (observed on 6.16: check at 2.47 s,
    * fb0 registered ~2.9 s), so wait briefly for the node.  On 3.4
