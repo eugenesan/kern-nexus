@@ -28,6 +28,7 @@
 #include "video.h"
 #ifdef KERN_CAMERA_IN_PROCESS
 #include "kern_camera.h"
+#include "cam_actuator.h"
 #endif
 
 #define CAMD_SOCK "/tmp/kern/camd.sock"
@@ -334,7 +335,9 @@ static int ae_level(const uint8_t *y, size_t len, int *clipped_pct) {
 }
 
 
+static volatile uint32_t ae_scene_gen;
 static void ae_apply(void) {
+  ae_scene_gen++;
   ae_changed_at = ae_now_ms();
   if (ae_luma != ae_luma_applied) {
     if (camd_ctl_luma_gain(ae_luma) == 0)
@@ -521,11 +524,16 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
      * blind, hold briefly, then forgive and probe with a normal
      * step on the next call -- the probe is measured like any step,
      * and a level that responds resets the count at once. */
-    if (ae_prev_changed && ae_prev_level > 0 &&
-        level <= ae_prev_level + ae_prev_level / 10)
-      ae_dark_blind++;
-    else if (ae_prev_changed)
-      ae_dark_blind = 0;
+    {
+      int resp = ae_prev_level / 16;
+      if (resp < 2)
+        resp = 2;
+      if (ae_prev_changed && ae_prev_level > 0 &&
+          level < ae_prev_level + resp)
+        ae_dark_blind++;
+      else if (ae_prev_changed)
+        ae_dark_blind = 0;
+    }
     if (ae_dark_blind >= 2) {
       if (++ae_dark_hold >= 4) {
         ae_dark_hold = 0;
@@ -533,8 +541,8 @@ static void ae_step(const uint8_t *y, size_t len, int sweeping) {
       }
     }
     if (ae_dark_blind < 2) {
-      if (level <= 60 && step_up > ae_exp / 4)
-        step_up = ae_exp / 4;
+      if (level <= 60 && step_up > ae_exp / 2)
+        step_up = ae_exp / 2;
       if (ae_dark_blind == 1 && step_up > ae_exp / 16)
         step_up = ae_exp / 16;
       if (ae_exp < AE_EXP_MAX)
@@ -658,6 +666,7 @@ struct shm_frame_hdr {
 static uint8_t *s_shm_base;
 static size_t s_shm_size;
 static uint32_t s_first_seq;
+static volatile int s_cam_sweeping;
 static uint8_t *s_frame_buf;
 static size_t s_frame_buf_size;
 
@@ -760,6 +769,7 @@ static void *camera_thread(void *arg) {
       pub = h->pub_ns;
       __sync_synchronize();
     } while (seq & 1 || seq != h->seq);
+    s_cam_sweeping = sweeping ? 1 : 0;
 
     if (!pub || mono_ns() - pub > 300000000ULL || fseq <= s_first_seq ||
         w == 0 || hgt == 0 || ysz != w * hgt || ysz > 960u * 1280u) {
@@ -935,6 +945,7 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
   }
   s_cb = cb;
   s_stop = 0;
+  s_cam_sweeping = 0;
   ae_start();
   {
     int pcre = pthread_create(&s_thread, NULL, camera_thread, NULL);
@@ -972,6 +983,7 @@ esp_err_t app_video_stop(void) {
       *v++ = 0;
   }
   s_running = 0;
+  s_cam_sweeping = 0;
   s_cb = NULL;
   pthread_mutex_unlock(&s_video_lock);
   return ESP_OK;
@@ -980,6 +992,10 @@ esp_err_t app_video_stop(void) {
 bool app_video_is_streaming(void) { return s_running; }
 
 bool app_video_ae_locked(void) { return ae_locked != 0; }
+
+bool app_video_is_sweeping(void) { return s_cam_sweeping != 0; }
+
+uint32_t app_video_scene_generation(void) { return ae_scene_gen; }
 
 video_fmt_t app_video_get_format(void) { return APP_VIDEO_FMT_GREY; }
 
@@ -1004,7 +1020,7 @@ esp_err_t app_video_set_focus(uint32_t position) {
   /* The lens has a fixed number of steps; the slider covers 0..1023. */
   if (position > 1023)
     position = 1023;
-  if (camd_ctl_set_focus((int)((position * 44) / 1023)) != 0)
+  if (camd_ctl_set_focus((int)((position * (ACT_TOTAL_STEPS - 1)) / 1023)) != 0)
     return ESP_FAIL;
   ae_hold_sweep = 0;
   return ESP_OK;
@@ -1013,8 +1029,13 @@ esp_err_t app_video_set_focus(uint32_t position) {
 esp_err_t app_video_refocus(void) {
   if (camd_ctl_refocus(1) != 0)
     return ESP_FAIL;
-  ae_hold_sweep = 1;
-  ae_hold_since = ae_now_ms();
+  /* If camd is already sweeping it ignores this request; do not freeze
+   * AE for a sweep that is not ours (the running sweep is aborted by
+   * exposure changes as usual). */
+  if (!s_cam_sweeping) {
+    ae_hold_sweep = 1;
+    ae_hold_since = ae_now_ms();
+  }
   return ESP_OK;
 }
 
@@ -1023,8 +1044,10 @@ esp_err_t app_video_refocus(void) {
 esp_err_t app_video_refocus_cached(void) {
   if (camd_ctl_refocus(0) != 0)
     return ESP_FAIL;
-  ae_hold_sweep = 1;
-  ae_hold_since = ae_now_ms();
+  if (!s_cam_sweeping) {
+    ae_hold_sweep = 1;
+    ae_hold_since = ae_now_ms();
+  }
   return ESP_OK;
 }
 

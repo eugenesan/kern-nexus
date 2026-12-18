@@ -1809,11 +1809,17 @@ static unsigned long af_sharpness(const unsigned char *p)
  * focus contrast the metric was tuned around. */
 static unsigned long af_sharpness_ml(void)
 {
-	unsigned long s = 0;
-	int x0 = crop_w / 4, x1 = crop_w * 3 / 4;
-	int y0 = crop_h / 4, y1 = crop_h * 3 / 4;
+	/* Squared green-site gradients over the visible 1080x1080
+	 * window: squaring makes real in-focus edges dominate the
+	 * noise floor (the plain |d| sum stayed nearly flat on
+	 * far/low-contrast scenes and let AF pick an edge step). */
+	unsigned long long s = 0;
+	int out_sx = (crop_w - out_w) / 2;
+	int out_sy = (crop_h - out_h) / 2;
+	int x0 = out_sx, x1 = out_sx + out_w;
+	int y0 = out_sy, y1 = out_sy + out_h;
 	unsigned char *buf;
-	int bi, x, y;
+	int bi, y;
 
 	pthread_mutex_lock(&bounce_mutex);
 	bi = bounce_pub;
@@ -1830,11 +1836,11 @@ static unsigned long af_sharpness_ml(void)
 			int dx = (int)r[gx] - (int)r[gx + 2];
 			int dy = (int)r[gx] - (int)rn[gx + 1];
 
-			s += (unsigned long)(dx < 0 ? -dx : dx) +
-			     (unsigned long)(dy < 0 ? -dy : dy);
+			s += (unsigned long long)(dx * dx) +
+			     (unsigned long long)(dy * dy);
 		}
 	}
-	return s;
+	return (unsigned long)(s >> 8);
 }
 #define af_sharpness(p) af_sharpness_ml()
 #endif
@@ -2494,7 +2500,7 @@ static int act_curr = 7;
  * fixed time for the VCM to settle instead of a fixed frame count, so it
  * stays correct whether the pipeline runs at 10 or 40 fps. */
 static uint64_t af_moved_ns;
-#define AF_SETTLE_NS 120000000ULL
+#define AF_SETTLE_NS 100000000ULL
 
 static void af_bringup(void)
 {
@@ -3840,8 +3846,6 @@ static void *client_thread(void *arg)
 			 */
 			if (published && latest_mean >= 10) {
 				static int phase, step, best_step, settle;
-				static unsigned long score_acc;
-				static int score_n;
 				static int final_settle;
 				static int coarse_best_step, fine_best_step;
 				static unsigned long coarse_sum;
@@ -3991,18 +3995,11 @@ static void *client_thread(void *arg)
 				} else if (now_ns() - af_moved_ns < AF_SETTLE_NS) {
 					/* The lens is still travelling: do not
 					 * score (time-based, frame-rate independent). */
-				} else if (settle < 2) {
-					/* Settled frames: average them (single-frame
-					 * scores are noise-dominated). */
-					score_acc += af_sharpness(latest_y);
-					score_n++;
-					settle++;
 				} else {
-					unsigned long score =
-						(score_acc + af_sharpness(latest_y)) /
-						(unsigned long)(score_n + 1);
-					score_acc = 0;
-					score_n = 0;
+					/* One settled frame is enough: the squared
+					 * green-gradient metric averages over the
+					 * whole 1080x1080 window (~580k samples). */
+					unsigned long score = af_sharpness(latest_y);
 					settle = 0;
 					if (phase == 0) {
 						phase = 1;
@@ -4033,18 +4030,25 @@ static void *client_thread(void *arg)
 							unsigned long coarse_mean =
 								coarse_n ? coarse_sum /
 								    (unsigned long)coarse_n : 0;
-							if (last_focus_step >= 0 &&
-							    coarse_mean > 0 &&
-							    coarse_best_score * 100 <
-							    coarse_mean * 112) {
+							if (coarse_mean > 0 &&
+							    (unsigned long long)coarse_best_score * 100 <
+							    (unsigned long long)coarse_mean * 112) {
 								/* Flat sweep: nothing textured in
 								 * the measured region, so the
 								 * "peak" is noise.  Keep the last
-								 * good focus rather than landing
-								 * on a meaningless edge step. */
-								printf("[af] flat sweep, keep step %d\n",
-								       last_focus_step);
-								actuator_move(last_focus_step);
+								 * good focus, or default to far
+								 * (step 0) on the first sweep rather
+								 * than landing on a meaningless edge
+								 * step. */
+								if (last_focus_step >= 0) {
+									printf("[af] flat sweep, keep step %d\n",
+									       last_focus_step);
+									actuator_move(last_focus_step);
+								} else {
+									printf("[af] flat sweep, default step 0\n");
+									actuator_move(0);
+									last_focus_step = 0;
+								}
 								phase = 5;
 								af_sweeping = 0;
 								goto af_done;
@@ -4095,8 +4099,8 @@ static void *client_thread(void *arg)
 								fine_n ? fine_sum /
 								    (unsigned long)fine_n : 0;
 							int fine_flat = fine_mean > 0 &&
-								fine_best_score * 100 <
-								fine_mean * 112;
+								(unsigned long long)fine_best_score * 100 <
+								(unsigned long long)fine_mean * 112;
 
 							/* Flat fine window: the cached
 							 * neighborhood has no textured
@@ -4106,7 +4110,7 @@ static void *client_thread(void *arg)
 							 * is noise.  Treat as weak and
 							 * search the whole range. */
 							if (local_search &&
-							    (fine_best_score < 300000 ||
+							    (fine_best_score < 10000 ||
 							     fine_flat ||
 							     fine_best_step == fine_lo ||
 							     fine_best_step == fine_hi)) {
@@ -4138,8 +4142,14 @@ static void *client_thread(void *arg)
 								 * by how bright the frame was.  A scan that
 								 * finds the picture already this sharp can
 								 * skip the sweep altogether. */
-								af_best_contrast = best_score * 1000 /
-								    (best_mean > 0 ? best_mean : 1);
+								{
+									unsigned long long bc =
+										(unsigned long long)best_score * 1000 /
+										(best_mean > 0 ? best_mean : 1);
+									af_best_contrast =
+										bc > 0xffffffffULL ? 0xffffffffUL :
+										(unsigned long)bc;
+								}
 								local_search = 0;
 								printf("[af] cached %d\n",
 									last_focus_step);
