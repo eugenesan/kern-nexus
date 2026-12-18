@@ -786,15 +786,60 @@ static void shell_busybox(int fd) {
   int fl = fcntl(fd, F_GETFL);
   if (fl >= 0)
     fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
+  /* Save the transport termios: the poll loop owns the line
+   * modes (raw on ACM, kernel defaults on UART) and busybox
+   * retunes them for interactive editing.  Restore afterwards
+   * so the native shell keeps working byte-wise. */
+  struct termios saved_tio;
+  int have_tio = (tcgetattr(fd, &saved_tio) == 0);
   pid_t pid = fork();
   if (pid < 0) {
     shell_print(fd, "sh: fork: %s\r\n", strerror(errno));
     return;
   }
   if (pid == 0) {
+    /* Give busybox a controlling terminal on this transport.
+     * Without one it prints "can't access tty", then dies on
+     * stdin EOF (UART) or stdout EBADF (ACM) — seen on mainline
+     * boots; the 3.4 transport happened to already be PID1's
+     * ctty.  New session + TIOCSCTTY on the transport fd. */
+    setsid();
+    ioctl(fd, TIOCSCTTY, 1); /* force: transport is PID1's ctty */
     dup2(fd, STDIN_FILENO);
     dup2(fd, STDOUT_FILENO);
     dup2(fd, STDERR_FILENO);
+    /* dup2(x, x) is a no-op and does NOT clear FD_CLOEXEC: when
+     * the transport fd happens to be 0 (opened O_CLOEXEC into
+     * PID1's free stdin slot), exec then closes stdin and
+     * busybox exits instantly on EOF (proven by probe: fd0
+     * closed at /bin/sh entry, fd1/fd2 fine).  Clear CLOEXEC
+     * on the std fds explicitly. */
+    {
+      int stdfd;
+      for (stdfd = 0; stdfd <= 2; stdfd++) {
+        int fl2 = fcntl(stdfd, F_GETFD);
+        if (fl2 >= 0)
+          fcntl(stdfd, F_SETFD, fl2 & ~FD_CLOEXEC);
+      }
+    }
+    /* Sane interactive termios as a starting point for
+     * busybox's line editor (it retunes from here); CLOCAL
+     * kept set since the MSM UART has no carrier wired.
+     * VMIN=1/VTIME=0 so reads block for a keypress instead
+     * of returning 0.  (The actual spawn-death root cause
+     * was the FD_CLOEXEC issue cleared just above.) */
+    {
+      struct termios tio;
+      if (tcgetattr(STDIN_FILENO, &tio) == 0) {
+        tio.c_cflag |= (CLOCAL | CREAD | CS8);
+        tio.c_cflag &= ~(PARENB | CSTOPB);
+        tio.c_iflag |= ICRNL;
+        tio.c_lflag |= (ICANON | ECHO | ISIG | IEXTEN);
+        tio.c_cc[VMIN] = 1;
+        tio.c_cc[VTIME] = 0;
+        tcsetattr(STDIN_FILENO, TCSANOW, &tio);
+      }
+    }
     setenv("PATH", "/bin:/sbin", 1);
     setenv("HOME", "/root", 1);
     execl("/bin/sh", "sh", "-i", (char *)NULL);
@@ -805,6 +850,8 @@ static void shell_busybox(int fd) {
   while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
     ;
   signal(SIGINT, SIG_DFL);
+  if (have_tio)
+    tcsetattr(fd, TCSANOW, &saved_tio);
   shell_print(fd, "[busybox sh exited]\r\n");
 }
 
@@ -955,7 +1002,10 @@ static void shell_dispatch(int fd, char *line) {
       }
     }
     shell_print(fd, "relaunching kern from %s...\r\n", path);
-    bare_fb_clear();
+    /* Diagnostic probes (path contains "probe") must see the
+     * steady-state framebuffer: don't blank it first. */
+    if (!strstr(path, "probe"))
+      bare_fb_clear();
     sync();
     {
       char *const argv[] = {"/init", NULL};
