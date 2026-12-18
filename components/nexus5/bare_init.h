@@ -21,6 +21,27 @@
  * boot from reaching the shell, which is the recovery path. */
 int bare_init_setup(void);
 
+/* Fork kern as a child of the PID 1 supervisor (called once from main()
+ * right after bare_init_setup(), while still single-threaded and before
+ * any secret is loaded).  The parent stays PID 1 with only setup memory
+ * (no secrets), waits for kern, kills/reaps remaining children, waits a
+ * short grace period for deferred frees, then calls poweroff -> the
+ * kernel's wipe-reboot path.  When the kern child exits, its whole
+ * address space is released through exit_mm() and INIT_ON_FREE zeroes
+ * its pages before the warm reset.
+ *
+ * Child (kern): returns 0 and continues normal startup.
+ * Parent: never returns.
+ * Fork failure: logs and returns -1; caller continues as before with
+ * kern as PID 1 (bsp_pmic_power_off falls back to the direct reboot). */
+int bare_supervisor_start(void);
+
+/* If running as the forked kern child, exit(0) so the PID 1 supervisor
+ * performs the poweroff/wipe reboot after kern's pages are freed.  Returns
+ * without exiting when no supervisor is active (fork failed fallback, or
+ * non-bare builds); callers then use the direct reboot path. */
+void bare_supervisor_poweroff_if_child(void);
+
 /* Serial command loop.  Runs in the forked child; never returns. */
 int bare_shell_main(void);
 

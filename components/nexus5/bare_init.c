@@ -43,6 +43,9 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Set in the forked kern child when the PID 1 supervisor is active. */
+static int supervisor_child;
+
 static void bare_log(const char *fmt, ...) {
   char buf[256];
   va_list ap;
@@ -1892,6 +1895,86 @@ int bare_init_setup(void) {
 
   bare_log("PID 1 setup done; starting kern");
   return 0;
+}
+
+int bare_supervisor_start(void) {
+  if (getpid() != 1)
+    return -1;
+
+  pid_t pid = fork();
+  if (pid < 0) {
+    bare_log("supervisor fork failed: %s; kern stays PID 1", strerror(errno));
+    return -1;
+  }
+  if (pid == 0) {
+    /* Kern child: separate address space (COW from here on), no secrets
+     * exist yet.  Returning continues normal kern startup. */
+    supervisor_child = 1;
+    return 0;
+  }
+
+  /* PID 1 supervisor: never returns.  Reap the kern child ourselves. */
+  bare_log("supervisor: kern forked (pid %d)", (int)pid);
+  signal(SIGCHLD, SIG_DFL);
+
+  int status = 0;
+  for (;;) {
+    pid_t w = waitpid(pid, &status, 0);
+    if (w == pid)
+      break;
+    if (w < 0 && errno == EINTR)
+      continue;
+    /* ECHILD can happen if the child exited in the tiny window before
+     * SIGCHLD was reset from SIG_IGN; treat it as a normal exit. */
+    bare_log("supervisor: waitpid(%d): %s", (int)pid, strerror(errno));
+    status = -1;
+    break;
+  }
+  if (status >= 0 && WIFSIGNALED(status))
+    bare_log("supervisor: kern died on signal %d; shutting down",
+             WTERMSIG(status));
+  else if (status >= 0 && WIFEXITED(status))
+    bare_log("supervisor: kern exited (status %d); shutting down",
+             WEXITSTATUS(status));
+  else
+    bare_log("supervisor: kern gone; shutting down");
+
+  /* Stop and reap every remaining process of ours (in-process camd
+   * child, dev shell, firmware servant, orphaned sub-shells) so their
+   * pages are freed through INIT_ON_FREE too. */
+  kill(-1, SIGTERM);
+  usleep(150 * 1000);
+  kill(-1, SIGKILL);
+  for (int i = 0; i < 50; i++) {
+    while (waitpid(-1, NULL, WNOHANG) > 0)
+      ;
+    usleep(10 * 1000);
+  }
+
+  /* User pages/slab objects were zeroed synchronously during the exit
+   * paths; this grace window lets RCU/workqueue-deferred frees (task
+   * structs, files, page-table pages, kernel stacks) complete and be
+   * zeroed before the warm reset. */
+  usleep(500 * 1000);
+  sync();
+
+  bare_log("supervisor: requesting poweroff (wipe reboot)");
+  for (;;) {
+    if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+                LINUX_REBOOT_CMD_POWER_OFF, NULL) == 0)
+      break;
+    bare_log("supervisor: poweroff failed: %s; retrying", strerror(errno));
+    sleep(1);
+  }
+  for (;;)
+    pause();
+}
+
+void bare_supervisor_poweroff_if_child(void) {
+  if (!supervisor_child)
+    return;
+  bare_log("poweroff: exiting kern child for PID 1 supervisor");
+  _exit(0);
 }
 
 #endif /* KERN_BARE_INIT */

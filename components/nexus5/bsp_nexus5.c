@@ -26,6 +26,9 @@
 #include "bsp/pmic.h"
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
+#ifdef KERN_BARE_INIT
+#include "bare_init.h"
+#endif
 
 #if LV_USE_LINUX_FBDEV
 #include "src/drivers/display/fb/lv_linux_fbdev.h"
@@ -547,6 +550,13 @@ esp_err_t bsp_pmic_power_off(void) {
    * memory across the power-off/reboot. */
   bsp_display_scrub_buffers();
   sync();
+#ifdef KERN_BARE_INIT
+  /* Bare supervisor model: exit kern so the kernel releases its user
+   * pages (INIT_ON_FREE zeroes them); PID 1 then waits a grace period
+   * and requests poweroff -> wipe reboot.  No-op when no supervisor
+   * active (fork-failure fallback stays PID 1 and uses reboot below). */
+  bare_supervisor_poweroff_if_child();
+#endif
   reboot(RB_POWER_OFF);
   return ESP_FAIL;
 }

@@ -119,13 +119,18 @@ int main(int argc, char **argv) {
   (void)mlockall(MCL_CURRENT | MCL_FUTURE);
   (void)prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
 #ifdef KERN_BARE_INIT
-  /* Bare experiment: kern is PID 1.  Mount proc/sysfs/devtmpfs, bridge
-   * /dev/graphics/fb0 and fork the serial shell *before* app_main()
-   * creates threads.  Never returns to a shell/exit path: if app_main
-   * somehow returned, the LVGL loop below keeps PID 1 alive (exiting
-   * PID 1 would panic the kernel; a serial `reboot` is the way out). */
-  if (getpid() == 1)
+  /* Bare boot: PID 1 setup mounts proc/sysfs/devtmpfs, bridges
+   * /dev/graphics/fb0 and forks the serial shell before any threads
+   * exist.  Then fork kern as a child while the PID 1 parent stays a
+   * secret-free supervisor: kern's exit frees and INIT_ON_FREE-zeroes
+   * its memory before the supervisor requests poweroff (wipe reboot).
+   * Parent never returns; fork failure falls back to kern as PID 1.
+   * (When kern is PID 1 it must never exit: exiting PID 1 panics the
+   * kernel before exit_mm(); a serial `reboot`/poweroff is the way out.) */
+  if (getpid() == 1) {
     bare_init_setup();
+    (void)bare_supervisor_start();
+  }
 #endif
   prepare_tmpfs_paths();
 
