@@ -165,6 +165,7 @@ file(GLOB QUIRC_SOURCES "${KERN_DIR}/components/k_quirc/src/*.c")
 file(GLOB BBQR_SOURCES "${KERN_DIR}/components/bbqr/src/*.c")
 file(GLOB DEFLATE_SOURCES "${KERN_DIR}/components/deflate_codec/src/*.c")
 file(GLOB BIP138_SOURCES "${KERN_DIR}/components/bip138/src/*.c")
+file(GLOB BIP377_SOURCES "${KERN_DIR}/components/bip377/src/*.c")
 set(BUS_SOURCES "${KERN_DIR}/components/bus_timeout/bus_timeout.c")
 set(SECURE_SOURCES
     "${KERN_DIR}/components/secure_memory/secure_memory.c"
@@ -243,6 +244,7 @@ add_executable(kern-nexus
     ${BBQR_SOURCES}
     ${DEFLATE_SOURCES}
     ${BIP138_SOURCES}
+    ${BIP377_SOURCES}
     ${BUS_SOURCES}
     ${SECURE_SOURCES}
     ${PORT_SOURCES}
@@ -280,6 +282,7 @@ target_include_directories(kern-nexus PRIVATE
     "${KERN_DIR}/components/k_quirc/src"
     "${KERN_DIR}/components/bbqr/src"
     "${KERN_DIR}/components/bip138/include"
+    "${KERN_DIR}/components/bip377/include"
     "${KERN_DIR}/components/secure_memory/include"
     "${KERN_DIR}/components/bus_timeout/include"
     "${KERN_DIR}/components/deflate_codec/src"
@@ -293,6 +296,7 @@ target_include_directories(kern-nexus PRIVATE
 
 target_compile_definitions(kern-nexus PRIVATE
     LV_CONF_INCLUDE_SIMPLE
+    CONFIG_KERN_BOARD_NAME="nexus5"
     KERN_NEXUS=1
     KERN_NFC_BACKEND_BCM2079X=1
     SEEDKEEPER_SECURE_CHANNEL=1
