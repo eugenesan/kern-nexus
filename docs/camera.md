@@ -156,3 +156,55 @@ after 2 s so the kernel's direct-read fallback can proceed at once.
 - `MSM_ISP_HOLD_FRAMES` is tuned to camd's userspace copy latency.  If
   camd's pacing changes materially (in-process camd, different frame
   delay), re-check for the half-written-frame blink before changing it.
+
+## 9. Stream-restart constraints and register facts
+
+Distilled from the former `components/camera/re/` archive (RE history,
+measurements and stream-restart experiments; the local archive itself
+was moved to `artifacts/camera-re-archive/`).  These are the facts a
+future stream-stop attempt must respect; the full chronology and logs
+live only in that local archive.
+
+### Register/geometry facts (measured on device)
+
+| register | meaning |
+|---|---|
+| `0x0100` | sensor stream bit (`1` run, `0` stop) — AF uses a ~30 ms bracket; a long pause loses ISP/CPP frame phase |
+| `0x0104` | group hold — exposure/gain/VTS writes must be inside a hold; bare writes land mid-readout and produce a moving row band |
+| `0x0202/0x0203` | exposure, 16-bit, high byte first (default `0x04e0`) |
+| `0x0204/0x0205` | analog gain, 16-bit (~1–8×) |
+| `0x0340/0x0341` | VTS / frame length (defaults ~30 fps) |
+| `0x0383/0x0387` | `x_odd_inc`/`y_odd_inc`; binned mode needs `3` |
+| DW9714 (I²C `0x18`) | vendor: 45 steps × 9 DAC codes, 10-bit DAC, initial code 169; kern extends to step 89 / DAC 801 |
+
+Frame path notes: CPP is pass-through in this configuration and emits
+packed 1280×960 luma (stride 1280) at offset 0; correct handling is
+stride 1280, window 1280×960 at (0,0), no Bayer demosaic, rotate 90°
+CCW → Y8 960×1280.  Reading with the 3280-byte allocation stride
+re-wraps the image.  Exposure/gain reads must be byte reads
+(`sensor_read_reg()` is a single-byte read) and must not run from the
+control thread while streaming (shared CCI bus).
+
+### Stream restart (the open problem)
+
+Stopping/restarting the sensor/ISP/CPP pipeline in-session is still
+unsolved on this kernel:
+
+- `app_video_stop()` only stops the kern client thread; the sensor,
+  camd and CPP keep completing frames.  Idle mitigation today is the
+  20 ms loop backoff, VTS stretch (default off), and the 15 s camd idle
+  quiesce with the 300 ms fresh-frame gate on resume.
+- Failed approaches (do not retry without new kernel evidence):
+  camd restart between sessions (works only between sessions);
+  watchdog-exit + supervisor restart (converts stalls to watchdog
+  reboots); long `0x0100` pauses (ISP/CPP lose frame sync, stitched
+  frames, AE pumping); idle VST stretch to `0xffff` (CAMIF configured
+  for the mode's 2464-line frame, so VTS is cut into partial frames).
+- Constraints for any new attempt: the DQBUF/requeue queue must keep
+  rotating; ISP/CPP must stay in frame phase across any pause; never
+  V4L2 `STREAMOFF`/`STREAMON` with an active pipeline (write masters
+  are not released); never let camd exit while streaming
+  (teardown leaves ISP write masters held); exposure/gain/VTS writes
+  need group hold and must not come from the control thread while the
+  frame thread is on the CCI bus; a resumed client must never see
+  pre-open frames (300 ms gate).

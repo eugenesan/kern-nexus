@@ -13,7 +13,27 @@ single shared `../linux` tree (`KERNEL_TREE`):
 
 `scripts/kernel-common.sh` ensures the shared checkout is at the selected
 branch tip with no tracked modifications.  There is no in-tree `linux/`
-submodule.
+submodule.  The shared tree (`/home/user/Develop/src/linux`) is a single
+git working tree used by both kern-nexus and krux-nexus.
+
+### Sources
+
+Current `../linux` remotes:
+
+| remote | URL / role |
+|---|---|
+| `origin` | `git://git.kernel.org/pub/scm/linux/kernel/git/stable/linux-stable.git` — upstream stable base |
+| `msm8974-mainline` | `https://github.com/msm8974-mainline/linux.git` — upstream MSM8974 mainline work (base for the 6.16/7.3 ports) |
+| `eugenesan` | `git@github.com:eugenesan/linux-msm8974.git` — our 6.16/7.3 wipe branches (`qcom-msm8974-<ver>.y-wipe`) |
+| `android-eugenesan` | `git@github.com:eugenesan/android_kernel_lge_hammerhead.git` — 3.4 `airgap-cam-wipe` branch |
+| `android-acroreiser` | `git@github.com:acroreiser/android_kernel_lge_hammerhead.git` — 3.4 LineageOS base (`lineage-23.2`) |
+
+Branch tips at the time of writing: 7.3 `qcom-msm8974-7.3.y-wipe`
+(`050ac80d3436`, default checkout), 6.16 `qcom-msm8974-6.16.y-wipe`
+(`929b0d9c3eec`), 3.4 `airgap-cam-wipe` (`39a848f5d8d2`).  Imported early
+porting history (feasibility, progress logs, diagnostics patches) is
+archived under `docs/archive/android-nexus/`; the live design summary is
+this document plus `docs/design.md` §9–§10.
 
 Each build variant has one minimal config file in
 `components/linux/configs/`, generated with `make savedefconfig` (the
@@ -31,7 +51,7 @@ Builders copy the selected file to `$OUT/.config`, run `olddefconfig`
 and build.  There is no profile/keep-list stripping and no config check
 inside the build scripts; the config files themselves are the source of
 truth.  The configuration guideline and per-kernel quirks are in
-[`components/linux/README.md`](../components/linux/README.md).
+[`components/nexus5/README.md`](../components/nexus5/README.md).
 
 ## 2. 3.4 kernel configuration and wipe
 

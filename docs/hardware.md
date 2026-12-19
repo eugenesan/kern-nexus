@@ -339,24 +339,90 @@ SeedKeeper is layered on this, not on the chip driver.
 * Host: FT232 → `/dev/ttyUSB0`.
 * Kernel console and `start-serial` share the line; kernel messages
   interleave.  `stty -F /dev/ttyUSB0 115200 cs8 -cstopb -parenb raw`.
-* Use `scripts/serial-cmd.py` for scripted commands.
+* Use `scripts/dev/serial-cmd.py` for scripted commands.
 
-## 8. Air gap
+## 8. Air gap and modem/radio inactivity
 
-The kernel is built without:
+The tracked kernel configs (all variants; guideline in
+`components/nexus5/README.md`) include no wireless or cellular stack:
 
-* `CONFIG_WLAN`, `CFG80211`, `WEXT`, `BCMDHD`, `MAC80211`;
-* `CONFIG_BT`, `BT_*`, `RFCOMM`, `BNEP`, `HIDP`;
-* `CONFIG_MSM_PIL_MSS_QDSP6V5`, `MSM_RMNET*`, `USB_NET_QMI_WWAN`,
-  `USB_HSO`, `USB_IPHETH`, `USB_SIERRA_NET`;
-* FM radio tuner drivers.
+* no `CONFIG_MODULES` (nothing can be loaded at runtime);
+* no WLAN/cfg80211/mac80211 drivers;
+* no Bluetooth stack or HCI transports;
+* no USB networking, configfs network functions, bridge/netfilter,
+  tunnels (IPIP/GRE/XFRM/TUN/DUMMY/VLAN), or network filesystems;
+* no modem drivers: no `QCOM_Q6V5_MSS`/`PIL_MSS`, `QRTR`, `RMNET`,
+  `USB_NET_QMI_WWAN`, `MHI`, or USB modem/HSPA drivers;
+* no FM/DVB tuner drivers.
 
-`CONFIG_NFC_BCM2079X=y` is the only wireless interface.  `rfkill` is a
-framework with no radio drivers behind it.  The standard image carries no
-`wpa_supplicant`, `hostapd`, `wificond`, Broadcom Wi-Fi/Bluetooth firmware
-or Bluetooth HCI tools.  The configuration guideline is in
-`components/linux/README.md`; `scripts/check-airgap.py` can audit a
-kernel `.config` and ramdisk.
+`CONFIG_NFC_BCM2079X=y` is the only wireless interface (framed
+`/dev/bcm2079x` transport only; generic `CONFIG_NFC` stays off).  No
+`wpa_supplicant`, `hostapd`, `wificond`, Broadcom Wi-Fi/Bluetooth firmware or
+Bluetooth HCI tools are shipped in the ramdisk.
 
-`CONFIG_USB_USBNET` and its network drivers are disabled in the tracked
-kernel configs; the target has no USB networking at all.
+**Modem inactivity in kern contexts.**  The MPSS modem Hexagon is never
+started by kern images: the modem PIL/Q6V5 drivers are compiled out, so no
+firmware is requested and the core stays in RPM-held reset with its clocks
+gated (verified by clock debugfs from a true cold boot: all modem clocks
+`rate=0`/`enable=0` while camera clocks run).  Nothing in kern mounts
+`/firmware`, opens `/dev/subsys_modem`, or touches EFS (`modemst1/2`) or the
+`radio` FAT partition.  The ADSP/LPASS and Venus PIL drivers are likewise
+stripped from 3.4 bare configs (kern has no audio/video client; verified
+device-tested 2026-12-14).
+
+Residual risk outside kern: a plain power-on boots the untouched Android
+`boot` partition, whose kernel *does* contain the modem stack and will load
+signed firmware from the `radio` partition.  Kern cannot prevent that;
+signer units must neutralize Android (empty `boot`, and optionally an
+emptied valid-FAT `radio` image — sacrificial-test before fleet use; LK
+never reads `radio`, so this cannot brick fastboot) and keep seed secrets
+only on SeedKeeper cards.  See the distilled assessment in
+`archive/research/hardening-kern-nexus5.md` and design §10.
+
+`scripts/test/check-airgap.py` remains available as a manual audit of a
+kernel `.config` + ramdisk, but it is no longer a build gate; config
+correctness now rests on reviewing the tracked minimal defconfigs.
+
+## 9. Boot chain, bootloader and TrustZone (preboot investigation)
+
+Measured chain (HHZ20h): `SBL1` (PBL→SBL1, secure boot) authenticates
+`RPM`, `TZ`, `SDI` and `aboot` (LK), which then loads a boot image from
+`boot` or `recovery` (or fastboot RAM-boots one).  The bootloader reports
+`SECURED DEVICE: 1`, `SIGNING - production`, `SECURE BOOT - enabled`,
+`LOCK STATE - unlocked`.
+
+Findings (device/artifact/source inspection, 2026-12-07; full notes in
+`archive/research/hardening-kern-nexus5.md` and
+`archive/research/kern-nexus-bootloader-locking.md`):
+
+- **Stock LK does not verify `boot`/`recovery` images.**  Factory boot and
+  recovery images carry no appended signature page, and the MSM8974 LK
+  lineage defines neither `_SIGNED_KERNEL` nor `VERIFIED_BOOT`.  The
+  Qualcomm/OEM chain authenticates only up to `aboot`; a locked device
+  still boots whatever is in `recovery`.  There is no `vbmeta`/`keystore`
+  anchor for AVB-style verification on this hardware.
+- **Locking buys fastboot lockdown, not verification.**  Owner reports show
+  a locked hammerhead refuses `fastboot boot`/`flash`/`erase`
+  ("not supported in locked device").  But it does not authenticate the
+  image, unlock-from-menu (with a BCB wipe request) remains available, and
+  device-side root can flip the lock flag.  Project decision: **keep units
+  unlocked for now**; rely on the BCB `--wipe_data` handler in bare kern,
+  host-verified image fingerprints (Analyze Device), and SeedKeeper-sealed
+  secrets instead.  Revisit only after a sacrificial lock/unlock experiment.
+- **Modem is not a preboot load.**  The HHZ20h bootloader container has no
+  MPSS payload; SBL1/LK never load the modem.  MPSS is loaded only by the
+  HLOS PIL driver (`pil_boot("modem")` via MBA after authentication), which
+  the air-gap configs compile out (see above).
+- **TrustZone / QSEECOM is parked as a KEY5 analog.**  The kernel QSEECOM
+  driver is a generic SCM transport: the only hard-coded TZ app image is
+  `cmnlib`; app names/protocols come from Android userspace, not the
+  kernel.  A TEE-backed key would need TA images shipped in the ramdisk
+  plus a client protocol implementation, and the unlocked bootloader caps
+  the trust gain over the file-backed verifier.  Release bare configs strip
+  QSEECOM; dev retains it for bench experiments (registration only — kern
+  never opens it, and fused secure boot rejects arbitrary TZ apps).
+- **Preboot secrets/integrity limits:** with no LK image verification and
+  no hardware root of trust on this unlocked unit, firmware displayed to
+  the user cannot prove its own authenticity; use the RAM-booted
+  (`fastboot boot`) Analyze Device procedure against a notebook/published
+  fingerprint before entering a PIN (design §11).

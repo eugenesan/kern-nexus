@@ -68,8 +68,9 @@ objects (`BUILD=` override in its Makefile) and the host test binaries.
 The 166-vector unified-sighash host test lives in kern's core suite
 (`kern/main/core/test/`); `components/unified-sighash` keeps only the vector generator.
 `components/init-stub` is boot/ramdisk glue (init stub, ramdisk
-builder, boot-image packer), not a kern component.  `components/camera/re/` is a
-git-ignored local RE archive and never part of the build.
+builder, boot-image packer), not a kern component; the camera RE archive
+now lives (ignored) under `artifacts/camera-re-archive/` and is never
+part of the build.
 
 ## 3. Boot and delivery architecture
 
@@ -381,7 +382,7 @@ minimal secret-free supervisor so kern's exit frees its memory under
   while camera clocks run) after a clean Android shutdown transition
   as well.  EFS (`modemst1/2`) and the `radio` FAT partition are never
   touched by kern.  Full assessment:
-  [research/hardening-kern-nexus5.md](research/hardening-kern-nexus5.md).
+  [research/hardening-kern-nexus5.md](archive/research/hardening-kern-nexus5.md).
 * **LPASS/VENUS/QSEECOM (kernel config)**: the 3.4 bare configs disable
   `CONFIG_MSM_PIL_LPASS_QDSP6V5` (audio DSP) and `CONFIG_MSM_PIL_VENUS`
   (video-codec Hexagon) — bare kern has no client for either, and a
@@ -415,7 +416,7 @@ minimal secret-free supervisor so kern's exit frees its memory under
   an attacker who copies the whole `/data/kern` state.  External
   checks (host-verified image hash at flash time, SeedKeeper pairing
   latch) are the compensating controls; see
-  [research/kern-nexus-security-audit.md](research/kern-nexus-security-audit.md).
+  [research/kern-nexus-security-audit.md](archive/research/kern-nexus-security-audit.md).
 * **Boot hygiene — start kern only from complete power-off**: power off
   fully and disconnect the USB cable, wait ~10 s, then power on (the
   cable matters: attaching USB while off boots Android's charge

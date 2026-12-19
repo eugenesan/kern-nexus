@@ -222,7 +222,7 @@ publishes the canonical `artifacts/kern-nexus-bare-{dev,release}.img`;
 clobber the 7.3 release image.  6.16/7.3 `--release` is the
 recovery-installed wipe image (no shell/busybox shell, gate enabled);
 its full recovery-flashed wipe cycle has been verified on-device.  See
-`components/linux/README.md` and `kernel.md`.
+`components/nexus5/README.md` (kernel configs) and `kernel.md`.
 
 ```sh
 # 7.3 (default): dev + release bare images
@@ -290,7 +290,7 @@ The kernel features the port depends on:
 * `CONFIG_DEVTMPFS=y` for bare 3.4 configs (TWRP's ueventd is only used
   by the deprecated recovery-dev variant, which uses its own config).
 
-`components/linux/README.md` documents the config files and the
+`components/nexus5/README.md` documents the kernel config files and the
 air-gap configuration guideline; `kernel.md` covers the wipe design,
 memory accounting and init-on-free/supervisor behaviour.
 

@@ -4,7 +4,7 @@
 `qcom_wipe_early` moved to `start_kernel` before `setup_log_buf`;
 kernel configs reduced to one minimal `savedefconfig` per variant in
 `components/linux/configs/`, profiles/`apply-defconfig.py` and build
-config checks removed — see `kernel.md` / `components/linux/README.md`.
+config checks removed — see `kernel.md` / `components/nexus5/README.md`.
 Earlier 2026-12-17: odudex/master moved: kern rebased onto `f2028ee`
 and both kern and outer histories squashed by topic since the last
 push; unified `../linux` migration landed: 7.3 is the main/default
@@ -67,16 +67,16 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
 Where things are: `components/nexus5/` is the Linux/ARM platform (BSP, camera
 bridge + AE/AF in `app_video_camera.c`, main loop); `components/` holds
 `camera` (camd), `nfc`, `seedkeeper`, the `nexus5` platform,
-`init-stub` (boot/ramdisk), `linux` (kernel configs/builder) and
+`init-stub` (boot/ramdisk), kernel configs under `nexus5/` and
 `bitcoin` (sighash generator) (`components/xbt/` was dropped);
 `kern/` is the pinned kern fork (our additions: unified sighash in
 `main/core`, Y8 scanner/entropy pages, `main/pages/seedkeeper/*`);
-`components/init-stub/`, `components/linux/`, `scripts/` are
-boot/kernel-patches/build; the kernel tree is the sibling `../linux`
+`components/init-stub/`, `components/nexus5/kernel-configs/`, `scripts/`
+are boot/build; the kernel tree is the sibling `../linux`
 (no `linux/` submodule).
-`components/camera/re/` is a git-ignored local RE archive — not part of the
-build; read its `README.md`/`STREAM-RESTART.md` before changing the camera
-stream lifecycle.
+The camera RE archive now lives (ignored) under
+`artifacts/camera-re-archive/` — not part of the build; distilled facts
+are in `camera.md` §9 before changing the camera stream lifecycle.
 
 Device loop: the device is often in fastboot.  `fastboot boot
 …-release-audit.img`, wait for recovery/adb, then start kern (see §4 and
@@ -425,7 +425,7 @@ from it are the ones listed here.)
     Trusted-card flows, Analyze page/dialog, ACM and fingerprint
     stability across reboots are device-verified 2026-12-08
     (design §11).  Follow-up review dispositions:
-    `research/kern-nexus-followup-review.md`.
+    `archive/research/kern-nexus-followup-review.md`.
 12. **Parked feature branch** `feature/sealed-vault-pairing-20261208`
     (outer + kern): sealed store + enforceable pairing, superseded
     by the master model in design §11.  Revive only in redesigned
@@ -560,7 +560,7 @@ single minimal `savedefconfig` files per variant in
 `components/linux/configs/` (3.4, 3.4-dev, 3.4-recovery-dev, 6.16,
 7.3); the profile/keep-list mechanism, `apply-defconfig.py` and
 build-script config checks were removed.  Imported `../android-nexus`
-porting docs live as historic records in `docs/android-nexus/`.
+porting docs live as historic records in `docs/archive/android-nexus/`.
 
 Upstream PRs (2026-12-11): all three submitted PRs were declined;
 the UI one with a request to split it. `master-upstream-ui` is
