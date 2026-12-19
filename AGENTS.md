@@ -57,8 +57,8 @@ Build and test:
 
 ```sh
 bash scripts/build-all.sh            # kernel, mbedTLS, zlib, kern, camd, images
-bash scripts/test.sh                 # host suites (sighash, SeedKeeper, cUR, QR, core)
-bash scripts/build-cur-tests.sh      # cUR alone (built from a copy in /tmp)
+bash scripts/test/test.sh                 # host suites (sighash, SeedKeeper, cUR, QR, core)
+bash scripts/test/build-cur-tests.sh      # cUR alone (built from a copy in /tmp)
 ```
 
 Device loop, camera/NFC control sockets, and known UI-verification

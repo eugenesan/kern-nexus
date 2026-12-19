@@ -48,37 +48,36 @@ The build dependencies and exact commands are in
 bash scripts/build-mbedtls.sh
 bash scripts/build-zlib.sh
 
-# kernel (patches + defconfig + air-gap profile)
-bash scripts/build-kernel.sh
+# kernel (shared ../linux tree; tracked minimal defconfig)
+bash scripts/build-kernel.sh --kernel 7.3
 
 # kern + port layer (static ARM binary)
 bash scripts/build-kern.sh
 
-# init stub, TWRP ramdisk and boot image
-bash scripts/build-image-recovery.sh --devmode
+# bare dev image (shell over UART/ACM; see docs/dev-parity.md)
+bash scripts/build-image-bare.sh --dev
 
 # development: boot without writing a partition
 adb reboot bootloader
-fastboot boot /tmp/kern-nexus/boot-kern-recovery-devmode.img
+fastboot boot artifacts/kern-nexus-bare-dev.img
 
-# delivered: recovery only; never flash boot
-fastboot flash recovery /tmp/kern-nexus/boot-kern-recovery-release.img
+# delivered: flash the sealed bare release to recovery only; never flash boot
+fastboot flash recovery artifacts/kern-nexus-bare-release.img
 ```
 
 ## Layout
 
 ```
 kern/        upstream kern checkout (C, LVGL, libwally-core, ...)
-components/  nexus5 platform (CMake/BSP), camera, NFC, SeedKeeper,
-             init-stub (boot/ramdisk), linux (kernel patches/profiles),
-             bitcoin (sighash generator)
-scripts/     kernel/kern/image/deploy wrappers (build-all, test, ...)
-linux/       kernel tree (submodule, airgap-cam-wipe)
+components/  nexus5 platform (CMake/BSP, kernel-configs/), camera, NFC,
+             SeedKeeper, bitcoin (sighash generator)
+scripts/     build wrappers (build-all, test, ...), dev/ and test/ helpers
+../linux/    shared kernel tree (sibling checkout: 7.3/6.16/3.4)
 artifacts/   TWRP template + published images (gitignored); builds go to /tmp
 docs/        status, design, detail documents (dated records in docs/archive/)
 
 Build products stay out of the checkout: the kern/camd binaries, the
-init stub, cUR's objects and the images are written under
+cUR's objects and the images are written under
 `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`).
 ```
 

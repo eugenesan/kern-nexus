@@ -45,7 +45,6 @@ single diff from Kconfig defaults to the desired config):
 | `6.16.config` | 6.16 bare dev + release |
 | `3.4.config` | 3.4 bare release (wipe, QSEECOM stripped) |
 | `3.4-dev.config` | 3.4 bare dev (no wipe, QSEECOM retained) |
-| `3.4-recovery-dev.config` | deprecated TWRP recovery dev image |
 
 Builders copy the selected file to `$OUT/.config`, run `olddefconfig`
 and build.  There is no profile/keep-list stripping and no config check

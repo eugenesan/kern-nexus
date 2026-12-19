@@ -1,4 +1,4 @@
-# Sourced by scripts/build-image-recovery.sh and build-image-bare.sh.
+# Sourced by scripts/build-image-bare.sh.
 #
 # publish_image <name> <src-img>
 #

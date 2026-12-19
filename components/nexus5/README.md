@@ -53,8 +53,8 @@ Needs:
 ## Kernel configs
 
 `kernel-configs/` holds one minimal defconfig per kernel/build variant
-(`7.3.config`, `6.16.config`, `3.4.config`, `3.4-dev.config`,
-`3.4-recovery-dev.config`), generated with `make savedefconfig` — the
+(`7.3.config`, `6.16.config`, `3.4.config`, `3.4-dev.config`),
+generated with `make savedefconfig` — the
 single diff from Kconfig defaults to the desired config.  Builders copy
 the selected file to `$OUT/.config`, run `olddefconfig` and build; there
 is no profile/strip/keep-list layer and no build-time config check.

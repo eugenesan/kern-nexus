@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Deploy kern-nexus.
 #
-#   bash scripts/deploy.sh dev        push to /data/kern and restart the service
-#   bash scripts/deploy.sh fastboot   fastboot boot a dev image
-#   bash scripts/deploy.sh recovery   flash a sealed image to recovery (asks)
+#   bash scripts/dev/deploy.sh dev        push to /data/kern and restart the service
+#   bash scripts/dev/deploy.sh fastboot   fastboot boot a dev image
+#   bash scripts/dev/deploy.sh recovery   flash the sealed bare release to recovery (asks)
 #
 # Never flashes boot.
 set -e
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
 MODE="${1:-dev}"
@@ -22,7 +22,7 @@ case "$MODE" in
     adb shell 'chmod 755 /data/kern/kern-nexus; setprop ctl.restart kern || (setprop ctl.stop kern; sleep 1; setprop ctl.start kern)'
     ;;
   fastboot)
-    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img}"
+    IMG="${2:-$KERN_NEXUS_BUILD/boot-kern-bare-dev.img}"
     [ -f "$IMG" ] || { echo "no image: $IMG" >&2; exit 1; }
     adb reboot bootloader 2>/dev/null || true
     sleep 3

@@ -7,7 +7,7 @@ decodes and converts host-side to PNG (half resolution unless --full).
 The visible page is one of the saved PNGs (the others are stale
 buffers the display manager flips between).
 
-Usage: python3 scripts/screen-grab.py [--outdir DIR] [--full]
+Usage: python3 scripts/dev/screen-grab.py [--outdir DIR] [--full]
        [--dev /dev/ttyACM0] [--timeout SECONDS]
 """
 

@@ -10,10 +10,10 @@ as PID 1.  On any failure before the exec the old kern keeps
 running untouched.
 
 Usage:
-  python3 scripts/push-kern.py [--build] [--no-relaunch]
+  python3 scripts/dev/push-kern.py [--build] [--no-relaunch]
                                [--binary PATH] [--dev /dev/ttyACM0]
-  python3 scripts/push-kern.py --busybox-only   # busybox only, no relaunch
-  python3 scripts/push-kern.py --busybox        # both, then relaunch
+  python3 scripts/dev/push-kern.py --busybox-only   # busybox only, no relaunch
+  python3 scripts/dev/push-kern.py --busybox        # both, then relaunch
 
 Kern and busybox transfers are separate operations (each is minutes
 at 115200 baud); combine only when you mean to.  If a transfer is

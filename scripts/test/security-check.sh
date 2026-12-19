@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release gate for kern-nexus.
 set -e
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/env.sh"
 BIN="${KERN_BIN:-$KERN_NEXUS_BUILD/kern-nexus}"
 IMG="${1:-$KERN_NEXUS_BUILD/boot-kern-bare-release.img}"

@@ -46,9 +46,8 @@ The target use is an air-gapped signer, not a general-purpose phone.
 ```
 kern-nexus/
   kern/                 upstream kern (C, LVGL, libwally-core, cUR, k_quirc)
-  components/           target components: nexus5 platform, camera,
-                        init-stub (boot/ramdisk), linux (kernel
-                        configs/builder)
+  components/           target components: nexus5 platform (incl.
+                        kernel-configs/), camera
   scripts/              build, image and deploy wrappers + host helpers
   ../linux/             shared kernel tree (sibling of this repo):
                         7.3 (qcom-msm8974-7.3.y-wipe, default),
@@ -67,55 +66,35 @@ Build products never land in the checkout: `KERN_NEXUS_BUILD`
 objects (`BUILD=` override in its Makefile) and the host test binaries.
 The 166-vector unified-sighash host test lives in kern's core suite
 (`kern/main/core/test/`); `components/unified-sighash` keeps only the vector generator.
-`components/init-stub` is boot/ramdisk glue (init stub, ramdisk
-builder, boot-image packer), not a kern component; the camera RE archive
-now lives (ignored) under `artifacts/camera-re-archive/` and is never
-part of the build.
+(The TWRP `init-stub` component was removed with the recovery
+variant.)  The camera RE archive now lives (ignored) under
+`artifacts/camera-re-archive/` and is never part of the build.
 
 ## 3. Boot and delivery architecture
 
-The delivered image is written to the **recovery** partition
-(`/dev/block/mmcblk0p20`) and started from the bootloader.  **Never flash
-`boot`.**  The boot partition stays untouched, so the phone can always be
-returned to Android/recovery.
+The delivered image is the **bare** image (kern as `/init`, §10):
+a minimal initramfs packed with the template boot header, written to
+the **recovery** partition (`/dev/block/mmcblk0p20`) and started from
+the bootloader.  **Never flash `boot`.**  The boot partition stays
+untouched, so the phone can always be returned to Android.
 
-The image is TWRP 3.7.0's ramdisk plus:
+There is no TWRP-context recovery variant any more (retired in favour
+of the bare dev image with UART/ACM shell; see `dev-parity.md` for the
+ADB-parity replacement plan).  In bare boots:
 
-* TWRP binary renamed to `/sbin/recovery.stock`;
-* a symlink `/sbin/recovery -> recovery.stock` (TWRP's sideload child
-  hardcodes that path);
-* `/sbin/kern-init`, the init stub, installed as the `kern` service;
-* a disabled `kern-firmware` service for `start-kern`;
-* `/sbin/start-kern`, `/sbin/start-adb`, `/sbin/start-serial`;
-* `/system/bin/sh -> /sbin/sh`, because TWRP's `system()` needs it;
-* the kern binary, `camd`, the CPP firmware and the assets in `/opt/kern`
-  (standard image), or the development copy in `/data/kern` (development
-  image);
-* the camera CPP firmware in `/lib/firmware`.
-
-TWRP's init remains PID 1, so mounts and USB come up normally.  The stub
-decides which payload runs:
-
-| image | plain boot | volume-up | from TWRP/adb |
-|---|---|---|---|
-| **standard** (shipped) | TWRP, adb **off** | kern | `start-kern` |
-| **development** | kern | TWRP | `start-kern` / deploy |
-
-The **sealed** build (`KERN_SEAL=1`) hides `/sbin/adbd` as
-`/sbin/adbd.off` in every stub path.  `start-adb` restores it;
-`start-serial` gives a root shell on `ttyHSL0` (115200 8N1), which is the
-fallback when adb is unavailable.
-
-`start-kern` must **stop TWRP and wait for the `recovery` process to
-disappear** before starting kern.  `ctl.stop` is asynchronous; starting the
-payload too early leaves TWRP and kern sharing the panel.  TWRP's sideload
-needs adbd **off**; use Advanced → ADB Sideload from a fresh boot, not
-`start-adb`.
-
-The image is **gzip**; the stock bootloader only unpacks gzip for a
-partitioned image, and XZ is not used at all.
-The kernel is `zImage-dtb`; a plain `zImage` has no DTB and will not boot.
-Full procedure: [build.md](build.md).
+* PID 1 is a minimal in-binary supervisor (same static binary): it
+  mounts proc/sysfs/devtmpfs, bridges `/dev/graphics/fb0`, handles the
+  BCB and Vol+ gate, forks the firmware servant and (dev only) the
+  serial shell, then forks kern as a child so kern's exit frees its
+  memory under `INIT_ON_FREE` before the supervisor requests the
+  wipe reboot (see [kernel.md](kernel.md)).
+* Dev builds autostart and expose the native shell on UART + USB ACM;
+  release builds have no shell, no busybox sub-shell and never mount
+  debugfs.
+* The image is **gzip**; the stock bootloader only unpacks gzip for a
+  partitioned image, and XZ is not used at all.  The kernel is
+  `zImage-dtb`; a plain `zImage` has no DTB and will not boot.
+  Full procedure: [build.md](build.md).
 
 ## 4. Port architecture
 
@@ -397,8 +376,8 @@ minimal secret-free supervisor so kern's exit frees its memory under
   Residual concern in dev is attack surface (3.5k-line ioctl parser
   + SCM channel to the TEE), not activation; release removes it.
 * **Signer unit vs dev platform**: most devices will run kern as a dev
-  platform with Android intact (the recovery variant is dev-only;
-  the bare variant boots alongside Android).  A *signer* unit --
+  platform with Android intact (the bare variant boots alongside
+  Android).  A *signer* unit --
   one trusted with real funds -- should be a dedicated device:
   bare release flashed to `recovery`, Android neutralized (empty
   `boot` partition; see the hardening research), no seed backups in

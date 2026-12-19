@@ -7,7 +7,7 @@
 # build root instead.  The firmware build does not use this Makefile; the
 # Linux CMake target compiles cUR's sources directly.
 set -e
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/env.sh"
 
 SRC="$ROOT/kern/components/cUR"

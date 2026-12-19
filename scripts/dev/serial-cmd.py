@@ -7,7 +7,7 @@ The Nexus 5 kernel console and `start-serial` share ttyHSL0 (115200
 the headset jack).  This helper is for scripted checks when adb is off
 (the sealed image) or broken.
 
-    python3 scripts/misc/serial-cmd.py "id" "ps -A -o PID,NAME | grep adbd"
+    python3 scripts/dev/serial-cmd.py "id" "ps -A -o PID,NAME | grep adbd"
 
 Every argument is sent as one command; the reply is printed between
 markers.  Kernel messages interleave with the shell, which is expected.

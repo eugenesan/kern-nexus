@@ -22,10 +22,11 @@ bash scripts/run-simulator.sh                # simulator, default 540x960
 fastboot boot artifacts/kern-nexus-bare-dev.img   # RAM-boot the dev image (never flash boot)
 ```
 
-The deprecated recovery (TWRP-context) dev image is opt-in:
-`bash scripts/build-all.sh --recovery` or
-`bash scripts/build-image-recovery.sh --dev`.  Individual pieces are in
-§2–§4 below; simulator-only builds are in §3 ("Simulator (host)").
+The TWRP-context recovery variant is retired: the bare dev image
+(UART/ACM shell) is the development platform.  See
+[dev-parity.md](dev-parity.md) for the plan to reach ADB parity over
+ACM/UART.  Individual pieces are in §2–§4 below; simulator-only builds
+are in §3 ("Simulator (host)").
 
 ## 0. Build locations
 
@@ -48,8 +49,8 @@ README, and any user files—are sibling artifacts, not build output.
 Publishing is the one deliberate copy out of the generated roots:
 verified final images are copied to the repository checkout at
 `artifacts/kern-nexus-bare-{dev,release}.img` (each publish overwrites
-the previous image; `kern-nexus-recovery-dev.img` likewise when
-built), and the simulator binary to `artifacts/kern_simulator`—see §4
+the previous image), and the simulator binary to
+`artifacts/kern_simulator`—see §4
 and `artifacts/README.md`.  The repository's `artifacts/` holds the
 TWRP template, its README, and the gitignored published
 images/simulator.  The default target is on tmpfs, so a reboot clears
@@ -273,7 +274,7 @@ The 3.4 script:
 1. requires the shared `../linux` tree on branch `airgap-cam-wipe`;
 2. copies the selected minimal config (`configs/3.4.config` for
    `--wipe`/default, `configs/3.4-dev.config` for `--no-wipe`, or
-   `KERNEL_CONFIG=...` for the recovery-dev variant);
+   `KERNEL_CONFIG=...` to override);
 3. runs `olddefconfig` and builds `zImage-dtb` with the host cross
    compiler.
 
@@ -287,8 +288,8 @@ The kernel features the port depends on:
 * `CONFIG_MEMORY_WIPE=y`, `CONFIG_MEMORY_WIPE_ON_POWEROFF=y`;
 * `CONFIG_NFC_BCM2079X=y`;
 * camera/CPP/ISP options in the tracked 3.4 config;
-* `CONFIG_DEVTMPFS=y` for bare 3.4 configs (TWRP's ueventd is only used
-  by the deprecated recovery-dev variant, which uses its own config).
+* `CONFIG_DEVTMPFS=y` for bare 3.4 configs (kern-as-PID1 mounts devtmpfs
+  itself; there is no ueventd in the bare image).
 
 `components/nexus5/README.md` documents the kernel config files and the
 air-gap configuration guideline; `kernel.md` covers the wipe design,
@@ -322,19 +323,18 @@ It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.
 kernel families: `camd.c` is the daemon and 6.16/7.3 builds compile
 the V4L2 transport `camd_v4l2.c` into the same binary (no separate
 binary/name; select with `KERN_CAM_V4L2=1`/`CAMD_V4L2=1`).
-`build-image-recovery.sh` bundles it as `/opt/kern/camd` next to kern
-and the CPP firmware.  `build-all.sh` runs mbedTLS, zlib, kern, camd,
+Both bare variants link camd in-process, so no external `camd` binary
+is shipped.  `build-all.sh` runs mbedTLS, zlib, (3.4 only: kern + camd),
 the host tests, the bare dev+release images and the simulator in
-order (`--recovery` adds the deprecated 3.4 recovery dev image),
-which is the way to prove the tree still builds from scratch.
+order, which is the way to prove the tree still builds from scratch.
 
 ### Bare variant (shipping form)
 
 `scripts/build-image-bare.sh` builds kern as PID 1 (`/init`) in a
 minimal initramfs on the experiment kernel — no TWRP, no userspace;
 PID 1 mounts proc/sysfs/devtmpfs itself (see `design.md` §10).  This is
-the delivered signer form; the recovery variant above is dev-only and
-deprecated.
+the delivered signer form (the TWRP recovery variant is retired; see
+`dev-parity.md`).
 
 ```sh
 bash scripts/build-image-bare.sh --dev        # shell+busybox, 7.3 kernel (default)
@@ -343,30 +343,29 @@ bash scripts/build-image-bare.sh --release    # no shell, 7.3 wipe kernel
 ```
 
 Dev is for `fastboot boot` testing only (never flash it anywhere);
-release is the image flashed to `recovery`.  The bare build differs
-from the recovery build above in four ways: `KERN_BARE_INIT=1`
-(kern as PID 1), camd compiled **in-process** (`KERN_CAMERA_IN_PROCESS=ON`
-— no external `camd` binary in the ramdisk), `KERN_BARE_SHELL` (dev
-on, release off), and `KERN_BARE_WIPE` (3.4: dev off, release on;
-6.16/7.3: wipe in both variants; the script builds/verifies the
-matching `ko-bare` kernel config either way).  Dev autostarts by
+release is the image flashed to `recovery`.  The bare build is defined
+by: `KERN_BARE_INIT=1` (kern as PID 1 with the in-binary supervisor),
+camd compiled **in-process** (`KERN_CAMERA_IN_PROCESS=ON` — no external
+`camd` binary in the ramdisk), `KERN_BARE_SHELL` (dev on, release off),
+and `KERN_BARE_WIPE` (3.4: dev off, release on; 6.16/7.3: wipe in both
+variants).  Dev autostarts by
 default (skips the Vol+ gate;
 `--no-autostart` or `KERN_BARE_AUTOSTART=0` re-enables it).  Knobs:
 `--no-busybox`, `--no-publish`, env `KERN_BARE_PERSIST=cache|userdata|ramfs`,
 `KERN_BARE_GATE_MS=<n>`, `KERN_CAM_VERBOSE=1`, `SKIP_KERNEL=1` /
 `SKIP_KERN=1`.  Full knob details live in the script header.
 
-Host tests (no device): `bash scripts/test.sh` (sighash vectors, the
+Host tests (no device): `bash scripts/test/test.sh` (sighash vectors, the
 SeedKeeper library and applet-emulator flows, cUR, QR/k_quirc and kern's
 core/QR suites).  Everything is built under `$KERN_NEXUS_BUILD`: cUR's
-suite from a copy (`scripts/build-cur-tests.sh`), and kern's QR test
-builds cUR's archive there through `UR_BUILD`, which `scripts/test.sh`
+suite from a copy (`scripts/test/build-cur-tests.sh`), and kern's QR test
+builds cUR's archive there through `UR_BUILD`, which `scripts/test/test.sh`
 exports.  The `bip138` and core PSBT suites need host mbedTLS
 (`libmbedtls-dev`: `psa/crypto.h`, `-lmbedcrypto`) and are skipped with a
 clear message when it is absent.
 
 ```sh
-bash scripts/build-cur-tests.sh                      # cUR alone (copy in /tmp)
+bash scripts/test/build-cur-tests.sh                      # cUR alone (copy in /tmp)
 UR_BUILD=/tmp/x bash -c 'cd kern && make -C main/qr/test run'   # explicit
 ```
 
@@ -396,19 +395,16 @@ cmake -S components/nexus5 -B "$KERN_NEXUS_BUILD/nexus5-inproc" \
 cmake --build "$KERN_NEXUS_BUILD/nexus5-inproc" -j8
 ```
 
-`build-image-recovery.sh` then picks it up with `KERN_BIN="$KERN_NEXUS_BUILD/nexus5-inproc/kern-nexus"`
-(dev images only; `fastboot boot`, never flash `boot`).
+For a manual in-process build outside the image builders, point
+`KERN_BIN` at the resulting binary (dev testing only; `fastboot boot`,
+never flash `boot`).
 
-The in-process camera does not write to stdout (the recovery service
-redirects it to `/dev/null`); its lifecycle log is a bounded ring.
-Development dump paths:
-
-```sh
-# On-demand dump of all lifecycle lines (parent + exec'd children):
-adb shell 'touch /data/kern/camera_log_dump; sleep 3; cat /data/local/tmp/kern-camera.log'
-# Continuous append log (capped at 256 KiB):
-adb shell 'cat /data/local/tmp/kern-camera-runtime.log'
-```
+The in-process camera does not write to stdout in bare boots (its
+stdout is the framebuffer device, so lifecycle logging uses the
+bounded ring instead); see `docs/status.md` for the dump files:
+`/data/local/tmp/kern-camera.log` (on-demand via
+`/data/kern/camera_log_dump`), `kern-camera-runtime.log` (continuous,
+capped) and `kern-camera-child.log` (child ring before quiesce).
 
 The exec'd child also writes its private ring to
 `/data/local/tmp/kern-camera-child.log` just before quiescing.  Do **not**
@@ -496,47 +492,27 @@ turn. The ESP-IDF firmware build never defines the PC/SC backend.
 
 ## 4. Ramdisk and boot image
 
-```sh
-bash scripts/build-image-recovery.sh --dev       # dev (adb on), published
-bash scripts/build-image-recovery.sh --devmode   # kern-by-default dev image (not published)
-# (no --release: recovery is a dev-only platform; release = bare)
-```
+Bare images are packed by `scripts/build-image-bare.sh` (see below):
+kern (with in-process camd) as `/init` in a minimal initramfs generated
+with the kernel's own `gen_init_cpio`, then packed by
+`scripts/make-boot-image.sh` using the tracked TWRP template header
+(load addresses, page size, cmdline) — those header values are copied
+from the template, never invented.
 
-The variants use different kernels: `--release` uses the wipe-enabled
-shipped kernel in `$KERN_NEXUS_BUILD/ko`, while `--dev`/`--devmode` use a
-**no-wipe** kernel in `$KERN_NEXUS_BUILD/ko-dev` (reboot-heavy test loops
-must not take the wipe power-off path). The image script builds the
-variant kernel when it is missing or its wipe config does not match, and
-verifies the config either way; `SKIP_KERNEL=1` skips the build.
-
-The script builds the init stub (into `$KERN_NEXUS_BUILD`, not
-`components/init-stub/`), packs the TWRP ramdisk, installs kern, camd and the CPP
-firmware, and then makes the boot image:
-
-```
-$KERN_NEXUS_BUILD/ramdisk-kern-bundled     # standard images
-$KERN_NEXUS_BUILD/boot-kern-recovery-dev.img  # --dev (recovery is dev-only)
-```
-
-**Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the
-standard-mode builds above also publish to `artifacts/` (previous file
-overwritten, not archived; re-publishing an identical image is a no-op):
+**Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the bare
+builders publish to `artifacts/` (previous file overwritten, not
+archived; re-publishing an identical image is a no-op):
 
 | published name | source build output |
 |---|---|
-| `artifacts/kern-nexus-recovery-dev.img` | `boot-kern-recovery-dev.img` (`--dev`) |
+| `artifacts/kern-nexus-bare-{dev,release}.img` | `boot-kern-bare-{dev,release}.img` (7.3, default) |
+| `artifacts/kern-nexus-bare-{6.16,3.4}-{dev,release}.img` | `boot-kern-bare-{6.16,3.4}-{dev,release}.img` |
 
-`build-all.sh` defaults to the bare images (dev+release) plus the
-simulator; the recovery dev image builds only with `--recovery`
-(recovery has no release variant; bare release is the signer image).
-`--no-publish` skips the copy on the individual builders.  The bare
-variants follow the same scheme via `scripts/build-image-bare.sh`
-(`kern-nexus-bare-{dev,release}.img`).
+`--no-publish` skips the copy on the individual builders.
 `artifacts/` is gitignored (except its README and the TWRP template),
 so these are local preserved copies, not tracked releases.  Scheme
-details: `artifacts/README.md`.  (Note: `kern-nexus-recovery-dev.img` is the
-standard-mode dev image above, not the separate `boot-kern-recovery-devmode.img`
-devmode image.)
+details: `artifacts/README.md`.  (The former TWRP recovery dev image
+is retired; see `dev-parity.md`.)
 
 **Bare images** (`scripts/build-image-bare.sh`, no TWRP — see
 `design.md` §10):
@@ -564,7 +540,7 @@ cmdline knob `kern_bare.acm=0`.  Release builds have no shell and
 no ACM console.  From the dev shell, `reboot-bootloader` restarts
 into fastboot (busybox `reboot` cannot pass a restart command:
 without `-f` it signals PID 1, with `-f` it lands in Android).  Framebuffer screenshots over ACM:
-`python3 scripts/screen-grab.py` (device-side `dd|gzip|base64`,
+`python3 scripts/dev/screen-grab.py` (device-side `dd|gzip|base64`,
 host-side PNG conversion; one PNG per fb page — run it while the
 screen of interest is displayed).  Dev builds never power off on
 session expiry (lock only), so idle devices stay reachable.
@@ -583,75 +559,50 @@ is not used (the hammerhead bootloader cannot unpack it).
 
 ## 5. Deployment modes
 
-| mode | image | what starts | adb | use |
+| mode | image | what starts | shell | use |
 |---|---|---|---|---|
-| **standard dev** | `boot-kern-recovery-dev.img` (same with `--dev`) | TWRP; kern on request | on | on-device testing (dev only -- no sealed recovery variant) |
-| **development** | `boot-kern-recovery-devmode.img` | kern by default; Vol+ TWRP | on | bench |
+| **bare dev** | `kern-nexus-bare-dev.img` | kern (as PID 1 supervisor child) | native CLI + busybox on UART/ACM | on-device testing (`fastboot boot` only) |
+| **bare release** | `kern-nexus-bare-release.img` | kern | none (sealed) | delivered signer (flash to `recovery`) |
 
-The sealed stub renames `/sbin/adbd` to `/sbin/adbd.off` in every path.
-`start-adb` restores it; `start-serial` is the UART fallback.
+Dev builds autostart (skip the Vol+ gate) and expose the native shell
+on UART (`ttyHSL0`→host `/dev/ttyUSB*`) and USB ACM (`ttyGS0`→host
+`/dev/ttyACM*`); release builds have no shell and accept no serial
+input.  See [dev-parity.md](dev-parity.md) for reaching ADB parity.
 
 ## 6. Flash and boot
 
 Development: boot without writing a partition:
 
 ```sh
-adb reboot bootloader
-fastboot boot "$KERN_NEXUS_BUILD/boot-kern-recovery-devmode.img"
+fastboot boot artifacts/kern-nexus-bare-dev.img   # never flash the dev image
 ```
 
 Delivered signer firmware: write **recovery only** (bare release):
 
 ```sh
-adb reboot bootloader
-fastboot flash recovery "$KERN_NEXUS_BUILD/boot-kern-bare-release.img"
+adb reboot bootloader   # or Vol-Down+Power on a powered-off device
+fastboot flash recovery artifacts/kern-nexus-bare-release.img
 ```
 
 Then choose **Recovery mode** in the bootloader.  **Never flash `boot`.**
 A plain power-on starts the boot partition (Android), not this image.
 
-Sideload (also the way to repair a broken Android `/system`):
-
-```sh
-# In TWRP: Advanced -> ADB Sideload -> swipe
-adb sideload lineage-*.zip
-```
-
-Sideload is reliable with adbd **off**.  If adbd is running, stop it
-(`setprop ctl.stop adbd`) or reboot first.  TWRP's sideload child is
-`execl("/sbin/recovery", "recovery", "--adbd", ...)`; the
-`/sbin/recovery -> recovery.stock` symlink is mandatory.
-
 ## 7. Updating kern during development
 
-The development image runs `/data/kern/kern-nexus` when present, else
-`/opt/kern/kern-nexus`.  Deploy without repacking:
+Rebuild the bare dev image and RAM-boot it (no partition writes):
 
 ```sh
-bash scripts/build-kern.sh
-bash scripts/deploy.sh dev
-# pushes to /data/kern/kern-nexus, stops/starts the kern service
+bash scripts/build-image-bare.sh --dev --no-publish
+fastboot boot "$KERN_NEXUS_BUILD/boot-kern-bare-dev.img"
+python3 scripts/dev/push-kern.py --build   # or hot-push over UART/ACM without rebooting
 ```
 
-`scripts/deploy.sh fastboot` uploads a boot image and `fastboot boot`s it.
-`scripts/deploy.sh recovery` flashes a sealed image to recovery (explicit
-confirmation required).
-
-The manual loop used while working on the camera or SeedKeeper, when the
-image on the device is already current:
-
-```sh
-adb push "$KERN_NEXUS_BUILD/kern-nexus" /opt/kern/kern-nexus
-adb push "$KERN_NEXUS_BUILD/camd" /opt/kern/camd
-adb shell 'chmod 755 /opt/kern/kern-nexus /opt/kern/camd;
-           kill -9 $(pidof kern-nexus); kill -9 $(pidof camd);
-           rm -f /data/kern/camd.sock /data/kern/camd-ctl.sock;
-           /sbin/start-kern'
-```
-
-`kern-nexus` spawns `camd` at boot if it is not already running; killing
-both and removing the sockets avoids reusing a stale daemon.  When
-reusing a running camd, its sensor state (exposure, focus) is reused too.
+`scripts/dev/push-kern.py` gzip+base64-transfers a new kern (and
+optionally busybox) to the running bare-dev device over UART/ACM and
+relaunches it in place (see the parked two-kern race note in
+`status.md` §7).  `scripts/dev/deploy.sh fastboot` RAM-boots a built
+image; `scripts/dev/deploy.sh recovery` flashes the sealed bare release
+to `recovery` (explicit confirmation required).
 
 The camera control socket is `/data/kern/camd-ctl.sock` (mode 0600):
 `E` exposure+gain (4 bytes), `G` digital luma gain, `V` VMAX, `F` manual
@@ -663,10 +614,8 @@ each preview from the sensor's current state.
 
 | symptom | cause/fix |
 |---|---|
-| adb absent after boot | expected in the sealed image; run `start-adb` in TWRP terminal |
-| no serial output | `stty -F /dev/ttyUSB0 115200 raw`; run `start-serial` |
-| `adbd status 255` on sideload | `/sbin/recovery` symlink missing or `/system/bin/sh` missing |
-| TWRP and kern both draw | `start-kern` did not wait for `recovery` to exit; stop TWRP, wait, or kill the residual process |
+| no serial/ACM output | check USB cable/host node; UART is `/dev/ttyUSB*` (115200 8N1 raw), ACM is `/dev/ttyACM*`; at kern login the native shell answers on both |
+| shell wedged mid-transfer | recover via the other transport's native `reboot bootloader`, or power-cycle to fastboot |
 | camera no preview | `/lib/firmware/cpp_firmware_v1_2_0.fw` zero/missing; `dmesg` CPP version `deadbeef` means empty firmware |
 | `dtb not found` | built with `zImage`, not `zImage-dtb` |
 | bootloop after wipe | charger auto-boots Android; Android `/system` broken; enter bootloader → Recovery |

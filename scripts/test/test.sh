@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host-side tests that do not need the target or a device.
 set -e
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/env.sh"
 
 # If scripts/build-mbedtls-host.sh has been run, use the pinned mbedTLS
@@ -18,7 +18,7 @@ fi
 # kern's QR test links cUR; keep its objects in the generated tests root.
 export UR_BUILD="${UR_BUILD:-$KERN_NEXUS_TESTS/cur-test}"
 make -C "$ROOT/kern/components/seedkeeper/test" test
-bash "$ROOT/scripts/build-cur-tests.sh"
+bash "$ROOT/scripts/test/build-cur-tests.sh"
 if [ -x "$ROOT/kern/scripts/test.sh" ]; then
   (cd "$ROOT/kern" && ./scripts/test.sh)
 fi

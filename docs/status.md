@@ -22,8 +22,8 @@ design, this document is what is true today.
 | outer tree | `master` — 12 topic commits since last push, rebased/squashed 2026-12-17 (see §8) |
 | kern subtree | `kern/master` — 28 topic commits on `odudex/master` `f2028ee`, rebased/squashed 2026-12-17 (see §8) |
 | linux (shared sibling) | `../linux`: **7.3** `qcom-msm8974-7.3.y-wipe` (default), 6.16 `qcom-msm8974-6.16.y-wipe`, 3.4 `airgap-cam-wipe` — no `linux/` submodule |
-| dev image | `artifacts/kern-nexus-recovery-dev.img` (published dev build; fresh build outputs land in `/tmp/kern-nexus/` first) |
-| release image | `artifacts/kern-nexus-bare-release.img` (published sealed build; recovery is dev-only) |
+| dev image | `artifacts/kern-nexus-bare-dev.img` (7.3 bare dev, shell; fresh build outputs land in `/tmp/kern-nexus/` first) |
+| release image | `artifacts/kern-nexus-bare-release.img` (published sealed build, flashed to `recovery`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
 
@@ -66,13 +66,13 @@ for the area (`build.md`, `hardware.md`, `bitcoin.md`,
 
 Where things are: `components/nexus5/` is the Linux/ARM platform (BSP, camera
 bridge + AE/AF in `app_video_camera.c`, main loop); `components/` holds
-`camera` (camd), `nfc`, `seedkeeper`, the `nexus5` platform,
-`init-stub` (boot/ramdisk), kernel configs under `nexus5/` and
-`bitcoin` (sighash generator) (`components/xbt/` was dropped);
+`camera` (camd), `nfc`, `seedkeeper`, the `nexus5` platform
+(with kernel configs), and `bitcoin` (sighash generator)
+(`components/xbt/` was dropped);
 `kern/` is the pinned kern fork (our additions: unified sighash in
 `main/core`, Y8 scanner/entropy pages, `main/pages/seedkeeper/*`);
-`components/init-stub/`, `components/nexus5/kernel-configs/`, `scripts/`
-are boot/build; the kernel tree is the sibling `../linux`
+`components/nexus5/kernel-configs/` and `scripts/` are
+kernel/build; the kernel tree is the sibling `../linux`
 (no `linux/` submodule).
 The camera RE archive now lives (ignored) under
 `artifacts/camera-re-archive/` — not part of the build; distilled facts
@@ -102,7 +102,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | Power-off fingerprint | every explicit power-off confirm dialog shows 4 fingerprint words (~44 bits, green, filled in async; Yes always powers off immediately) (design §11) |
 | ACM dev console | bare dev shell also on USB `/dev/ttyACM0` via the android gadget (`kern_bare.acm=0` opts out); poll-multiplexed with UART (design §10/build.md) |
 | unified sighash | digest in `kern/main/core`, PSBT signing (ECDSA + taproot key/script path), `UNIFIED\|ALL` gate + label, 166 vectors |
-| host tests | `scripts/test.sh` (sighash, SeedKeeper incl. applet-emulator flows, cUR out-of-tree, QR/k_quirc and kern suites) |
+| host tests | `scripts/test/test.sh` (sighash, SeedKeeper incl. applet-emulator flows, cUR out-of-tree, QR/k_quirc and kern suites) |
 
 ## 2. Known limitations and rough edges
 
@@ -246,25 +246,19 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ```sh
 # host tests (no device)
-bash scripts/test.sh                      # includes cUR's suite
-bash scripts/build-cur-tests.sh           # cUR alone, built from a copy in /tmp
+bash scripts/test/test.sh                      # includes cUR's suite
+bash scripts/test/build-cur-tests.sh           # cUR alone, built from a copy in /tmp
 # (bip138/core need host mbedTLS; they are skipped without libmbedtls-dev)
 
 # full build (kernel, mbedTLS, zlib, kern, camd, images)
 bash scripts/build-all.sh
 
-# dev boot without writing a partition
-fastboot boot artifacts/kern-nexus-recovery-dev.img
-# then, from TWRP's adb:
-adb shell /sbin/start-kern
+# dev boot without writing a partition (bare dev: kern autostarts)
+fastboot boot artifacts/kern-nexus-bare-dev.img
+# shell over UART (/dev/ttyUSB0) or ACM (/dev/ttyACM0); see scripts/dev/
 
-# deploy a new kern/camd while testing
-adb push /tmp/kern-nexus/kern-nexus /opt/kern/kern-nexus
-adb push /tmp/kern-nexus/camd /opt/kern/camd
-adb shell 'chmod 755 /opt/kern/kern-nexus /opt/kern/camd;
-           kill -9 $(pidof kern-nexus); kill -9 $(pidof camd);
-           rm -f /tmp/kern/camd.sock /tmp/kern/camd-ctl.sock;
-           /sbin/start-kern'
+# redeploy kern/camd while testing (no reboot needed)
+python3 scripts/dev/push-kern.py --build
 ```
 
 Smoke tests (2026-12-06, dev images): full pass on the pre-squash build
@@ -286,12 +280,12 @@ kernel-side (`CONFIG_MEMORY_WIPE*`), kern itself has no wipe toggle.
 Publish/ship only wipe-enabled images (the kernel build prints and
 verifies which mode it produced).
 
-**Publishing.**  The image builders publish directly:
-`scripts/build-image-recovery.sh --dev|--release` (and
-`scripts/build-image-bare.sh --dev|--release` for the bare variants)
-copy the fresh image to `artifacts/kern-nexus-<name>.img`,
-overwriting the previous file (no archiving).  `build-all.sh`
-publishes both recovery variants.  `--no-publish` skips the copy.
+**Publishing.**  The bare image builder publishes directly:
+`scripts/build-image-bare.sh --dev|--release` copies the fresh image
+to `artifacts/kern-nexus-bare-<variant>.img`, overwriting the previous
+file (no archiving).  `build-all.sh` publishes both bare variants.
+`--no-publish` skips the copy.  (The TWRP recovery variant is retired;
+see `dev-parity.md`.)
 
 Camera control socket (`/tmp/kern/camd-ctl.sock`, mode 0600) commands:
 `E` exposure+gain (4 bytes), `G` digital luma gain (1), `V` VMAX (2),
@@ -346,19 +340,16 @@ performance work.
   the camera is still being integrated.
 * The 166-vector unified-sighash host test lives in kern's core suite
   (`kern/main/core/test/test_unified_sighash.c`,
-  `test_unified_sighash_vectors.c`, built by `scripts/test.sh`); its
+  `test_unified_sighash_vectors.c`, built by `scripts/test/test.sh`); its
   generator is `kern/tools/gen_unified_sighash_vectors.py`.  (The
   former outer `components/unified-sighash/` was dropped once the
   generator moved into kern.)
-* `components/init-stub` is recovery-ramdisk glue only (kern-init
-  stub, ramdisk builder, runtime scripts; see its README), not a kern
-  component and unused by the bare shipping path — boot-image packing
-  lives in `scripts/make-boot-image.sh` + `scripts/bootimg.py`.  The
-  `kern-init` binary is built into `$KERN_NEXUS_BUILD`, not into the
-  component tree.
+* boot-image packing lives in `scripts/make-boot-image.sh` +
+  `scripts/bootimg.py` (the former `components/init-stub/` recovery
+  glue was removed with the recovery variant).
 * cUR is an upstream submodule and is left unmodified.  Its host test
   suite is built from a copy under `$KERN_NEXUS_BUILD/cur` by
-  `scripts/build-cur-tests.sh`, so `src/obj` and `src/libur.a` are never
+  `scripts/test/build-cur-tests.sh`, so `src/obj` and `src/libur.a` are never
   written into the checkout.  The firmware build compiles cUR's sources
   through CMake and does not use that Makefile.
 
