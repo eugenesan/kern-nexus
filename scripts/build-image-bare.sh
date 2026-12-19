@@ -298,8 +298,27 @@ RAMDISK="$WORK/ramdisk.cpio.gz" \
     "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
     "$KERNEL_IMG" "$OUT"
 
+# publish_image <name> <src-img>: copy the fresh image to its fixed
+# artifact name artifacts/kern-nexus-<name>.img, overwriting any
+# previous file (no rotation/archiving; identical re-publish is a
+# no-op).  Build products stay under $KERN_NEXUS_BUILD; only this
+# final copy lands in the checkout's gitignored artifacts/.
+publish_image() {
+    local name="$1" src="$2"
+    local dest_dir="$ROOT/artifacts"
+    local dest="$dest_dir/kern-nexus-${name}.img"
+    [ -f "$src" ] || { echo "publish: no image at $src" >&2; return 1; }
+    mkdir -p "$dest_dir"
+    if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+        echo "publish: artifacts/kern-nexus-${name}.img already current"
+        return 0
+    fi
+    cp -f "$src" "$dest"
+    echo "publish: artifacts/kern-nexus-${name}.img"
+    sha256sum "$dest"
+}
+
 if [ "$PUBLISH" = "1" ]; then
-    source "$ROOT/scripts/publish-lib.sh"
     publish_image "$PUBLISH_NAME" "$OUT"
 else
     sha256sum "$OUT"
