@@ -30,7 +30,6 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
-source "$ROOT/scripts/kernel-common.sh"
 
 CLEAN=0
 KERNEL_KIND="${KERN_KERNEL:-7.3}"
@@ -47,7 +46,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-kernel_kind_normalize "$KERNEL_KIND" || exit 2
+NORM="$(bash "$ROOT/scripts/build-kernel.sh" --normalize-kind "$KERNEL_KIND")" || exit 2
+KERNEL_KIND="${NORM%% *}"
+KERNEL_BRANCH="${NORM##* }"
+export KERNEL_BRANCH
 if [ "$CLEAN" = "1" ]; then
     kern_clean_generated_roots
     echo "clean: removed and recreated $KERN_NEXUS_BUILD, $KERN_NEXUS_DEPS and $KERN_NEXUS_TESTS"

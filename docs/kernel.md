@@ -11,7 +11,7 @@ single shared `../linux` tree (`KERNEL_TREE`):
 | 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel.sh` |
 | 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`) | `scripts/build-kernel.sh` |
 
-`scripts/kernel-common.sh` ensures the shared checkout is at the selected
+`scripts/build-kernel.sh` ensures the shared checkout is at the selected
 branch tip with no tracked modifications.  There is no in-tree `linux/`
 submodule.  The shared tree (`/home/user/Develop/src/linux`) is a single
 git working tree used by both kern-nexus and krux-nexus.

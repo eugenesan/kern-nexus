@@ -45,7 +45,6 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
-source "$ROOT/scripts/kernel-common.sh"
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 VARIANT=dev
@@ -69,8 +68,13 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-kernel_kind_normalize "$KERNEL_KIND" || exit 2
-kernel_resolve_tree "$KERNEL_KIND" || exit 1
+# Normalize via the kernel builder (single source of truth); the
+# builder itself validates the shared tree branch/cleanliness when
+# SKIP_KERNEL is unset.
+NORM="$(bash "$ROOT/scripts/build-kernel.sh" --normalize-kind "$KERNEL_KIND")" || exit 2
+KERNEL_KIND="${NORM%% *}"
+KERNEL_BRANCH="${NORM##* }"
+export KERNEL_BRANCH
 if [ "$VARIANT" = "release" ]; then
     if [ "${KERN_BARE_AUTOSTART:-0}" = "1" ]; then
         echo "build-image-bare: --autostart conflicts with --release" >&2

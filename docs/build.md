@@ -194,7 +194,7 @@ CMakeLists.txt` requires that path and fails rather than fetching.
 
 All kernels build from the one shared kernel tree at `../linux`
 (override with `KERNEL_TREE`), checked out on the branch for the
-selected kernel.  The build scripts validate that (`scripts/kernel-common.sh`):
+selected kernel.  The build scripts validate that (`scripts/build-kernel.sh`):
 the tree's `HEAD` must be the tip of the kernel's branch and carry no
 tracked modifications, so switch it explicitly when changing kernels:
 
