@@ -7,8 +7,8 @@ single shared `../linux` tree (`KERNEL_TREE`):
 
 | kernel | branch | builder |
 |---|---|---|
-| **7.3** (default) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel-modern.sh` |
-| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel-modern.sh` |
+| **7.3** (default) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel.sh` |
+| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel.sh` |
 | 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`) | `scripts/build-kernel.sh` |
 
 `scripts/kernel-common.sh` ensures the shared checkout is at the selected
@@ -36,7 +36,7 @@ archived under `docs/archive/android-nexus/`; the live design summary is
 this document plus `docs/design.md` §9–§10.
 
 Each build variant has one minimal config file in
-`components/linux/configs/`, generated with `make savedefconfig` (the
+`components/nexus5/kernel-configs/`, generated with `make savedefconfig` (the
 single diff from Kconfig defaults to the desired config):
 
 | file | variant |
@@ -233,8 +233,8 @@ time-based.
 ## 5. Build commands and verification
 
 ```sh
-bash scripts/build-kernel-modern.sh --kernel 7.3
-bash scripts/build-kernel-modern.sh --kernel 6.16
+bash scripts/build-kernel.sh --kernel 7.3
+bash scripts/build-kernel.sh --kernel 6.16
 bash scripts/build-kernel.sh                  # 3.4 wipe/release config
 bash scripts/build-kernel.sh --no-wipe        # 3.4 dev config
 ```

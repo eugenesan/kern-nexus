@@ -15,6 +15,7 @@ application code against a small platform layer and produces
 | `platform/main_nexus5.c` | Linux `main()`, `/data/kern` NVS paths, LVGL timer loop |
 | `platform/app_video_camera.c` | `app_video_*` adapter; stub until camd is refactored |
 | `include/bsp/` | declarations missing from the simulator BSP headers |
+| `kernel-configs/` | tracked minimal kernel defconfigs per variant (`savedefconfig`); see `docs/kernel.md` |
 
 The ESP-IDF/FreeRTOS/NVS/storage stubs are reused directly from
 `kern/simulator/platform`.  Do not copy them unless a target-specific
@@ -48,3 +49,19 @@ Needs:
    simulator shims; point them at `/data/kern` and disable the update UI.
 5. The framebuffer is 1080×1920; the UI font/layout policy in
    `main/ui/font_policy.c` may need a nexus5 profile.
+
+## Kernel configs
+
+`kernel-configs/` holds one minimal defconfig per kernel/build variant
+(`7.3.config`, `6.16.config`, `3.4.config`, `3.4-dev.config`,
+`3.4-recovery-dev.config`), generated with `make savedefconfig` — the
+single diff from Kconfig defaults to the desired config.  Builders copy
+the selected file to `$OUT/.config`, run `olddefconfig` and build; there
+is no profile/strip/keep-list layer and no build-time config check.
+
+The configuration guideline (no modules, no wireless/cellular except the
+BCM2079x NFC transport, no USB networking/bridge/netfilter/network
+filesystems, GZIP-only kernels, required camera/NFC/wipe/`INIT_ON_FREE`
+symbols) and per-kernel quirks live in `docs/kernel.md`; memory-wipe
+design, reserved-memory accounting and `INIT_ON_FREE`/supervisor
+semantics are documented there too.

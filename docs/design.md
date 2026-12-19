@@ -304,7 +304,7 @@ commits on `origin/lineage-23.2`) carries the camera/CPP fixes, the
 kernel-only power-off wipe, USB gadget/adb fixes and the hammerhead
 board fix (volume-key `master-en` plus panic restart;
 `msm-pm8941.dtsi` stays upstream); it builds from a tracked minimal
-config in `components/linux/configs/`, and its camera changes are
+config in `components/nexus5/kernel-configs/`, and its camera changes are
 documented in [camera.md](camera.md).  The 6.16/7.3 kernels build from
 their own tracked minimal configs with the V4L2 camera backend and an
 equivalent `QCOM_RAM_WIPE` early-boot wipe.  All kernels are **GZIP** —

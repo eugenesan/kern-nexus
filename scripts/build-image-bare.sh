@@ -15,10 +15,9 @@
 #                          branch (airgap-cam-wipe /
 #                          qcom-msm8974-6.16.y-wipe /
 #                          qcom-msm8974-7.3.y-wipe).  6.16/7.3 build
-#                          with scripts/build-kernel-modern.sh (V4L2
-#                          camera backend, components/linux/configs/);
-#                          3.4 builds with scripts/build-kernel.sh
-#                          (configs/3.4[-dev].config, CPP firmware included).
+#                          with scripts/build-kernel.sh (V4L2 camera
+#                          backend, components/nexus5/kernel-configs/);
+#                          3.4 uses the same builder (CPP firmware included).
 #                          7.3 publishes the canonical
 #                          kern-nexus-bare-{dev,release}.img; 6.16 and
 #                          3.4 publish kern-nexus-bare-<kind>-*.img so
@@ -134,20 +133,15 @@ fi
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     export KERNEL_OUT="$KERNEL_OUT_BARE"
-    if [ "$KERNEL_KIND" != "3.4" ]; then
-        export KERNEL_TREE
-        bash scripts/build-kernel-modern.sh --kernel "$KERNEL_KIND"
-    else
-        if [ "$VARIANT" = "release" ]; then
-            export KERNEL_CONFIG="$ROOT/components/linux/configs/3.4.config"
-        else
-            export KERNEL_CONFIG="$ROOT/components/linux/configs/3.4-dev.config"
-        fi
+    export KERNEL_TREE
+    if [ "$KERNEL_KIND" = "3.4" ]; then
         if [ "${KERN_BARE_WIPE:-0}" = "1" ]; then
-            bash scripts/build-kernel.sh --wipe
+            bash scripts/build-kernel.sh --kernel 3.4 --wipe
         else
-            bash scripts/build-kernel.sh --no-wipe
+            bash scripts/build-kernel.sh --kernel 3.4 --no-wipe
         fi
+    else
+        bash scripts/build-kernel.sh --kernel "$KERNEL_KIND"
     fi
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"

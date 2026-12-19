@@ -3,7 +3,7 @@
 **Date:** 2026-12-18 (in-binary PID 1 supervisor + `INIT_ON_FREE/ALLOC`;
 `qcom_wipe_early` moved to `start_kernel` before `setup_log_buf`;
 kernel configs reduced to one minimal `savedefconfig` per variant in
-`components/linux/configs/`, profiles/`apply-defconfig.py` and build
+`components/nexus5/kernel-configs/`, profiles/`apply-defconfig.py` and build
 config checks removed — see `kernel.md` / `components/nexus5/README.md`.
 Earlier 2026-12-17: odudex/master moved: kern rebased onto `f2028ee`
 and both kern and outer histories squashed by topic since the last
@@ -557,7 +557,7 @@ builders validate tip + cleanliness).  7.3 publishes the canonical
 `KERNEL_MAINLINE_TREE`, `build-kernel-mainline.sh` and the
 `hammerhead-mainline*` config names are gone.  Kernel configs are now
 single minimal `savedefconfig` files per variant in
-`components/linux/configs/` (3.4, 3.4-dev, 3.4-recovery-dev, 6.16,
+`components/nexus5/kernel-configs/` (3.4, 3.4-dev, 6.16,
 7.3); the profile/keep-list mechanism, `apply-defconfig.py` and
 build-script config checks were removed.  Imported `../android-nexus`
 porting docs live as historic records in `docs/archive/android-nexus/`.

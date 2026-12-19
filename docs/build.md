@@ -199,16 +199,16 @@ tracked modifications, so switch it explicitly when changing kernels:
 
 | kernel | branch in `../linux` | builder | config |
 |---|---|---|---|
-| **7.3** (default, main working kernel) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/configs/7.3.config` |
-| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel-modern.sh` | `components/linux/configs/6.16.config` |
-| 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`: camera/CPP, wipe, USB, board) | `scripts/build-kernel.sh` | `components/linux/configs/3.4[-dev|-recovery-dev].config` |
+| **7.3** (default, main working kernel) | `qcom-msm8974-7.3.y-wipe` | `scripts/build-kernel.sh` | `components/nexus5/kernel-configs/7.3.config` |
+| 6.16 | `qcom-msm8974-6.16.y-wipe` | `scripts/build-kernel.sh` | `components/nexus5/kernel-configs/6.16.config` |
+| 3.4 | `airgap-cam-wipe` (on `origin/lineage-23.2`: camera/CPP, wipe, USB, board) | `scripts/build-kernel.sh` | `components/nexus5/kernel-configs/3.4[-dev].config` |
 
 There is no in-tree `linux/` submodule any more.  Select the kernel
 with `--kernel 3.4|6.16|7.3` (branch names work too) or `KERN_KERNEL`;
 the default is **7.3**.  Each variant's config file is a minimal
 `savedefconfig` (the diff from Kconfig defaults); builders copy it to
 `$OUT/.config`, run `olddefconfig` and build, with no profile/check
-layer.  Refresh one with `build-kernel-modern.sh save-config` (or
+layer.  Refresh one with `build-kernel.sh --save-config` (or
 `make savedefconfig`).  6.16/7.3 builds use `KERN_CAM_V4L2=ON` (the
 V4L2/media-controller `camd_v4l2.c` transport) and a ttyMSM0 +
 earlycon boot cmdline.  Both dev and release variants carry the
@@ -253,8 +253,8 @@ bash scripts/build-kernel.sh            # 3.4, wipe-enabled (release default)
 bash scripts/build-kernel.sh --no-wipe
 # from-scratch kernel build: add --clean (wipes only the ko dir)
 
-bash scripts/build-kernel-modern.sh                 # 7.3 (default) -> $KERN_NEXUS_BUILD/ko-7.3/...
-bash scripts/build-kernel-modern.sh --kernel 6.16   # -> $KERN_NEXUS_BUILD/ko-6.16/...
+bash scripts/build-kernel.sh                 # 7.3 (default) -> $KERN_NEXUS_BUILD/ko-7.3/...
+bash scripts/build-kernel.sh --kernel 6.16   # -> $KERN_NEXUS_BUILD/ko-6.16/...
 ```
 
 > **Heavy development (3.4): build with WIPE disabled.**  With the wipe
