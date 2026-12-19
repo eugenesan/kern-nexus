@@ -10,7 +10,8 @@
  * *before* any threads exist (forking later, from multi-threaded kern,
  * would be unsafe).  The parent then continues into the normal app.
  *
- * The shell child (bare_shell_main) is a small native command loop on
+ * Per-transport shell children (bare_shell_one) are small native
+ * command loops spawned/respawned by the PID 1 supervisor on
  * /dev/ttyHSL0 — deliberately not a fork+exec of busybox/tinybox yet.
  */
 
@@ -43,7 +44,8 @@ int bare_supervisor_start(void);
 void bare_supervisor_poweroff_if_child(void);
 
 /* Serial command loop.  Runs in the forked child; never returns. */
-int bare_shell_main(void);
+/* One-transport native shell loop ("uart" or "acm"); never returns. */
+int bare_shell_one(const char *which);
 
 /* Firmware servant: answers the kernel's sysfs firmware requests
  * (/sys/class/firmware/<name>/{loading,data}) from /lib/firmware, the

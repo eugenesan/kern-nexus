@@ -13,6 +13,8 @@ Local one-off experiments remain in the gitignored `artifacts/devtools/`
 | `screen-grab.py` | Grab `/dev/fb0` pages over ACM (`dd|gzip|base64`) to PNG. |
 | `serial-cmd.py` | Send a few commands to the UART shell (115200 8N1). |
 | `deploy.sh` | `dev`: adb-push kern (legacy/TWRP contexts); `fastboot`: RAM-boot a built bare dev image; `recovery`: flash sealed bare release to the recovery partition (asks). Never flashes `boot`. |
+| `ymodem-transfer.py` | YMODEM-1K send/recv over UART/ACM (device `rx`/`sx` builtins); `push-kern.py --ymodem` uses the same core. |
+| `reboot-fastboot.sh` | Clear wipe marker, native reboot, adb fallback; exits 0 only in fastboot. |
 
 ## artifacts/devtools inventory (local only, gitignored)
 

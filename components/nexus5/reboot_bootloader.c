@@ -13,6 +13,7 @@
  * command ("recovery", "edl", ...).
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/reboot.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +24,22 @@ int main(int argc, char **argv) {
   const char *cmd = argc > 1 ? argv[1] : "bootloader";
   long rc;
 
+  /* Belt-and-suspenders: write the IMEM restart reason directly
+   * (hammerhead syscon reboot-mode at 0xfe805000+0x65c); RESTART2
+   * alone does not reliably enter fastboot on 6.16/7.3. */
+  {
+    unsigned int magic = strcmp(cmd, "recovery") == 0    ? 0x77665502u
+                         : strcmp(cmd, "bootloader") == 0 ? 0x77665500u
+                                                           : 0x77665501u;
+    int fd = open("/dev/mem", O_RDWR | O_SYNC);
+    if (fd >= 0) {
+      if (pwrite(fd, &magic, sizeof(magic), 0xfe80565c) ==
+          (ssize_t)sizeof(magic))
+        fprintf(stderr, "reboot-bootloader: imem reason 0x%08x written\n",
+                magic);
+      close(fd);
+    }
+  }
   sync();
   rc = syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
                LINUX_REBOOT_CMD_RESTART2, cmd);

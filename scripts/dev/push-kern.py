@@ -194,6 +194,56 @@ def install(s, remote_gz, remote_bin, expect_md5):
     print(f"  {remote_bin} verified md5={expect_md5}", flush=True)
 
 
+def transfer_ymodem(s, local_path, remote_bin):
+    """Push local_path to remote_bin via the native-shell YMODEM-1K
+    `rx` builtin (scripts/dev/ymodem-transfer.py protocol core).
+    Returns the md5 of the local file.  Caller must be at the native
+    prompt; leaves the device back at the native prompt after the
+    summary line, then the caller verifies via busybox md5sum."""
+    import importlib.util
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location(
+        "ymodem_transfer", os.path.join(here, "ymodem-transfer.py"))
+    yt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(yt)
+
+    raw = open(local_path, "rb").read()
+    md5 = hashlib.md5(raw).hexdigest()
+    print(f"{local_path}: {len(raw)}B md5={md5} -> {remote_bin} (ymodem)", flush=True)
+    os.write(s.fd, f"rx {remote_bin}\r\n".encode())
+    # NOTE: do not pump/flush here or the receiver's 'C' requests are lost;
+    # yt.send_file waits for the first 'C' itself.
+    t0 = time.time()
+    yt.send_file(s.fd, local_path, remote_bin)
+    print(f"  transferred in {time.time()-t0:.1f}s", flush=True)
+    # Device prints a summary line then the next bare-sh> prompt.
+    s.expect(rb"bare-sh> ", 30)
+    return md5
+
+
+def verify_md5(s, remote, expect_md5):
+    """md5sum <remote> in busybox and compare.  Drains stale prompt
+    bytes first and waits for the hex digest itself (Serial.cmd can
+    return instantly on a buffered prompt after enter_busybox)."""
+    for _attempt in range(3):
+        s.pump(1)
+        os.write(s.fd, f"md5sum {remote}\r\n".encode())
+        try:
+            out = s.expect(rb"[0-9a-f]{32}", 120)
+        except TimeoutError:
+            continue
+        m = re.search(r"([0-9a-f]{32})", out)
+        if m and m.group(1) == expect_md5:
+            return True
+        print(f"  md5 verify retry: got {m.group(1) if m else '?'}", flush=True)
+        try:
+            s.exit_to_native()
+            s.enter_busybox()
+        except TimeoutError:
+            pass
+    return False
+
+
 def main():
     sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__)
@@ -209,6 +259,9 @@ def main():
                     help="transfer+verify only, leave old kern running")
     ap.add_argument("--dev", default="/dev/ttyACM0",
                     help="serial device (ACM default; UART works too)")
+    ap.add_argument("--ymodem", action="store_true",
+                    help="transfer via native-shell YMODEM-1K rx builtin "
+                         "instead of gzip+XMODEM/sx (no lrzsz needed)")
     args = ap.parse_args()
 
     build_root = os.environ.get(
@@ -238,13 +291,30 @@ def main():
         s.pump(1)
         os.write(s.fd, b"\x04\x04")
         s.pump(1)
-        s.enter_busybox()
-        if not args.busybox_only:
-            md5 = transfer(s, kern_bin, "/data/kern-nexus.new.gz", args.dev)
-            install(s, "/data/kern-nexus.new.gz", "/data/kern-nexus.new", md5)
-        if args.busybox or args.busybox_only:
-            bmd5 = transfer(s, busybox_bin, "/data/busybox.new.gz", args.dev)
-            install(s, "/data/busybox.new.gz", "/data/busybox.new", bmd5)
+        if args.ymodem:
+            s.exit_to_native()
+            if not args.busybox_only:
+                md5 = transfer_ymodem(s, kern_bin, "/data/kern-nexus.new")
+                s.enter_busybox()
+                s.cmd("chmod +x /data/kern-nexus.new", timeout=30)
+                if not verify_md5(s, "/data/kern-nexus.new", md5):
+                    raise SystemExit(f"md5 mismatch for /data/kern-nexus.new: expected {md5}")
+                print(f"  /data/kern-nexus.new verified md5={md5}", flush=True)
+            if args.busybox or args.busybox_only:
+                s.exit_to_native()
+                bmd5 = transfer_ymodem(s, busybox_bin, "/data/busybox.new")
+                s.enter_busybox()
+                s.cmd("chmod +x /data/busybox.new", timeout=30)
+                if not verify_md5(s, "/data/busybox.new", bmd5):
+                    raise SystemExit(f"md5 mismatch for /data/busybox.new: expected {bmd5}")
+        else:
+            s.enter_busybox()
+            if not args.busybox_only:
+                md5 = transfer(s, kern_bin, "/data/kern-nexus.new.gz", args.dev)
+                install(s, "/data/kern-nexus.new.gz", "/data/kern-nexus.new", md5)
+            if args.busybox or args.busybox_only:
+                bmd5 = transfer(s, busybox_bin, "/data/busybox.new.gz", args.dev)
+                install(s, "/data/busybox.new.gz", "/data/busybox.new", bmd5)
             out = s.cmd("cp /data/busybox.new /bin/busybox && "
                         "md5sum /bin/busybox", timeout=60)
             if bmd5 not in out:

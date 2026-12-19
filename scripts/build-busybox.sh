@@ -78,7 +78,7 @@ cp configs/android_defconfig configs/defconfig
 for sym in STATIC SH_IS_ASH ASH_JOB_CONTROL MOUNT UMOUNT KILL HOSTNAME ID REBOOT POWEROFF \
            SED AWK XARGS FIND STAT DU DF WC SHA256SUM LN TIMEOUT TRUNCATE \
            UPTIME BB_SYSCTL TOP KILLALL PIDOF VI TAR GUNZIP UNZIP CPIO \
-           HEXEDIT I2CGET I2CSET DEVMEM SETSID SEQ YES; do
+           HEXEDIT I2CGET I2CSET DEVMEM SETSID SEQ YES RX SX; do
     if grep -q "^# CONFIG_${sym} is not set" configs/defconfig; then
         sed -i "s/^# CONFIG_${sym} is not set/CONFIG_${sym}=y/" configs/defconfig
     elif ! grep -q "^CONFIG_${sym}=" configs/defconfig; then
@@ -101,7 +101,7 @@ sed -i \
 # silentoldconfig needs no tty).
 for sym in SED AWK XARGS FIND STAT DU DF WC SHA256SUM LN TIMEOUT TRUNCATE \
            UPTIME BB_SYSCTL TOP KILLALL PIDOF VI TAR GUNZIP UNZIP CPIO \
-           HEXEDIT I2CGET I2CSET DEVMEM SETSID SEQ YES; do
+           HEXEDIT I2CGET I2CSET DEVMEM SETSID SEQ YES RX SX; do
     if grep -q "^# CONFIG_${sym} is not set" .config; then
         sed -i "s/^# CONFIG_${sym} is not set/CONFIG_${sym}=y/" .config
     elif ! grep -q "^CONFIG_${sym}=" .config; then

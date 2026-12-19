@@ -46,6 +46,10 @@
 /* Set in the forked kern child when the PID 1 supervisor is active. */
 static int supervisor_child;
 
+/* Per-transport shell children spawned by PID 1 (uart, acm). */
+static pid_t supervisor_shell_pids[2] = {-1, -1};
+static const char *supervisor_shell_kinds[2] = {"uart", "acm"};
+
 static void bare_log(const char *fmt, ...) {
   char buf[256];
   va_list ap;
@@ -108,6 +112,25 @@ static int bare_cmdline_int(const char *key, int def);
  * fastboot on 6.16/7.3 (observed: plain Android boot), while the LK
  * bootloader honours the BCB -- the same path Android's own
  * `reboot bootloader` uses on this device. */
+/* Write the IMEM restart reason directly (hammerhead syscon reboot-mode
+ * offset 0x65c at 0xfe805000).  RESTART2 alone does not reliably enter
+ * fastboot on 6.16/7.3 (observed: plain Android boot despite BCB +
+ * syscon-reboot-mode=y), so set the magic ourselves before restarting:
+ * 0x77665500=bootloader, 0x77665501=normal, 0x77665502=recovery. */
+static void bare_imem_reboot_mode(unsigned int magic) {
+  int fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+  if (fd < 0) {
+    bare_log("imem: cannot open /dev/mem: %s", strerror(errno));
+    return;
+  }
+  unsigned int v = magic;
+  if (pwrite(fd, &v, sizeof(v), 0xfe80565c) == (ssize_t)sizeof(v))
+    bare_log("imem: restart reason 0x%08x written", magic);
+  else
+    bare_log("imem: write failed: %s", strerror(errno));
+  close(fd);
+}
+
 static void bare_bcb_set_command(const char *cmd) {
   int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
   if (fd < 0) {
@@ -566,6 +589,377 @@ static void shell_print(int fd, const char *fmt, ...) {
   shell_write_all(fd, buf);
 }
 
+/* --- YMODEM-1K bulk transfer (dev shell only) ---------------------------
+ * `rx <path>` receives a file from the host; `sx <path>` sends one.
+ * 1 KiB blocks, CRC-16/CCITT, ACK/NAK per block.  The transfer runs on
+ * the transport the command arrived on; the other transport pauses
+ * (foreground transfer).  No shell output is printed during the
+ * protocol exchange (it would corrupt the stream); a one-line summary
+ * is printed afterwards.  See docs/dev-parity.md. */
+#define YM_SOH 0x01
+#define YM_STX 0x02
+#define YM_EOT 0x04
+#define YM_ACK 0x06
+#define YM_NAK 0x15
+#define YM_CAN 0x18
+#define YM_CRC 'C'
+
+static unsigned int ym_crc16(const unsigned char *p, size_t n) {
+  unsigned int crc = 0;
+  while (n--) {
+    crc ^= (unsigned int)*p++ << 8;
+    for (int i = 0; i < 8; i++)
+      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+  }
+  return crc & 0xffff;
+}
+
+static int ym_write_all(int fd, const unsigned char *p, size_t n) {
+  while (n > 0) {
+    struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+    if (poll(&pfd, 1, 10000) <= 0)
+      return -1;
+    ssize_t w = write(fd, p, n);
+    if (w < 0) {
+      if (errno == EINTR || errno == EAGAIN)
+        continue;
+      return -1;
+    }
+    p += (size_t)w;
+    n -= (size_t)w;
+  }
+  return 0;
+}
+
+static int ym_read_exact(int fd, unsigned char *p, size_t n) {
+  size_t got = 0;
+  int stalls = 0;
+  while (got < n) {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    int pr = poll(&pfd, 1, 10000);
+    if (pr == 0) {
+      if (++stalls > 3)
+        return -1;
+      continue;
+    }
+    if (pr < 0) {
+      if (errno == EINTR)
+        continue;
+      return -1;
+    }
+    ssize_t r = read(fd, p + got, n - got);
+    if (r < 0) {
+      if (errno == EINTR || errno == EAGAIN)
+        continue;
+      return -1;
+    }
+    if (r == 0)
+      return -1;
+    got += (size_t)r;
+  }
+  return 0;
+}
+
+static int ym_read_byte(int fd, unsigned char *c) {
+  return ym_read_exact(fd, c, 1);
+}
+
+/* Put the transport into raw binary mode for a transfer; restore after. */
+static int ym_set_raw(int fd, struct termios *saved) {
+  if (tcgetattr(fd, saved) != 0)
+    return -1;
+  struct termios tio = *saved;
+  cfmakeraw(&tio);
+  tio.c_cflag |= (CLOCAL | CREAD | CS8);
+  tio.c_cflag &= ~(PARENB | CSTOPB);
+  tio.c_cc[VMIN] = 1;
+  tio.c_cc[VTIME] = 0;
+  return tcsetattr(fd, TCSANOW, &tio);
+}
+
+static int ym_receive(int fd, const char *path) {
+  unsigned char blk[1024 + 5];
+  char name[128];
+  char dst[256];
+  long long fsize = -1;
+  int out = -1;
+  struct termios saved;
+  int raw = ym_set_raw(fd, &saved) == 0;
+  int rc = -1;
+
+  /* Request CRC mode until the header block arrives.  Re-send 'C'
+   * every second while waiting so a slow host start still syncs. */
+  for (int tries = 0; tries < 10 && fsize < 0; tries++) {
+    unsigned char c = YM_CRC;
+    int readable = 0;
+    for (int i = 0; i < 10 && !readable; i++) {
+      if (ym_write_all(fd, &c, 1) < 0)
+        goto done;
+      struct pollfd pfd = {.fd = fd, .events = POLLIN};
+      int pr = poll(&pfd, 1, 1000);
+      if (pr > 0)
+        readable = 1;
+      else if (pr < 0 && errno != EINTR)
+        goto done;
+    }
+    if (!readable)
+      continue;
+    if (ym_read_exact(fd, blk, 3) < 0)
+      continue;
+    if (blk[0] != YM_SOH || blk[1] != 0 || blk[2] != 0xff) {
+      unsigned char junk;
+      (void)junk;
+      continue;
+    }
+    if (ym_read_exact(fd, blk + 3, 128 + 2) < 0)
+      goto done;
+    unsigned int crc = ym_crc16(blk + 3, 128);
+    if ((blk[131] << 8 | blk[132]) != (int)crc) {
+      c = YM_NAK;
+      (void)ym_write_all(fd, &c, 1);
+      continue;
+    }
+    memcpy(name, blk + 3, sizeof(name) - 1);
+    name[sizeof(name) - 1] = '\0';
+    if (name[0] == '\0')
+      goto done; /* empty header: sender aborting */
+    const char *sz = strchr(name, '\0') + 1;
+    fsize = atoll(sz);
+    c = YM_ACK;
+    (void)ym_write_all(fd, &c, 1);
+    c = YM_CRC;
+    (void)ym_write_all(fd, &c, 1);
+  }
+  if (fsize < 0)
+    goto done;
+
+  if (path && path[strlen(path) - 1] == '/')
+    snprintf(dst, sizeof(dst), "%s%s", path, name);
+  else if (path && path[0])
+    snprintf(dst, sizeof(dst), "%s", path);
+  else
+    snprintf(dst, sizeof(dst), "/data/kern/%s", name);
+  out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (out < 0)
+    goto done;
+
+  {
+    unsigned char expect = 1;
+    long long remaining = fsize;
+    int eot_seen = 0;
+    int retries = 0;
+    for (;;) {
+      unsigned char t;
+      if (ym_read_byte(fd, &t) < 0) {
+        if (++retries > 10)
+          goto done;
+        unsigned char c = YM_NAK;
+        (void)ym_write_all(fd, &c, 1);
+        continue;
+      }
+      if (t == YM_EOT) {
+        unsigned char c = eot_seen ? YM_ACK : YM_NAK;
+        (void)ym_write_all(fd, &c, 1);
+        if (eot_seen)
+          break;
+        eot_seen = 1;
+        continue;
+      }
+      if (t == YM_CAN)
+        goto done;
+      int dlen = (t == YM_SOH) ? 128 : (t == YM_STX) ? 1024 : -1;
+      if (dlen < 0) {
+        unsigned char c = YM_NAK;
+        (void)ym_write_all(fd, &c, 1);
+        continue;
+      }
+      if (ym_read_exact(fd, blk + 1, (size_t)dlen + 4) < 0)
+        goto done;
+      unsigned int crc = ym_crc16(blk + 3, (size_t)dlen);
+      if (blk[1] != expect || blk[2] != (unsigned char)~expect ||
+          (blk[3 + dlen] << 8 | blk[4 + dlen]) != (int)crc) {
+        if (blk[1] == (unsigned char)(expect - 1) && blk[2] == (unsigned char)~(expect - 1)) {
+          unsigned char c = YM_ACK; /* duplicate: re-ACK, don't rewrite */
+          (void)ym_write_all(fd, &c, 1);
+        } else {
+          unsigned char c = YM_NAK;
+          (void)ym_write_all(fd, &c, 1);
+        }
+        continue;
+      }
+      size_t wlen = remaining > 0 && remaining < dlen ? (size_t)remaining : (size_t)dlen;
+      size_t off = 0;
+      while (off < wlen) {
+        ssize_t w = write(out, blk + 3 + off, wlen - off);
+        if (w <= 0)
+          goto done;
+        off += (size_t)w;
+      }
+      if (remaining > 0)
+        remaining -= (long long)wlen;
+      expect++;
+      retries = 0;
+      unsigned char c = YM_ACK;
+      (void)ym_write_all(fd, &c, 1);
+    }
+  }
+  if (fsync(out) < 0)
+    goto done;
+  rc = 0;
+
+done:
+  if (out >= 0)
+    close(out);
+  if (raw)
+    tcsetattr(fd, TCSANOW, &saved);
+  if (rc == 0)
+    shell_print(fd, "\r\nymodem-rx: %lld bytes -> %s\r\n", fsize, dst);
+  else {
+    unsigned char c = YM_CAN;
+    (void)ym_write_all(fd, &c, 1);
+    (void)ym_write_all(fd, &c, 1);
+    shell_print(fd, "\r\nymodem-rx: FAILED -> %s\r\n", dst[0] ? dst : path ? path : "?");
+  }
+  return rc;
+}
+
+static int ym_send(int fd, const char *path) {
+  unsigned char blk[1024 + 5];
+  struct stat st;
+  struct termios saved;
+  int in = -1;
+  int raw = 0;
+  int rc = -1;
+  long long fsize = 0;
+
+  if (!path || !path[0])
+    return -1;
+  in = open(path, O_RDONLY | O_CLOEXEC);
+  if (in < 0)
+    return -1;
+  if (fstat(in, &st) < 0) {
+    close(in);
+    return -1;
+  }
+  fsize = (long long)st.st_size;
+  raw = ym_set_raw(fd, &saved) == 0;
+
+  /* Wait for the receiver's CRC request. */
+  for (int tries = 0; tries < 20; tries++) {
+    unsigned char c;
+    int pr;
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    pr = poll(&pfd, 1, 10000);
+    if (pr <= 0)
+      continue;
+    if (ym_read_byte(fd, &c) < 0)
+      continue;
+    if (c == YM_CRC || c == YM_NAK)
+      break;
+    if (tries == 19)
+      goto done;
+  }
+
+  /* Header block 0: filename NUL size NUL, NUL padding. */
+  memset(blk, 0, sizeof(blk));
+  blk[0] = YM_SOH; blk[1] = 0; blk[2] = 0xff;
+  const char *base = strrchr(path, '/');
+  base = base ? base + 1 : path;
+  snprintf((char *)blk + 3, 128, "%s", base);
+  snprintf((char *)blk + 3 + strlen(base) + 1, 64, "%lld", fsize);
+  {
+    unsigned int crc = ym_crc16(blk + 3, 128);
+    blk[131] = (unsigned char)(crc >> 8);
+    blk[132] = (unsigned char)crc;
+  }
+  for (int tries = 0;; tries++) {
+    unsigned char ack;
+    if (ym_write_all(fd, blk, 133) < 0 || tries > 10)
+      goto done;
+    if (ym_read_byte(fd, &ack) < 0)
+      continue;
+    if (ack == YM_ACK)
+      break;
+    if (ack != YM_NAK)
+      goto done;
+  }
+  /* Receiver then sends 'C' for data blocks (or ACK is enough for some
+   * senders); accept either a 'C' byte or proceed on a short wait. */
+  {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    if (poll(&pfd, 1, 3000) > 0) {
+      unsigned char c;
+      if (ym_read_byte(fd, &c) < 0)
+        goto done;
+      (void)c;
+    }
+  }
+
+  unsigned char expect = 1;
+  long long remaining = fsize;
+  while (remaining > 0) {
+    int chunk = remaining > 1024 ? 1024 : (int)remaining;
+    /* Final partial block: SOH/128 when it fits, else a full STX/1024
+     * padded block; CRC always covers the full block length. */
+    int dlen = chunk <= 128 ? 128 : 1024;
+    memset(blk, 0x1a, sizeof(blk));
+    blk[0] = dlen == 128 ? YM_SOH : YM_STX;
+    blk[1] = expect;
+    blk[2] = (unsigned char)~expect;
+    ssize_t got = 0;
+    while (got < chunk) {
+      ssize_t r = read(in, blk + 3 + got, (size_t)(chunk - got));
+      if (r <= 0)
+        goto done;
+      got += r;
+    }
+    unsigned int crc = ym_crc16(blk + 3, (size_t)dlen);
+    blk[3 + dlen] = (unsigned char)(crc >> 8);
+    blk[4 + dlen] = (unsigned char)crc;
+    int ok = 0;
+    for (int tries = 0; tries <= 10 && !ok; tries++) {
+      unsigned char ack;
+      if (ym_write_all(fd, blk, (size_t)dlen + 5) < 0)
+        goto done;
+      if (ym_read_byte(fd, &ack) < 0)
+        continue;
+      if (ack == YM_ACK)
+        ok = 1;
+      else if (ack != YM_NAK)
+        goto done;
+    }
+    if (!ok)
+      goto done;
+    remaining -= chunk;
+    expect++;
+  }
+
+  for (int round = 0; round < 2; round++) {
+    unsigned char eot = YM_EOT;
+    if (ym_write_all(fd, &eot, 1) < 0)
+      goto done;
+    unsigned char ack;
+    if (ym_read_byte(fd, &ack) < 0)
+      goto done;
+    if (ack == YM_ACK)
+      break;
+    if (ack != YM_NAK)
+      goto done;
+  }
+  rc = 0;
+
+done:
+  if (in >= 0)
+    close(in);
+  if (raw)
+    tcsetattr(fd, TCSANOW, &saved);
+  if (rc == 0)
+    shell_print(fd, "\r\nymodem-sx: %lld bytes <- %s\r\n", fsize, path);
+  else
+    shell_print(fd, "\r\nymodem-sx: FAILED <- %s\r\n", path ? path : "?");
+  return rc;
+}
+
 static void shell_help(int fd) {
   shell_write_all(fd,
                   "commands:\r\n"
@@ -578,6 +972,8 @@ static void shell_help(int fd) {
                   "  cat <path>           print a file (last 16 KiB if larger)\r\n"
                   "  shm                  dump camd frame header (/tmp/kern/frame)\r\n"
                   "  sh                   busybox shell on this serial line\r\n"
+                  "  rx <path>            receive a file (YMODEM-1K) to path\r\n"
+                  "  sx <path>            send a file (YMODEM-1K) from path\r\n"
                   "  ps                   list processes (pid, state, cmdline)\r\n"
                   "  stack                kernel stacks of all threads\r\n"
                   "  touch <path>         create an empty file\r\n"
@@ -921,6 +1317,13 @@ static void shell_dispatch(int fd, char *line) {
     shell_ps(fd, 0);
   } else if (strcmp(cmd, "stack") == 0) {
     shell_ps(fd, 1);
+  } else if (strcmp(cmd, "rx") == 0) {
+    ym_receive(fd, (arg && *arg) ? arg : "/data/kern/");
+  } else if (strcmp(cmd, "sx") == 0) {
+    if (arg && *arg)
+      ym_send(fd, arg);
+    else
+      shell_print(fd, "sx: path required\r\n");
   } else if (strcmp(cmd, "sh") == 0) {
     shell_busybox(fd);
   } else if (strcmp(cmd, "shm") == 0) {
@@ -956,12 +1359,16 @@ static void shell_dispatch(int fd, char *line) {
         return;
       }
     }
-    if (!reason)
+    if (!reason) {
       bare_clear_bcb();
-    else if (strcmp(reason, "bootloader") == 0)
+      bare_imem_reboot_mode(0x77665501);
+    } else if (strcmp(reason, "bootloader") == 0) {
       bare_bcb_set_command("bootloader");
-    else if (strcmp(reason, "recovery") == 0)
+      bare_imem_reboot_mode(0x77665500);
+    } else if (strcmp(reason, "recovery") == 0) {
       bare_bcb_set_command("boot-recovery");
+      bare_imem_reboot_mode(0x77665502);
+    }
     bare_fb_clear();
     shell_print(fd, "rebooting (%s)...\r\n", reason ? reason : "android (boot partition)");
     sync();
@@ -1287,106 +1694,98 @@ static void shell_transport_open(shell_transport_t *t, int fd,
   shell_write_all(fd, "bare-sh> ");
 }
 
-int bare_shell_main(void) {
+int bare_shell_one(const char *which) {
   /* PID 1 installed SIGCHLD=SIG_IGN (auto-reap) before forking us;
    * restore the default so our own forks (busybox sh) can be waited on. */
   signal(SIGCHLD, SIG_DFL);
   bare_read_cmdline();
-  bare_acm_console_init();
+  int is_acm = strcmp(which, "acm") == 0;
+  if (is_acm)
+    bare_acm_console_init();
+
+  shell_transport_t t;
+  memset(&t, 0, sizeof(t));
+  t.fd = -1;
   for (;;) {
-    /* Multiplex UART + ACM console with poll(): whichever
-     * transport gets input is served; neither starves the other.
-     * (Sequential blocking serve made ACM unreachable while the
-     * UART sat open.) */
-    shell_transport_t transports[2];
-    struct pollfd pfds[2];
-    int nfd = 0;
-    int timeout_ms = 2000;
-
-    memset(transports, 0, sizeof(transports));
-    transports[0].fd = open_serial();
-    transports[1].fd = -1;
-
-    for (;;) {
-      /* (Re)open ACM lazily once the gadget has enumerated. */
-      if (transports[1].fd < 0) {
-        int afd = open("/dev/ttyGS0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
-        if (afd >= 0) {
+    if (t.fd < 0) {
+      int fd = -1;
+      const char *name = "ttyHSL0";
+      if (is_acm) {
+        fd = open("/dev/ttyGS0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
+        name = "ttyGS0";
+        if (fd >= 0) {
           /* Raw mode for the gadget tty: it otherwise stays in
            * canonical+echo (9600 sane defaults), which echoes input,
            * delivers spurious empty-line dispatches on line-coding
            * changes, and turns Ctrl-C into SIGINT for the shell
            * process.  The shell does its own line editing in
-           * shell_transport_feed.  Baud is ignored by f_acm and is
-           * left untouched. */
+           * shell_transport_feed.  Baud is ignored by f_acm. */
           struct termios tio;
-          if (tcgetattr(afd, &tio) == 0) {
+          if (tcgetattr(fd, &tio) == 0) {
             cfmakeraw(&tio);
             tio.c_cflag |= (CLOCAL | CREAD | CS8);
-            tcsetattr(afd, TCSANOW, &tio);
+            tcsetattr(fd, TCSANOW, &tio);
           }
           (void)bare_acm_console_init();
-          shell_transport_open(&transports[1], afd, "ttyGS0");
         }
+      } else {
+        fd = open_serial();
       }
-      if (transports[0].fd < 0) {
-        int ufd = open_serial();
-        if (ufd >= 0)
-          shell_transport_open(&transports[0], ufd, "ttyHSL0");
+      if (fd < 0) {
+        sleep(1);
+        continue;
       }
+      shell_transport_open(&t, fd, name);
+    }
 
-      nfd = 0;
-      for (int i = 0; i < 2; i++) {
-        pfds[i].fd = transports[i].fd;
-        pfds[i].events = transports[i].fd >= 0 ? POLLIN : 0;
-        pfds[i].revents = 0;
-        if (transports[i].fd >= 0)
-          nfd++;
+    struct pollfd pfd = {.fd = t.fd, .events = POLLIN};
+    int pr = poll(&pfd, 1, 2000);
+    if (pr < 0 && errno != EINTR) {
+      bare_log("serial shell (%s) poll failed: %s", which, strerror(errno));
+      sleep(1);
+      continue;
+    }
+    if (pr <= 0)
+      continue;
+    if (pfd.revents & (POLLIN | POLLHUP | POLLERR)) {
+      char buf[64];
+      ssize_t n = read(t.fd, buf, sizeof(buf));
+      if (n > 0) {
+        for (ssize_t k = 0; k < n; k++)
+          shell_transport_feed(&t, buf[k]);
+      } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        continue; /* non-blocking ACM with no data: not a disconnect */
+      } else if (n == 0 || (n < 0 && errno != EINTR)) {
+        bare_log("serial shell (%s) transport ended", which);
+        close(t.fd);
+        t.fd = -1;
+        t.announced = 0;
       }
-      if (nfd == 0) {
-        sleep(1);
-        continue;
-      }
-      int pr = poll(pfds, 2, timeout_ms);
-      if (pr < 0 && errno != EINTR) {
-        bare_log("serial shell poll failed: %s", strerror(errno));
-        sleep(1);
-        continue;
-      }
-      if (pr < 0)
-        continue;
-      if (pr == 0) {
-        /* Timed out: retry ACM open (host may enumerate later). */
-        continue;
-      }
-      for (int i = 0; i < 2; i++) {
-        if (transports[i].fd < 0 || !pfds[i].revents)
-          continue;
-        if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
-          char buf[64];
-          ssize_t n = read(transports[i].fd, buf, sizeof(buf));
-          if (n > 0) {
-            for (ssize_t k = 0; k < n; k++)
-              shell_transport_feed(&transports[i], buf[k]);
-          } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            /* Non-blocking ACM port with no data yet: not a
-             * disconnect -- keep the transport and poll again. */
-            continue;
-          } else if (n == 0 || (n < 0 && errno != EINTR)) {
-            bare_log("serial shell transport %d ended", i);
-            close(transports[i].fd);
-            transports[i].fd = -1;
-            transports[i].announced = 0;
-          }
-        } else {
-          close(transports[i].fd);
-          transports[i].fd = -1;
-          transports[i].announced = 0;
-        }
-      }
+    } else {
+      close(t.fd);
+      t.fd = -1;
+      t.announced = 0;
     }
   }
   return 0;
+}
+
+/* Fork one per-transport shell child from PID 1 (setup or supervisor
+ * respawn).  Stores the pid in supervisor_shell_pids[idx]. */
+static pid_t bare_shell_spawn_one(int idx) {
+  pid_t pid = fork();
+  if (pid == 0) {
+    bare_shell_one(supervisor_shell_kinds[idx]);
+    _exit(127);
+  }
+  if (pid < 0)
+    bare_log("shell (%s) fork failed: %s", supervisor_shell_kinds[idx],
+             strerror(errno));
+  else
+    bare_log("serial shell (%s) forked (pid %d)",
+             supervisor_shell_kinds[idx], (int)pid);
+  supervisor_shell_pids[idx] = pid;
+  return pid;
 }
 
 #endif /* KERN_BARE_SHELL */
@@ -1832,7 +2231,10 @@ int bare_init_setup(void) {
    * it already exists and the loop exits immediately. */
   mkdir("/dev/graphics", 0755);
   struct stat st;
-  for (int i = 0; i < 100 && stat("/dev/fb0", &st) != 0; i++)
+  /* fbdev registration is deferred-probe work: observed >10 s on 7.3
+   * (node MISSING, LVGL then never opens fb0 and the bootloader logo
+   * stays forever).  Wait up to 30 s; the BSP also retries lazily. */
+  for (int i = 0; i < 300 && stat("/dev/fb0", &st) != 0; i++)
     usleep(100000);
   if (stat("/dev/fb0", &st) == 0) {
     if (symlink("/dev/fb0", "/dev/graphics/fb0") != 0 && errno != EEXIST)
@@ -1875,17 +2277,14 @@ int bare_init_setup(void) {
   }
 
 #ifdef KERN_BARE_SHELL
-  /* Fork the serial shell NOW, while kern is still single-threaded.
-   * Forking the multi-threaded LVGL process later would be unsafe. */
-  pid_t shell = fork();
-  if (shell == 0) {
-    bare_shell_main();
-    _exit(127);
-  } else if (shell < 0) {
-    bare_log("shell fork failed: %s (continuing without serial CLI)", strerror(errno));
-  } else {
-    bare_log("serial shell forked (pid %d); kern continues to UI init", (int)shell);
-  }
+  /* Fork per-transport serial shells NOW, while kern is still
+   * single-threaded (forking the multi-threaded LVGL process later
+   * would be unsafe).  SIGCHLD is reset to default around the forks
+   * so the supervisor can waitpid()/respawn them; restored below. */
+  signal(SIGCHLD, SIG_DFL);
+  bare_shell_spawn_one(0); /* uart */
+  bare_shell_spawn_one(1); /* acm */
+  signal(SIGCHLD, SIG_IGN);
 #else
   bare_log("serial shell disabled (release build)");
 #endif
@@ -1917,18 +2316,35 @@ int bare_supervisor_start(void) {
   bare_log("supervisor: kern forked (pid %d)", (int)pid);
   signal(SIGCHLD, SIG_DFL);
 
-  int status = 0;
+  int status = -1;
   for (;;) {
-    pid_t w = waitpid(pid, &status, 0);
-    if (w == pid)
+    int st;
+    pid_t w = waitpid(-1, &st, WNOHANG);
+    if (w == pid) {
+      status = st;
       break;
+    }
+    if (w > 0) {
+      /* A shell child exited: respawn it while kern is alive. */
+      for (int i = 0; i < 2; i++) {
+        if (w == supervisor_shell_pids[i]) {
+          bare_log("supervisor: shell (%s pid %d) exited; respawning",
+                   supervisor_shell_kinds[i], (int)w);
+          usleep(200 * 1000);
+          bare_shell_spawn_one(i);
+        }
+      }
+      continue;
+    }
     if (w < 0 && errno == EINTR)
       continue;
-    /* ECHILD can happen if the child exited in the tiny window before
-     * SIGCHLD was reset from SIG_IGN; treat it as a normal exit. */
-    bare_log("supervisor: waitpid(%d): %s", (int)pid, strerror(errno));
-    status = -1;
-    break;
+    if (w < 0 && errno == ECHILD) {
+      /* Kern may have been reaped in the tiny window before SIGCHLD was
+       * reset from SIG_IGN; treat a no-children state as kern gone. */
+      bare_log("supervisor: no children left; kern gone");
+      break;
+    }
+    usleep(100 * 1000);
   }
   if (status >= 0 && WIFSIGNALED(status))
     bare_log("supervisor: kern died on signal %d; shutting down",

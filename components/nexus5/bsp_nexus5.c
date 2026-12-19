@@ -169,8 +169,8 @@ static void display_render_ready_cb(lv_event_t *event) {
 }
 
 static void panel_commit(void) {
-  if (s_fb_fd < 0)
-    return;
+  if (s_fb_fd < 0 && open_fb() != 0)
+    return; /* fb0 not registered yet (deferred probe); retry next frame */
   struct mdp_display_commit dc;
   struct fb_var_screeninfo var;
   if (ioctl(s_fb_fd, FBIOGET_VSCREENINFO, &var) < 0)
@@ -192,31 +192,38 @@ static void panel_commit(void) {
   int crc = 0;
   if (!s_msmfb_gone) {
     crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
-    if (crc < 0 && (errno == ENOTTY || errno == EINVAL ||
-                    errno == EOPNOTSUPP))
-      s_msmfb_gone = 1;
   }
   if (crc < 0 && !s_msmfb_gone) {
-    /* Panel blanked under us (panel_power_on cleared): restore via
-     * the sysfs blank store + LED restore (the Krux fbcommit/
-     * fbmmap sequence), then retry once.  Once per failure streak. */
+    /* Transient failure (e.g. pp_done timeout while the DSI panel is
+     * still coming up on 7.3: first commit can race panel readiness,
+     * and early failures can even surface as ENOTTY/EINVAL before the
+     * panel/host is ready).  Restore blank/LED once (Krux fbcommit
+     * sequence), then retry for up to ~10 s: the login screen is
+     * static, so without this the bootloader splash would stay
+     * forever (no further renders).  Only latch MSMFB gone if the
+     * final error is still ENOTTY/EOPNOTSUPP after all retries. */
     static int recovering;
     if (!recovering) {
       recovering = 1;
       write_int_file("/sys/class/graphics/fb0/blank", 0);
       write_int_file("/sys/class/leds/lcd-backlight/brightness", 255);
-      crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
-      if (crc == 0)
-        recovering = 0;
     }
+    for (int i = 0; i < 100 && crc < 0; i++) {
+      usleep(100 * 1000);
+      crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
+    }
+    if (crc < 0 && (errno == ENOTTY || errno == EOPNOTSUPP))
+      s_msmfb_gone = 1;
+    if (crc == 0)
+      recovering = 0;
   }
   int prc = ioctl(s_fb_fd, FBIOPAN_DISPLAY, &var);
   static int logged;
   if (!logged || crc < 0 || prc < 0) {
     int k = open("/dev/kmsg", O_WRONLY);
     if (k >= 0) {
-      dprintf(k, "kern-nexus: commit rc=%d/%d yoff=%u xres=%u yres=%u\n",
-              crc, prc, var.yoffset, var.xres, var.yres);
+      dprintf(k, "kern-nexus: commit rc=%d/%d errno=%d yoff=%u xres=%u yres=%u\n",
+              crc, prc, crc < 0 ? errno : 0, var.yoffset, var.xres, var.yres);
       close(k);
     }
     logged = 1;
@@ -265,6 +272,10 @@ void lvgl_port_flush_ready(lv_display_t *disp) { (void)disp; }
  * framebuffer page 0 with channels exchanged. */
 static void flush_swap_cb(lv_display_t *disp, const lv_area_t *area,
                           uint8_t *px_map) {
+  /* fb0 registration can lag deferred probing by minutes; retry the
+   * open here so the first frame after it appears is not dropped. */
+  if (!s_fb_map)
+    open_fb();
   if (s_fb_map && s_fb_stride) {
     int32_t w = lv_area_get_width(area);
     int32_t h = lv_area_get_height(area);
@@ -383,7 +394,14 @@ static void unbind_fbcon(void) {
 lv_display_t *bsp_display_start(void) {
   lv_init();
   pthread_once(&s_lvgl_once, init_mutex);
-  open_fb();
+  /* fbdev registration can lag deferred probing by >10 s on 7.3; retry
+   * the open here too — LVGL's own fbdev open at create time has no
+   * retry, and a permanent failure leaves the bootloader splash. */
+  for (int i = 0; i < 20; i++) {
+    if (open_fb() == 0)
+      break;
+    usleep(500 * 1000);
+  }
   unbind_fbcon();
   /* The bootloader or recovery may leave the panel paged to the second
    * framebuffer.  LVGL's fbdev driver mmaps from the page named by yoffset

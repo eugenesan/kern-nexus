@@ -1,6 +1,6 @@
 # Bare dev parity with the retired recovery/ADB workflow
 
-Status: **plan** (2026-12-18).  The TWRP-context recovery variant
+Status: **Phases 1–2 implemented and live-tested** (2026-12-18); Phase 3 partially (see below).  The TWRP-context recovery variant
 (`build-image-recovery.sh`, `components/init-stub/`) is retired.  The
 bare dev image is now the only development platform, accessed over the
 native shell on UART and USB ACM.  This document records what ADB used
@@ -60,15 +60,34 @@ reach parity — in particular bulk file transfer over ACM.
 
 ## Plan
 
-### Phase 1 — stable shell (no new protocol)
+### Phase 1 — stable shell (no new protocol) — DONE
 
-- Keep both transports always: native shell on UART **and** ACM in dev
-  builds; host helpers (`scripts/dev/uart_exec.py`) take an explicit
-  device path and resync (`exit` → native prompt → `sh`) before running.
-- Document the ACM node-flip/unrelated-device pitfall in
-  `scripts/dev/README.md`; prefer UART for automation, ACM for display.
-- Add an exit-code trailer convention to busybox command batches
-  (`echo rc=$?`) in `uart_exec.py` so callers can assert success.
+- Native shell on UART **and** ACM in dev builds, now as separate
+  per-transport children spawned/respawned by the PID 1 supervisor
+  (`bare_shell_one("uart"|"acm")` in `bare_init.c`): a YMODEM transfer
+  or wedged busybox on one transport no longer blocks the other, and a
+  killed shell child is respawned (verified live: kill ACM shell →
+  supervisor log + new pid).  `scripts/dev/uart_exec.py` takes an
+  explicit device path, asserts DTR/RTS, resyncs
+  (`exit` → native prompt → `sh`), and appends an `echo __RC__$?`
+  trailer per command (prints `[rc=N]`, exits with first failure).
+- ACM node-flip/unrelated-device pitfall documented in
+  `scripts/dev/README.md`; UART is the stable automation path.
+
+### Phase 2 — bulk transfer over ACM (YMODEM-1K) — DONE (live-tested)
+
+- Device: native-shell `rx <path>` / `sx <path>` builtins in
+  `bare_init.c` (dev/shell builds only): 1 KiB blocks, CRC-16/CCITT,
+  header block with filename+size, EOT handshake, 0x1A padding,
+  last-block SOH-128/STX-1024 handling.  Raw termios for the transfer,
+  restored afterwards; summary line printed only after completion.
+- Host: `scripts/dev/ymodem-transfer.py send|recv` (pure stdlib,
+  DTR assert, prompt sync before triggering `rx`/`sx`).
+- `push-kern.py --ymodem` uses the same protocol core over its session
+  fd (no lrzsz dependency), then md5-verifies in busybox.
+- Measured live on device: 210 KiB round-trip (send+recv, md5 match)
+  in ~0.7 s each; 3.8 MB kern binary push in ~12 s (vs minutes for
+  gzip+base64 at 115200).
 
 ### Phase 2 — bulk transfer over ACM (YMODEM-1K)
 
@@ -92,20 +111,25 @@ Goal: `adb push`-equivalent speed over ACM without base64 overhead.
 - Wire `push-kern.py` to prefer `rx` over ACM when available, falling
   back to the current gzip+base64 path over UART.
 
-### Phase 3 — file-sync ergonomics
+### Phase 3 — file-sync ergonomics — PARTIAL
 
-- `scripts/dev/file-sync.py`: push/pull single files and directories
-  (`rx`/`sx` under the hood), print transferred sizes + md5s, dry-run
-  listing.  Replace ad-hoc `dd|base64` one-liners in docs.
-- Keep `screen-grab.py` as a thin client of the same transport helpers.
+- `ymodem-transfer.py` push/pull + `push-kern.py --ymodem` cover the
+  main binary-transfer case.  A generic directory-sync wrapper
+  (`file-sync.py`) is still TODO; screen-grab still uses
+  `dd|gzip|base64` (works, slower) — migrate it to `sx` when convenient.
 
-### Phase 4 — retire remaining ADB assumptions
+### Phase 4 — retire remaining ADB assumptions — DONE
 
-- Remove `adb` from all dev recipes in `docs/build.md`/`status.md`
-  (done for the main paths with the recovery retirement).
-- Keep `scripts/dev/deploy.sh fastboot` (RAM-boot a built image) and
-  `recovery` (flash sealed bare release to the recovery partition) as
-  the only fastboot entry points; document never flashing `boot`.
+- Recovery builder/init-stub/config retired; dev recipes in
+  `docs/build.md`/`status.md` use bare dev + UART/ACM shell.
+- `scripts/dev/deploy.sh fastboot` RAM-boots a built image;
+  `recovery` flashes the sealed bare release (asks first).
+- Reboot-to-fastboot: the bare native `reboot bootloader` path (BCB +
+  direct IMEM magic write + RESTART2) still does not reliably enter
+  fastboot on 6.16/7.3 (observed: Android boot).  Use
+  `scripts/dev/reboot-fastboot.sh`, which clears the wipe marker,
+  tries the native reboot, falls back to `adb reboot bootloader`,
+  and only exits 0 once the device is actually in fastboot.
 
 ## Non-goals
 
