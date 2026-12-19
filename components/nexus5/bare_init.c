@@ -46,6 +46,9 @@
 /* Set in the forked kern child when the PID 1 supervisor is active. */
 static int supervisor_child;
 
+/* Defined below (outside the KERN_BARE_SHELL block); used by setup. */
+static pid_t bare_shell_spawn_one(int idx);
+
 /* Per-transport shell children spawned by PID 1 (uart, acm). */
 static pid_t supervisor_shell_pids[2] = {-1, -1};
 static const char *supervisor_shell_kinds[2] = {"uart", "acm"};
@@ -1770,24 +1773,6 @@ int bare_shell_one(const char *which) {
   return 0;
 }
 
-/* Fork one per-transport shell child from PID 1 (setup or supervisor
- * respawn).  Stores the pid in supervisor_shell_pids[idx]. */
-static pid_t bare_shell_spawn_one(int idx) {
-  pid_t pid = fork();
-  if (pid == 0) {
-    bare_shell_one(supervisor_shell_kinds[idx]);
-    _exit(127);
-  }
-  if (pid < 0)
-    bare_log("shell (%s) fork failed: %s", supervisor_shell_kinds[idx],
-             strerror(errno));
-  else
-    bare_log("serial shell (%s) forked (pid %d)",
-             supervisor_shell_kinds[idx], (int)pid);
-  supervisor_shell_pids[idx] = pid;
-  return pid;
-}
-
 #endif /* KERN_BARE_SHELL */
 
 /* Serve one firmware request: entry is the sysfs directory name (the
@@ -2294,6 +2279,31 @@ int bare_init_setup(void) {
 
   bare_log("PID 1 setup done; starting kern");
   return 0;
+}
+
+/* Fork one per-transport shell child from PID 1 (setup or supervisor
+ * respawn).  Stores the pid in supervisor_shell_pids[idx].  Defined
+ * outside the KERN_BARE_SHELL block (supervisor references it in all
+ * bare builds); without a shell it is a no-op returning -1. */
+static pid_t bare_shell_spawn_one(int idx) {
+#ifdef KERN_BARE_SHELL
+  pid_t pid = fork();
+  if (pid == 0) {
+    bare_shell_one(supervisor_shell_kinds[idx]);
+    _exit(127);
+  }
+  if (pid < 0)
+    bare_log("shell (%s) fork failed: %s", supervisor_shell_kinds[idx],
+             strerror(errno));
+  else
+    bare_log("serial shell (%s) forked (pid %d)",
+             supervisor_shell_kinds[idx], (int)pid);
+  supervisor_shell_pids[idx] = pid;
+  return pid;
+#else
+  (void)idx;
+  return -1;
+#endif
 }
 
 int bare_supervisor_start(void) {
