@@ -16,9 +16,9 @@ rationale and current state.
 
 | commit | change |
 |---|---|
-| `9085809` | Vendor `third_party/` submodules (LVGL 9.5 etc.), fork `sdkconfig`/deps so the ESP-IDF build is not required on Linux host. |
-| `b248024` | Host-test outputs localized under the selected target's `artifacts/tests`; target roots canonicalized with `realpath -m`; `bip138` host tests build from a disposable copy (keeps the nested submodule pristine). |
-| `e8d42c6` | Simulator fork platform stubs + host-test infra; uses in-tree LVGL only (no FetchContent/network); `sd_card_*` resolves `/spiffs/...` via `sim_flash_resolve_path()`; `app_video` scene-generation/is_sweeping/ae_locked stubs; entropy from `hw_random`/`hwrng` directly (urandom fallback host-only; dropped `urandom.seed` pool); warning-cleanup stub checks. |
+| `dd969ed` | Vendor `third_party/` submodules (LVGL 9.5 etc.), fork `sdkconfig`/deps so the ESP-IDF build is not required on Linux host. |
+| `9875241` | Host-test outputs localized under the selected target's `artifacts/tests`; target roots canonicalized with `realpath -m`; `bip138` host tests build from a disposable copy (keeps the nested submodule pristine). |
+| `dce7ae9` | Simulator fork platform stubs + host-test infra; uses in-tree LVGL only (no FetchContent/network); `sd_card_*` resolves `/spiffs/...` via `sim_flash_resolve_path()`; `app_video` scene-generation/is_sweeping/ae_locked stubs; entropy from `hw_random`/`hwrng` directly (urandom fallback host-only; dropped `urandom.seed` pool); warning-cleanup stub checks. |
 
 ## Seed entry UI (Electrum-style editor)
 
@@ -37,38 +37,38 @@ rationale and current state.
 
 | commit | change |
 |---|---|
-| `9effcc4` | BCM2079x/NCI backend for Nexus 5: kernel driver is framed transport over `/dev/bcm2079x` only (`CONFIG_NFC` off); `nfc_nci.c` is the Nexus-specific NCI protocol layer. |
-| `77c834e` | SeedKeeper applet layer, NFC backends (BCM2079x + simulator PC/SC), card pages/menu wiring, standalone Identify, PIN-first single-presentation flows; bounded `kern_secret_strndup` scan.  Deliberate omissions: PN532 stub backend (fork-only NFC), home-menu SeedKeeper entry (superseded by the storage block). |
-| `39af3e3` | Wipe Flash also erases NVS and reopens PIN/settings handles (fixed bare partition-wipe resurrection of the PIN verifier/settings). |
-| `e9c3696` | Volatile `/data` fallback warning (`/data/.kern-volatile`, once per boot) + Check Flash (static e2fsck) in Security. |
-| `45bf93b` | Device Settings & storage: post-load settings, Wipe Flash moved to Security, bare persist wipe, empty-flash browser fix. |
+| `5238d38` | BCM2079x/NCI backend for Nexus 5: kernel driver is framed transport over `/dev/bcm2079x` only (`CONFIG_NFC` off); `nfc_nci.c` is the Nexus-specific NCI protocol layer. |
+| `90f9d64` | SeedKeeper applet layer, NFC backends (BCM2079x + simulator PC/SC), card pages/menu wiring, standalone Identify, PIN-first single-presentation flows; bounded `kern_secret_strndup` scan.  Deliberate omissions: PN532 stub backend (fork-only NFC), home-menu SeedKeeper entry (superseded by the storage block). |
+| `e3b7dcb` | Wipe Flash also erases NVS and reopens PIN/settings handles (fixed bare partition-wipe resurrection of the PIN verifier/settings). |
+| `52e8030` | Volatile `/data` fallback warning (`/data/.kern-volatile`, once per boot) + Check Flash (static e2fsck) in Security. |
+| `b63985c` | Device Settings & storage: post-load settings, Wipe Flash moved to Security, bare persist wipe, empty-flash browser fix. |
 
 ## Platform adaptation (fork block)
 
 | commit | change |
 |---|---|
-| `d4aed3a` | Hide SD-dependent and ESP-only menu entries, SPIFFS never formats on mount failure, large page titles; Load page rewritten to flash `storage_browser`; scan export made flash-aware. |
+| `1007cf5` | Hide SD-dependent and ESP-only menu entries, SPIFFS never formats on mount failure, large page titles; Load page rewritten to flash `storage_browser`; scan export made flash-aware. |
 
 ## Camera and QR scanning
 
 | commit | change |
 |---|---|
-| `b5fe8c1` | Y8 scanner/entropy pipeline and `video` format API; real gray frame dims and streaming after adopt; scanner refocus cadence/cooldowns, prompt + scene-change refocus, 1:1 native preview path; signed-PSBT and mnemonic Save-to-Flash export (including label editor); camera/scanner warning-cleanup hunks. |
+| `5536e70` | Y8 scanner/entropy pipeline and `video` format API; real gray frame dims and streaming after adopt; scanner refocus cadence/cooldowns, prompt + scene-change refocus, 1:1 native preview path; signed-PSBT and mnemonic Save-to-Flash export (including label editor); camera/scanner warning-cleanup hunks. |
 
 ## Device verification and Analyze Device
 
 | commit | change |
 |---|---|
-| `f7ae1b5` | Device verification foundation: rename/referral, layout polish, moved to About, orange styling; Analyze Device evolution (manifest rows dropped, boot reason from `/proc/cmdline`, pre-clear BCB snapshot + boot hint, logical recovery/boot rows labelled “not .img”, whole-device fingerprint domain `kern-device-fingerprint-v4`, stored state only, power-off fingerprint words, labelled `uname -a` output); menu bounds warning hunk. |
+| `c76fd8f` | Device verification foundation: rename/referral, layout polish, moved to About, orange styling; Analyze Device evolution (manifest rows dropped, boot reason from `/proc/cmdline`, pre-clear BCB snapshot + boot hint, logical recovery/boot rows labelled “not .img”, whole-device fingerprint domain `kern-device-fingerprint-v4`, stored state only, power-off fingerprint words, labelled `uname -a` output); menu bounds warning hunk. |
 
 ## Session, power, timers and navigation
 
 | commit | change |
 |---|---|
-| `8f706a8` | Session/screensaver: power-button toggle API, dismiss callback, dim/restore brightness, dev-expiry blanking, quiet teardown. |
-| `7a8ff96` | Timers: `session_activity` port input; ranges screensaver Off/1–5 min, session Off/2–10 min; strict session > screensaver gap enforced in UI and by effective-timer clamp. |
-| `35c5ced` | Nav reshuffle: gear = Device Settings on login and home; About is a login menu entry; Wallet Settings is a home menu entry; Analyze Device under About; version macro. |
-| `9d66e11` | PIN/power dialogs off-ESP: split PIN picker kept, eFuse/NVS dialogs skipped off-ESP, power-off dialog gains a Lock button (double-press power also locks), PIN-page About entry, label recolor. |
+| `b279e80` | Session/screensaver: power-button toggle API, dismiss callback, dim/restore brightness, dev-expiry blanking, quiet teardown. |
+| `9f9efd6` | Timers: `session_activity` port input; ranges screensaver Off/1–5 min, session Off/2–10 min; strict session > screensaver gap enforced in UI and by effective-timer clamp. |
+| `e36a10b` | Nav reshuffle: gear = Device Settings on login and home; About is a login menu entry; Wallet Settings is a home menu entry; Analyze Device under About; version macro. |
+| `647c59f` | PIN/power dialogs off-ESP: split PIN picker kept, eFuse/NVS dialogs skipped off-ESP, power-off dialog gains a Lock button (double-press power also locks), PIN-page About entry, label recolor. |
 
 ## Notes
 
