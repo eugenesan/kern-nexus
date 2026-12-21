@@ -57,7 +57,9 @@ Needs:
 generated with `make savedefconfig` — the
 single diff from Kconfig defaults to the desired config.  Builders copy
 the selected file to `$OUT/.config`, run `olddefconfig` and build; there
-is no profile/strip/keep-list layer and no build-time config check.
+is no profile/strip/keep-list layer.  The air-gap forbidden-symbol
+patterns live in `kernel-configs/all.banlist`; `scripts/build-kernel.sh`
+rejects any resolved `.config` that enables a banned symbol.
 
 The configuration guideline (no modules, no wireless/cellular except the
 BCM2079x NFC transport, no USB networking/bridge/netfilter/network

@@ -79,7 +79,7 @@ if(NOT EXISTS "${LVGL_DIR}/src/lvgl.h")
     "or pass -DLVGL_DIR=/path/to/lvgl.")
 endif()
 
-# ARM static mbedTLS (build with scripts/build-mbedtls.sh).
+# ARM static mbedTLS (build with scripts/build-deps.sh).
 set(MBEDTLS_ROOT "$ENV{MBEDTLS_ROOT}" CACHE PATH "mbedTLS install prefix")
 if(NOT MBEDTLS_ROOT)
   set(MBEDTLS_ROOT "$ENV{KERN_NEXUS_DEPS}/mbedtls-armhf")
@@ -112,7 +112,7 @@ endif()
 if(NOT MBEDTLS_INCLUDE_DIR OR NOT _MBED_mbedtls_LIB OR NOT _MBED_mbedcrypto_LIB)
   message(FATAL_ERROR
     "ARM mbedTLS not found under ${MBEDTLS_ROOT}.  "
-    "Run scripts/build-mbedtls.sh or set MBEDTLS_ROOT.")
+    "Run scripts/build-deps.sh or set MBEDTLS_ROOT.")
 endif()
 set(MBEDTLS_LIB "${_MBED_mbedtls_LIB}")
 set(MBEDCRYPTO_LIB "${_MBED_mbedcrypto_LIB}")
@@ -140,7 +140,7 @@ if(NOT Z_LIB)
 endif()
 if(NOT ZLIB_INCLUDE_DIR OR NOT Z_LIB)
   message(FATAL_ERROR
-    "static zlib not found under ${ZLIB_ROOT}.  Run scripts/build-zlib.sh.")
+    "static zlib not found under ${ZLIB_ROOT}.  Run scripts/build-deps.sh.")
 endif()
 find_package(Threads REQUIRED)
 
@@ -339,7 +339,7 @@ set_target_properties(kern-nexus PROPERTIES
 
 # CLI reboot-to-bootloader helper for the dev shell (see
 # reboot_bootloader.c); copied into the bare ramdisk by
-# scripts/build-image-bare.sh.
+# scripts/build-image.sh.
 add_executable(reboot-bootloader reboot_bootloader.c)
 set_target_properties(reboot-bootloader PROPERTIES
     OUTPUT_NAME reboot-bootloader

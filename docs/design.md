@@ -13,7 +13,7 @@ session-start rules and the next tasks.  Detailed material is split into:
 | document | contents |
 |---|---|
 | [status.md](status.md) | current state, session start, known gaps, decisions, next tasks, branch map |
-| [build.md](build.md) | toolchain, kernel, kern build, ramdisk/image, TWRP modes, flash/deploy |
+| [build.md](build.md) | toolchain, kernel, kern build, ramdisk/image, bare boot, flash/deploy |
 | [hardware.md](hardware.md) | measured device nodes, display/input/power, camera, NFC wiring |
 | [bitcoin.md](bitcoin.md) | unified opt-in sighash (corrected), SeedKeeper, Krux parity, upstream adoption |
 | [kernel.md](kernel.md) | kernel branch, build config, power-off wipe, `k_run`/`k_next` |
@@ -53,7 +53,7 @@ kern-nexus/
                         7.3 (qcom-msm8974-7.3.y-wipe, default),
                         6.16 (qcom-msm8974-6.16.y-wipe) and
                         3.4 (airgap-cam-wipe) — no linux/ submodule
-  artifacts/            TWRP template (tracked) + published images (gitignored)
+  artifacts/            published images/simulator (gitignored), README tracked
   docs/                 this guide and the detail documents
 ```
 
@@ -73,13 +73,13 @@ variant.)  The camera RE archive now lives (ignored) under
 ## 3. Boot and delivery architecture
 
 The delivered image is the **bare** image (kern as `/init`, §10):
-a minimal initramfs packed with the template boot header, written to
-the **recovery** partition (`/dev/block/mmcblk0p20`) and started from
-the bootloader.  **Never flash `boot`.**  The boot partition stays
+a minimal initramfs packed with the measured hammerhead boot header
+(`scripts/bootimg.py` defaults), written to the **recovery** partition
+(`/dev/block/mmcblk0p20`) and started from the bootloader.  **Never flash `boot`.**  The boot partition stays
 untouched, so the phone can always be returned to Android.
 
 There is no TWRP-context recovery variant any more (retired in favour
-of the bare dev image with UART/ACM shell; see `dev-parity.md` for the
+of the bare dev image with UART/ACM shell; see `archive/dev-parity.md` for the
 ADB-parity replacement plan).  In bare boots:
 
 * PID 1 is a minimal in-binary supervisor (same static binary): it
@@ -511,7 +511,7 @@ zeroed before UI starts.  The BCB path has no explicit booted-partition
 field; the request + cmdline bootreason are used only as a heuristic.
 
 The image build prints the matching host-side values via
-`scripts/image-fingerprint.py` (called by `make-boot-image.sh`): file
+`scripts/image-fingerprint.py` (called by `scripts/build-image.sh`): file
 SHA-256, layout, logical SHA-256 + 4 words.  Compare the build's
 **logical words** with Analyze Device's **Recovery (logical, not
 .img)** (or **Boot (logical, not .img)**) after flashing.  The same

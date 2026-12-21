@@ -1,7 +1,7 @@
 # scripts/dev — device development helpers
 
 Tracked helpers for driving a running bare-dev device over UART/ACM.
-Build entry points stay in `scripts/`; host tests live in `scripts/test/`.
+Build entry points and host-test runners live in `scripts/`.
 Local one-off experiments remain in the gitignored `artifacts/devtools/`
 (inventory below) and are not part of the build.
 
@@ -40,5 +40,5 @@ of editing copies here.
 | `uart_recoveryboot.py` | obsolete (recovery variant retired) |
 | `uart_wipe_timing.py` | wipe timing experiment |
 
-See `docs/dev-parity.md` for the plan to reach ADB parity over
+See `docs/archive/dev-parity.md` for the plan to reach ADB parity over
 UART/ACM (stable shell, YMODEM-1K bulk transfer over ACM).

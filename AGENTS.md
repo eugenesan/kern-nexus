@@ -39,12 +39,10 @@ Hard rules:
   preserves sibling artifacts below the target's `artifacts/`.
   `kern/components/cUR` takes `BUILD=` for the same reason.
   Exception: published final images live at
-  `artifacts/kern-nexus-{dev,release}.img` (bare variants:
-  `kern-nexus-bare-{dev,release}.img` — those canonical bare names
-  are the **7.3** images; 6.16/3.4 publish
-  `kern-nexus-bare-{6.16,3.4}-{dev,release}.img`) via the integrated
-  publish step in `scripts/build-image-{recovery,bare}.sh` (each
-  publish overwrites the previous image; no rotation/archiving).
+  `artifacts/kern-nexus-bare-<kind>-{dev,release}.img` with a sidecar
+  `.img.manifest` (`kind` = 7.3, 6.16 or 3.4) via the integrated
+  publish step in `scripts/build-image.sh` (each publish overwrites the
+  previous image/manifest; no rotation/archiving).
 * Heavy development (3.4): build the kernel with WIPE disabled
   (`scripts/build-kernel.sh --no-wipe` or `KERN_WIPE=0`) so test-loop
   reboots/power-off requests can't trigger the wipe power-off path.
@@ -56,9 +54,9 @@ Hard rules:
 Build and test:
 
 ```sh
-bash scripts/build-all.sh            # kernel, mbedTLS, zlib, kern, camd, images
-bash scripts/test/test.sh                 # host suites (sighash, SeedKeeper, cUR, QR, core)
-bash scripts/test/build-cur-tests.sh      # cUR alone (built from a copy in /tmp)
+bash scripts/build-all.sh                 # deps, host tests, simulator, bare images
+bash scripts/build-tests.sh               # cUR host suite (built from a copy in /tmp)
+bash scripts/run-tests.sh                 # remaining host suites (sighash, SeedKeeper, QR, core)
 ```
 
 Device loop, camera/NFC control sockets, and known UI-verification

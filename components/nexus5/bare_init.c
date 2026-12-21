@@ -598,7 +598,7 @@ static void shell_print(int fd, const char *fmt, ...) {
  * the transport the command arrived on; the other transport pauses
  * (foreground transfer).  No shell output is printed during the
  * protocol exchange (it would corrupt the stream); a one-line summary
- * is printed afterwards.  See docs/dev-parity.md. */
+ * is printed afterwards.  See docs/archive/dev-parity.md. */
 #define YM_SOH 0x01
 #define YM_STX 0x02
 #define YM_EOT 0x04
@@ -1029,6 +1029,8 @@ static void shell_verify(int fd) {
               r.bcb_request[0] ? r.bcb_request : "unavailable");
   shell_print(fd, "  boot_hint   %s\r\n",
               r.boot_hint[0] ? r.boot_hint : "unknown");
+  shell_print(fd, "  uname       %s\r\n",
+              r.uname_a[0] ? r.uname_a : "unavailable");
   shell_print(fd, "  global   %02x%02x%02x%02x\r\n", r.global_sha[0],
               r.global_sha[1], r.global_sha[2], r.global_sha[3]);
   shell_print(fd, "  recovery %02x%02x%02x%02x\r\n", r.recovery_logical_sha[0],

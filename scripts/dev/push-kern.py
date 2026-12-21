@@ -248,13 +248,13 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--binary",
-                    help="kern binary (default: $KERN_NEXUS_BUILD/kern-nexus-bare)")
+                    help="kern binary (default: $KERN_NEXUS_BUILD/kern-nexus-bare-7.3)")
     ap.add_argument("--busybox", action="store_true",
                     help="also push busybox-armhf to /bin/busybox before relaunch")
     ap.add_argument("--busybox-only", action="store_true",
                     help="push busybox only (no kern transfer, no relaunch)")
     ap.add_argument("--build", action="store_true",
-                    help="run build-image-bare.sh --dev --no-publish first")
+                    help="run build-image.sh --dev --no-publish first")
     ap.add_argument("--no-relaunch", action="store_true",
                     help="transfer+verify only, leave old kern running")
     ap.add_argument("--dev", default="/dev/ttyACM0",
@@ -266,14 +266,14 @@ def main():
 
     build_root = os.environ.get(
         "KERN_NEXUS_BUILD", "/tmp/kern-nexus/artifacts/build")
-    kern_bin = args.binary or os.path.join(build_root, "kern-nexus-bare")
+    kern_bin = args.binary or os.path.join(build_root, "kern-nexus-bare-7.3")
     busybox_bin = os.path.join(build_root, "busybox-armhf")
 
     if args.build:
-        print("building (build-image-bare.sh --dev --no-publish)...",
+        print("building (build-image.sh --dev --no-publish)...",
               flush=True)
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        subprocess.run(["bash", "scripts/build-image-bare.sh", "--dev",
+        subprocess.run(["bash", "scripts/build-image.sh", "--dev",
                         "--no-publish"], cwd=root, check=True)
 
     for path, tag in ([] if args.busybox_only else [(kern_bin, "kern")]) + \

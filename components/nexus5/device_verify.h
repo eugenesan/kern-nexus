@@ -50,6 +50,7 @@ typedef struct {
   char boot_reason[64]; /* bootreason= / androidboot.bootreason= from /proc/cmdline */
   char bcb_request[96]; /* BCB command/wipe token snapshotted before clear */
   char boot_hint[24];   /* heuristic: recovery / fastboot / boot / unknown */
+  char uname_a[384];    /* "uname -a" line (Linux sysname/nodename/release/version/machine) */
 
   int ok; /* 1 when every read succeeded */
 } device_verify_result_t;

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Build the bare-init boot image: kern (with in-process camd) as /init
-# in a minimal initramfs on an experiment kernel.  No TWRP, no
-# userspace at all — kern-as-PID1 mounts proc/sysfs/devtmpfs itself
-# (see components/nexus5/bare_init.c and docs/design.md).
+# Build a bare-init boot image: kern (with in-process camd) as /init in a
+# minimal initramfs on the selected kernel.  No TWRP, no userspace at all
+# — kern-as-PID1 mounts proc/sysfs/devtmpfs itself (see
+# components/nexus5/bare_init.c and docs/design.md).  Packed directly by
+# scripts/bootimg.py with the measured hammerhead header defaults.
 #
-#   bash scripts/build-image-bare.sh [--dev|--release] [--kernel 3.4|6.16|7.3]
+#   bash scripts/build-image.sh [--dev|--release] [--kernel 3.4|6.16|7.3]
 #                                    [--autostart] [--no-busybox] [--no-autostart]
 #                                    [--no-publish] [--clean]
 #
@@ -18,10 +19,9 @@
 #                          with scripts/build-kernel.sh (V4L2 camera
 #                          backend, components/nexus5/kernel-configs/);
 #                          3.4 uses the same builder (CPP firmware included).
-#                          7.3 publishes the canonical
-#                          kern-nexus-bare-{dev,release}.img; 6.16 and
-#                          3.4 publish kern-nexus-bare-<kind>-*.img so
-#                          they never clobber the 7.3 release image.
+#                          Every kernel publishes
+#                          kern-nexus-bare-<kind>-{dev,release}.img plus a
+#                          sidecar .manifest (sha256, fingerprint, pack args).
 #   --clean  wipe this variant's kernel out dir, kern build dir,
 #            ramdisk work dir and the dep installs/libs (mbedTLS,
 #            zlib, busybox, fsck) under $KERN_NEXUS_BUILD/$KERN_NEXUS_DEPS
@@ -30,12 +30,12 @@
 #            Sibling entries below the target's artifacts/ directory
 #            are preserved.
 #
-#   --dev      shell + busybox, no-wipe kernel (default)
-#              -> artifacts/kern-nexus-bare-dev.img
+#   --dev      shell + busybox, 3.4 no-wipe / 6.16+7.3 early-wipe kernel
+#              (default) -> artifacts/kern-nexus-bare-<kind>-dev.img(+.manifest)
 #   --release  no shell, no busybox, wipe-enabled kernel
-#              -> artifacts/kern-nexus-bare-release.img
+#              -> artifacts/kern-nexus-bare-<kind>-release.img(+.manifest)
 #   --autostart  skip the Vol+ gate (dev default; --no-autostart re-enables)
-#   --no-publish build only into $KERN_NEXUS_BUILD/boot-kern-bare-{dev,release}.img
+#   --no-publish build only into $KERN_NEXUS_BUILD/boot-kern-bare-<kind>-{dev,release}.img
 #   -h|--help  this usage
 #
 # Env still honored: KERN_BARE_PERSIST, KERN_BARE_GATE_MS,
@@ -64,20 +64,17 @@ while [ $# -gt 0 ]; do
         --clean) CLEAN=1 ;;
         --no-publish) PUBLISH=0 ;;
         -h|--help) usage; exit 0 ;;
-        *) echo "build-image-bare: unknown argument '$arg'" >&2; usage >&2; exit 2 ;;
+        *) echo "build-image: unknown argument '$arg'" >&2; usage >&2; exit 2 ;;
     esac
     shift
 done
-# Normalize via the kernel builder (single source of truth); the
-# builder itself validates the shared tree branch/cleanliness when
-# SKIP_KERNEL is unset.
-NORM="$(bash "$ROOT/scripts/build-kernel.sh" --normalize-kind "$KERNEL_KIND")" || exit 2
-KERNEL_KIND="${NORM%% *}"
-KERNEL_BRANCH="${NORM##* }"
+# Shared normalization from scripts/env.sh; build-kernel.sh validates the
+# shared tree branch/cleanliness when SKIP_KERNEL is unset.
+kernel_kind_normalize "$KERNEL_KIND" || exit 2
 export KERNEL_BRANCH
 if [ "$VARIANT" = "release" ]; then
     if [ "${KERN_BARE_AUTOSTART:-0}" = "1" ]; then
-        echo "build-image-bare: --autostart conflicts with --release" >&2
+        echo "build-image: --autostart conflicts with --release" >&2
         usage >&2; exit 2
     fi
     export KERN_BARE_WIPE=1 KERN_BARE_SHELL=OFF KERN_CAM_VERBOSE=OFF
@@ -92,44 +89,36 @@ else
 fi
 
 FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
-# 7.3 (the default) keeps the canonical unsuffixed output names;
-# 6.16/3.4 get a -<kind> suffix everywhere so parallel kernel build
-# trees never reuse each other's kernel/kern binary by accident.
-if [ "$KERNEL_KIND" = "7.3" ]; then
-    KSUFFIX=""
-    PUBLISH_NAME="bare-$VARIANT"
-else
-    KSUFFIX="-$KERNEL_KIND"
-    PUBLISH_NAME="bare-$KERNEL_KIND-$VARIANT"
-fi
+# Every kernel uses the same -<kind> suffix everywhere so build trees
+# never reuse each other's kernel/kern binary or image by accident.
+KSUFFIX="-$KERNEL_KIND"
+PUBLISH_NAME="bare-$KERNEL_KIND-$VARIANT"
 KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$KERN_NEXUS_BUILD/ko-bare$KSUFFIX}"
 BUILD_DIR="${BARE_BUILD_DIR:-$KERN_NEXUS_BUILD/nexus5-bare$KSUFFIX}"
 KERN_BIN_BARE="$KERN_NEXUS_BUILD/kern-nexus-bare$KSUFFIX"
 WORK="$KERN_NEXUS_BUILD/bare-rd$KSUFFIX"
 OUT="$KERN_NEXUS_BUILD/boot-kern-bare$KSUFFIX-${VARIANT}.img"
+MANIFEST="$OUT.manifest"
 
+export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
+export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
+DEPS_ARGS=(--only arm)
 if [ "$CLEAN" = "1" ]; then
     if [ "${SKIP_KERNEL:-0}" = "1" ] || [ "${SKIP_KERN:-0}" = "1" ]; then
-        echo "build-image-bare: --clean conflicts with SKIP_KERNEL/SKIP_KERN (unsetting both)" >&2
+        echo "build-image: --clean conflicts with SKIP_KERNEL/SKIP_KERN (unsetting both)" >&2
         SKIP_KERNEL=0; SKIP_KERN=0
     fi
-    export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
-    export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
-    # Variant kernel + kern build + ramdisk scratch, then the dep
-    # installs/binaries this image consumes (rebuilt below from the
-    # cached tarballs).  Guarded by kern_clean_target (env.sh).
+    # Variant kernel + kern build + ramdisk scratch and busybox/fsck
+    # sources; ARM mbedTLS/zlib are cleaned by build-deps --clean below.
     kern_clean_target "$KERNEL_OUT_BARE" "$BUILD_DIR" "$WORK" \
-        "$MBEDTLS_ROOT" "$ZLIB_ROOT" \
         "$KERN_NEXUS_BUILD/busybox-armhf" "$KERN_NEXUS_BUILD/fsck-armhf" \
-        "$KERN_NEXUS_BUILD/mbedtls" "$KERN_NEXUS_BUILD/mbedtls-src" \
-        "$KERN_NEXUS_BUILD/zlib" "$KERN_NEXUS_BUILD/zlib-src" \
         "$KERN_NEXUS_BUILD/busybox-src" "$KERN_NEXUS_BUILD/e2fsprogs-src" \
         "$KERN_BIN_BARE" "$OUT"
-    # Dependencies (bare image needs mbedTLS/zlib; busybox/fsck are
-    # rebuilt by the ramdisk step below when missing).
-    bash "$ROOT/scripts/build-mbedtls.sh"
-    bash "$ROOT/scripts/build-zlib.sh"
+    DEPS_ARGS+=(--clean)
 fi
+# Independent build: ensure the ARM mbedTLS/zlib installs this image
+# consumes exist (incremental; --clean rebuilds them).
+bash "$ROOT/scripts/build-deps.sh" "${DEPS_ARGS[@]}"
 
 if [ "$KERNEL_KIND" = "3.4" ]; then
     [ -f "$FW_SRC" ] || { echo "no CPP firmware at $FW_SRC" >&2; exit 1; }
@@ -153,8 +142,6 @@ KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 echo "bare kernel: $KERNEL_KIND ($VARIANT)"
 
 if [ "${SKIP_KERN:-0}" != "1" ]; then
-    export MBEDTLS_ROOT="${MBEDTLS_ROOT:-$KERN_NEXUS_DEPS/mbedtls-armhf}"
-    export ZLIB_ROOT="${ZLIB_ROOT:-$KERN_NEXUS_DEPS/zlib-armhf}"
     BARE_CMAKE_ARGS=(
         -S components/nexus5 -B "$BUILD_DIR"
         -DCMAKE_TOOLCHAIN_FILE="$ROOT/components/nexus5/toolchain-armhf.cmake"
@@ -275,8 +262,8 @@ fi
 
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
-# Pack with the template's header verbatim (load addresses, page size,
-# and its cmdline — which already carries console=ttyHSL0,115200,n8).
+# Pack via bootimg.py's measured hammerhead header defaults (load addresses,
+# page size, 3.4 cmdline) or an explicit 6.16/7.3 cmdline.
 # Experiment knobs ride along appended to that cmdline:
 #   KERN_BARE_AUTOSTART=1     skip the Vol+ gate (dev fastboot cycles)
 #   KERN_BARE_PERSIST=cache|userdata|ramfs   /data backing (default cache)
@@ -285,37 +272,70 @@ BARE_EXTRA_CMDLINE="kern_bare.persist=${KERN_BARE_PERSIST:-cache}"
 [ "${KERN_BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.autostart=1"
 [ -n "${KERN_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$KERN_BARE_GATE_MS"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
+PACK_ARGS=(--extra-cmdline "$BARE_EXTRA_CMDLINE")
 if [ "$KERNEL_KIND" != "3.4" ]; then
-    # The TWRP template cmdline is the 3.4 one (ttyHSL0, maxcpus=2); the
+    # The 3.4 default cmdline in bootimg.py is ttyHSL0/maxcpus=2; the
     # 6.16/7.3 kernels use ttyMSM0 with earlycon and all four CPUs.
-    export BOOT_CMDLINE="console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7"
-else
-    unset BOOT_CMDLINE || true
+    PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7")
 fi
-EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE" \
-RAMDISK="$WORK/ramdisk.cpio.gz" \
-    bash scripts/make-boot-image.sh \
-    "$ROOT/artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img" \
-    "$KERNEL_IMG" "$OUT"
+python3 "$ROOT/scripts/bootimg.py" pack \
+    "$KERNEL_IMG" "$WORK/ramdisk.cpio.gz" "$OUT" "${PACK_ARGS[@]}"
 
-# publish_image <name> <src-img>: copy the fresh image to its fixed
-# artifact name artifacts/kern-nexus-<name>.img, overwriting any
-# previous file (no rotation/archiving; identical re-publish is a
-# no-op).  Build products stay under $KERN_NEXUS_BUILD; only this
-# final copy lands in the checkout's gitignored artifacts/.
+# hammerhead's boot partition is 0x1600000 bytes.  A bundled ramdisk is
+# close to that limit; fail here rather than producing an image that
+# cannot be flashed.
+image_size=$(stat -c %s "$OUT")
+MAX_SIZE=${MAX_SIZE:-23068672}
+if [ "$image_size" -gt "$MAX_SIZE" ]; then
+    echo "!! boot image is larger than the boot partition ($MAX_SIZE bytes)" >&2
+    exit 1
+fi
+# Sidecar manifest: image hash, build fingerprint and pack arguments.
+# The image fingerprint block (file/layout/logical SHA-256 + 4 BIP39
+# words) matches Analyze Device.
+{
+    echo "image: $(basename "$OUT")"
+    echo "kernel: $KERNEL_KIND"
+    echo "variant: $VARIANT"
+    echo "sha256: $(sha256sum "$OUT" | cut -d" " -f1)"
+    printf "pack_args:"
+    for _arg in "${PACK_ARGS[@]}"; do
+        printf " '%s'" "$_arg"
+    done
+    printf "\n"
+    python3 "$ROOT/scripts/image-fingerprint.py" "$OUT"
+} > "$MANIFEST"
+python3 "$ROOT/scripts/image-fingerprint.py" "$OUT"
+
+# publish_image <name> <src-img>: copy the fresh image (and its sidecar
+# .manifest) to fixed artifact names artifacts/kern-nexus-<name>.img*,
+# overwriting previous files (no rotation/archiving; identical
+# re-publish is a no-op).  Build products stay under
+# $KERN_NEXUS_BUILD; only this final copy lands in the checkout's
+# gitignored artifacts/.
 publish_image() {
     local name="$1" src="$2"
     local dest_dir="$ROOT/artifacts"
     local dest="$dest_dir/kern-nexus-${name}.img"
+    local src_manifest="${src}.manifest"
+    local dest_manifest="${dest}.manifest"
     [ -f "$src" ] || { echo "publish: no image at $src" >&2; return 1; }
     mkdir -p "$dest_dir"
     if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
         echo "publish: artifacts/kern-nexus-${name}.img already current"
-        return 0
+    else
+        cp -f "$src" "$dest"
+        echo "publish: artifacts/kern-nexus-${name}.img"
+        sha256sum "$dest"
     fi
-    cp -f "$src" "$dest"
-    echo "publish: artifacts/kern-nexus-${name}.img"
-    sha256sum "$dest"
+    if [ -f "$src_manifest" ]; then
+        if [ -f "$dest_manifest" ] && cmp -s "$src_manifest" "$dest_manifest"; then
+            echo "publish: artifacts/kern-nexus-${name}.img.manifest already current"
+        else
+            cp -f "$src_manifest" "$dest_manifest"
+            echo "publish: artifacts/kern-nexus-${name}.img.manifest"
+        fi
+    fi
 }
 
 if [ "$PUBLISH" = "1" ]; then
@@ -323,6 +343,7 @@ if [ "$PUBLISH" = "1" ]; then
 else
     sha256sum "$OUT"
     echo "bare image: $OUT"
+    echo "manifest:   $MANIFEST"
 fi
 if [ "$VARIANT" = "release" ]; then
     echo "install with: fastboot flash recovery $OUT   (or fastboot boot to test)"

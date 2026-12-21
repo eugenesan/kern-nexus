@@ -1,0 +1,34 @@
+# Kernel config symbols forbidden in every kern-nexus kernel config.
+# Extended regular expressions matched against enabled CONFIG_*=(y|m)
+# symbol names by scripts/build-kernel.sh after olddefconfig.
+#
+# The air-gap rule allows one wireless interface only: the BCM2079x NFC
+# reader (CONFIG_NFC_BCM2079X).  Patterns are anchored so CONFIG_BT does
+# not catch CONFIG_BTRFS_FS.
+
+^CONFIG_WLAN$
+^CONFIG_WIRELESS$
+^CONFIG_WEXT
+^CONFIG_CFG80211
+^CONFIG_MAC80211
+^CONFIG_NL80211
+^CONFIG_BCMDHD
+^CONFIG_BCM433
+^CONFIG_BRCMFMAC
+^CONFIG_BT$
+^CONFIG_BT_
+^CONFIG_BLUETOOTH
+^CONFIG_LGE_BLUETOOTH
+^CONFIG_RFCOMM
+^CONFIG_BNEP
+^CONFIG_HIDP
+^CONFIG_MSM_PIL_MSS_QDSP6V5$
+^CONFIG_MSM_RMNET
+^CONFIG_USB_NET_QMI_WWAN$
+^CONFIG_USB_HSO$
+^CONFIG_USB_IPHETH$
+^CONFIG_USB_SIERRA_NET$
+^CONFIG_WIMAX
+^CONFIG_MHI
+^CONFIG_QRTR
+^CONFIG_RADIO_(SI|TEA|SAA|TEF|WL|IRIS)

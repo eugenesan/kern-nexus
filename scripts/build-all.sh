@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Everything from source: dependencies, kern, camd, host tests, the bare
-# dev+release images and the simulator.  This is the reproducibility
+# Everything from source: dependencies, host tests, the simulator, and
+# the bare dev+release images.  This is the reproducibility
 # check; build products go under $KERN_NEXUS_BUILD and the finished
 # images/binary publish to artifacts/.
 #
@@ -9,11 +9,11 @@
 #   --kernel 7.3 (default; or KERN_KERNEL)  build the 7.3 bare dev and
 #                      release images (release is the recovery-installed
 #                      wipe image) with the V4L2 camera backend.  7.3 is
-#                      the main working kernel and publishes the
-#                      canonical artifacts/kern-nexus-bare-{dev,release}.img.
-#   --kernel 6.16    same, publishing kern-nexus-bare-6.16-*.img.
-#   --kernel 3.4     build the standalone kern/camd first, then the 3.4
-#                      bare pair (publishing kern-nexus-bare-3.4-*.img).
+#                      the main working kernel.
+#   --kernel 6.16    same, for the 6.16 kernel.
+#   --kernel 3.4     build the 3.4 bare pair.
+#   Every kernel publishes artifacts/kern-nexus-bare-<kind>-{dev,release}.img
+#   and its sidecar .manifest.
 #   --clean  remove only artifacts/{build,deps,tests} below the
 #            selected KERN_NEXUS_TMP target first, then recreate them.
 #            Every sibling below <target>/artifacts (downloads/,
@@ -21,8 +21,8 @@
 #            Generated output is otherwise localized under those roots.
 #
 # Bare images are the only shipping form (the TWRP recovery variant
-# was retired; see docs/dev-parity.md).  The bare kernel(s) are built
-# by build-image-bare.sh itself (3.4: no-wipe for --dev, wipe for
+# was retired; see docs/archive/dev-parity.md).  The kernel(s) are
+# built by build-image.sh itself (3.4: no-wipe for --dev, wipe for
 # --release; 6.16/7.3: wipe in both variants).  All kernels build
 # from the shared ../linux tree (KERNEL_TREE) checked out on the
 # selected kernel's branch.
@@ -46,39 +46,28 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-NORM="$(bash "$ROOT/scripts/build-kernel.sh" --normalize-kind "$KERNEL_KIND")" || exit 2
-KERNEL_KIND="${NORM%% *}"
-KERNEL_BRANCH="${NORM##* }"
+kernel_kind_normalize "$KERNEL_KIND" || exit 2
 export KERNEL_BRANCH
 if [ "$CLEAN" = "1" ]; then
     kern_clean_generated_roots
     echo "clean: removed and recreated $KERN_NEXUS_BUILD, $KERN_NEXUS_DEPS and $KERN_NEXUS_TESTS"
 fi
 
-bash scripts/build-mbedtls.sh
-bash scripts/build-mbedtls-host.sh   # pinned 3.6.7 for host core/bip138 tests
-bash scripts/build-zlib.sh
-if [ "$KERNEL_KIND" = "3.4" ]; then
-    bash scripts/build-kern.sh
-    bash scripts/build-camd.sh
-fi
+bash scripts/build-deps.sh   # ARM firmware + host test variants
 
 # Host suites.  The bip138/core suites need host mbedTLS; they are
 # skipped on a machine without it, with a message.
-bash scripts/test/test.sh
+bash scripts/build-tests.sh
+bash scripts/run-tests.sh
+
+bash scripts/build-simulator.sh
 
 # Bare images (shipping form): dev (shell) and release (sealed).
 # Each builds its own ko-bare<kind> kernel.
-bash scripts/build-image-bare.sh --dev --kernel "$KERNEL_KIND"
-bash scripts/build-image-bare.sh --release --kernel "$KERNEL_KIND"
-bash scripts/build-simulator.sh
+bash scripts/build-image.sh --dev --kernel "$KERNEL_KIND"
+bash scripts/build-image.sh --release --kernel "$KERNEL_KIND"
 
 echo "done:"
-if [ "$KERNEL_KIND" = "7.3" ]; then
-    echo "  artifacts/kern-nexus-bare-dev.img (published, 7.3)"
-    echo "  artifacts/kern-nexus-bare-release.img (published, 7.3)"
-else
-    echo "  artifacts/kern-nexus-bare-$KERNEL_KIND-dev.img (published)"
-    echo "  artifacts/kern-nexus-bare-$KERNEL_KIND-release.img (published)"
-fi
+echo "  artifacts/kern-nexus-bare-$KERNEL_KIND-dev.img (+ .manifest, published)"
+echo "  artifacts/kern-nexus-bare-$KERNEL_KIND-release.img (+ .manifest, published)"
 echo "  artifacts/kern_simulator (published)"

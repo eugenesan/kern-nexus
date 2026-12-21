@@ -31,8 +31,16 @@ done
 if [ "$PCSC" = "1" ]; then PCSC_CMAKE=ON; else PCSC_CMAKE=OFF; fi
 BUILD_DIR="$KERN_NEXUS_BUILD/simulator-build"
 [ "$CLEAN" = "1" ] && kern_clean_target "$BUILD_DIR"
+# Independent build: ensure the pinned native host mbedTLS exists.
+bash "$ROOT/scripts/build-deps.sh" --only host
+HOST_MBEDTLS="${MBEDTLS_HOST_ROOT:-$KERN_NEXUS_DEPS/mbedtls-host}"
 echo "simulator: configuring (KERN_SIM_PCSC=$PCSC_CMAKE) in $BUILD_DIR"
-cmake -S "$ROOT/kern/simulator" -B "$BUILD_DIR" -DKERN_SIM_PCSC="$PCSC_CMAKE"
+cmake -S "$ROOT/kern/simulator" -B "$BUILD_DIR" \
+    -DKERN_SIM_PCSC="$PCSC_CMAKE" \
+    -DMBEDTLS_LIB="$HOST_MBEDTLS/lib/libmbedtls.a" \
+    -DMBEDCRYPTO_LIB="$HOST_MBEDTLS/lib/libmbedcrypto.a" \
+    -DMBEDX509_LIB="$HOST_MBEDTLS/lib/libmbedx509.a" \
+    -DMBEDTLS_INCLUDE_DIR="$HOST_MBEDTLS/include"
 cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
 
 if [ "$PUBLISH" = "1" ]; then

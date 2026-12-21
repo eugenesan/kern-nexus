@@ -6,8 +6,8 @@ userspace, no Python, no network.  NFC (SeedKeeper/Satochip), camera QR,
 framebuffer/touch UI, and the kernel-only RAM wipe from the Krux port.
 
 This is the C counterpart of [`krux-nexus`](../krux-nexus).  It uses the
-same TWRP recovery template, the same kernel tree and the same hardware
-contract, but the payload is kern instead of Krux + MicroPython.
+same kernel tree and the same hardware contract, but the payload is kern
+instead of Krux + MicroPython.
 
 **Status (2026-11-15):** the static ARM binary runs on the Nexus 5 with
 working display/touch, QR scanning and camera entropy (AE/AF and manual
@@ -36,7 +36,7 @@ under [docs/archive/](docs/archive/).
 | payload | kern (C, LVGL 9.5, libwally-core, cUR, k_quirc, BBQr) |
 | external I/O | NFC (BCM2079x), camera, display/touch/keys; adb/UART only in dev |
 | storage | settings/PIN in `/data/kern`; no seeds/plaintext secrets on eMMC |
-| image | TWRP 3.7.0 ramdisk + kernel, flashed to **recovery** (`mmcblk0p20`) |
+| image | bare initramfs + kernel, flashed to **recovery** (`mmcblk0p20`) |
 
 ## Quick start
 
@@ -44,9 +44,9 @@ The build dependencies and exact commands are in
 [docs/build.md](docs/build.md).
 
 ```sh
-# one-time dependency builds: mbedTLS and zlib are vendored under kern/third_party
-bash scripts/build-mbedtls.sh
-bash scripts/build-zlib.sh
+# dependency builds: pinned mbedTLS (ARM + host) and zlib (incremental;
+# build-image.sh and build-simulator.sh also call this themselves)
+bash scripts/build-deps.sh
 
 # kernel (shared ../linux tree; tracked minimal defconfig)
 bash scripts/build-kernel.sh --kernel 7.3
@@ -54,15 +54,15 @@ bash scripts/build-kernel.sh --kernel 7.3
 # kern + port layer (static ARM binary)
 bash scripts/build-kern.sh
 
-# bare dev image (shell over UART/ACM; see docs/dev-parity.md)
-bash scripts/build-image-bare.sh --dev
+# bare dev image (shell over UART/ACM; see scripts/dev/README.md)
+bash scripts/build-image.sh --dev
 
 # development: boot without writing a partition
 adb reboot bootloader
-fastboot boot artifacts/kern-nexus-bare-dev.img
+fastboot boot artifacts/kern-nexus-bare-7.3-dev.img
 
 # delivered: flash the sealed bare release to recovery only; never flash boot
-fastboot flash recovery artifacts/kern-nexus-bare-release.img
+fastboot flash recovery artifacts/kern-nexus-bare-7.3-release.img
 ```
 
 ## Layout
@@ -73,7 +73,7 @@ components/  nexus5 platform (CMake/BSP, kernel-configs/), camera, NFC,
              SeedKeeper, bitcoin (sighash generator)
 scripts/     build wrappers (build-all, test, ...), dev/ and test/ helpers
 ../linux/    shared kernel tree (sibling checkout: 7.3/6.16/3.4)
-artifacts/   TWRP template + published images (gitignored); builds go to /tmp
+artifacts/   published images/simulator (gitignored); builds go to /tmp
 docs/        status, design, detail documents (dated records in docs/archive/)
 
 Build products stay out of the checkout: the kern/camd binaries, the

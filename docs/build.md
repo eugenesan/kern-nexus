@@ -6,27 +6,28 @@ port at `~/Develop/src/krux-nexus`.
 
 ## Quick start
 
-Build everything from scratch (dependencies, kern, camd, host tests,
-bare dev+release images, simulator) and publish the finished artifacts
-to `artifacts/`:
+Build everything from scratch (dependencies, host tests, simulator,
+bare dev+release images) and publish the finished artifacts to
+`artifacts/`:
 
 ```sh
-sudo apt install build-essential cmake libsdl2-dev libmbedtls-dev zlib1g-dev \
+sudo apt install build-essential cmake libsdl2-dev zlib1g-dev \
   gcc-arm-linux-gnueabihf cpio xz-utils bc flex bison   # see §1 for the full list
 bash scripts/build-all.sh
-# -> artifacts/kern-nexus-bare-dev.img       (7.3 default kernel, shell; fastboot boot only)
-# -> artifacts/kern-nexus-bare-release.img   (7.3 wipe kernel, sealed; flash to recovery)
+# -> artifacts/kern-nexus-bare-7.3-dev.img       (7.3 default kernel, shell; fastboot boot only)
+# -> artifacts/kern-nexus-bare-7.3-release.img   (7.3 wipe kernel, sealed; flash to recovery)
 # -> artifacts/kern_simulator                (host simulator, PC/SC backend ON)
 
 bash scripts/run-simulator.sh                # simulator, default 540x960
-fastboot boot artifacts/kern-nexus-bare-dev.img   # RAM-boot the dev image (never flash boot)
+fastboot boot artifacts/kern-nexus-bare-7.3-dev.img   # RAM-boot the dev image (never flash boot)
 ```
 
 The TWRP-context recovery variant is retired: the bare dev image
-(UART/ACM shell) is the development platform.  See
-[dev-parity.md](dev-parity.md) for the plan to reach ADB parity over
-ACM/UART.  Individual pieces are in §2–§4 below; simulator-only builds
-are in §3 ("Simulator (host)").
+(UART/ACM shell) is the development platform.  The historical ADB-parity
+plan is archived at [archive/dev-parity.md](archive/dev-parity.md).
+Individual pieces are in §2–§4 below; simulator-only builds are in §3
+("Simulator (host)").  A script-by-script inventory is in
+[scripts/README.md](../scripts/README.md).
 
 ## 0. Build locations
 
@@ -43,24 +44,26 @@ exactly three generated roots:
 `$KERN_NEXUS_BUILD`, `$KERN_NEXUS_DEPS` and `$KERN_NEXUS_TESTS` may be
 overridden individually; when they are, those paths become the
 generated roots.  Other entries below the target's `artifacts/`
-directory—downloads, devtools, published images, the TWRP template,
-README, and any user files—are sibling artifacts, not build output.
+directory—downloads, devtools, published images, README, and any user
+files—are sibling artifacts, not build output.
 
 Publishing is the one deliberate copy out of the generated roots:
 verified final images are copied to the repository checkout at
-`artifacts/kern-nexus-bare-{dev,release}.img` (each publish overwrites
+`artifacts/kern-nexus-bare-{7.3,6.16,3.4}-{dev,release}.img` (each publish overwrites
 the previous image), and the simulator binary to
 `artifacts/kern_simulator`—see §4
-and `artifacts/README.md`.  The repository's `artifacts/` holds the
-TWRP template, its README, and the gitignored published
-images/simulator.  The default target is on tmpfs, so a reboot clears
+and `artifacts/README.md`.  The repository's `artifacts/` holds its
+README and the gitignored published images/simulator.  The default target is on tmpfs, so a reboot clears
 generated output; re-run the dependency scripts after that.
 
 Every packed boot image prints an **image fingerprint** block from
-`scripts/image-fingerprint.py` (called by `scripts/make-boot-image.sh`):
-the `.img` file SHA-256, image layout, the **logical SHA-256** and its
-4 BIP39 words (`device_verify_words4()` — two independent 24-bit
-slices, ~44 bits).  Compare:
+`scripts/image-fingerprint.py` (called by `scripts/build-image.sh`) and
+writes a sidecar `<image>.img.manifest` containing the image sha256,
+the full fingerprint block and the `bootimg.py` pack arguments
+(`PACK_ARGS`, including the cmdline).  The fingerprint covers the `.img`
+file SHA-256, image layout, the **logical SHA-256** and its 4 BIP39
+words (`device_verify_words4()` — two independent 24-bit slices,
+~44 bits).  Compare:
 
 * `file sha256` = `sha256sum` of the published `.img` file;
 * `logical sha256`/`logical words` = SHA-256(header page ‖ kernel bytes
@@ -112,9 +115,9 @@ bash scripts/build-all.sh --clean
 `--clean` removes and recreates only
 `<target>/artifacts/{build,deps,tests}`.  `kern_clean_target` in
 `scripts/env.sh` additionally refuses any individual target outside
-those three roots.  Downloads, devtools, published images, the TWRP
-template and every other sibling below `<target>/artifacts/` are
-preserved, wherever the target root points.
+those three roots.  Downloads, devtools, published images and every
+other sibling below `<target>/artifacts/` are preserved, wherever the
+target root points.
 
 **Disk space.** Measured on this machine (2026-12-14): a bare-dev
 build tree is ~1 GB (kernel `O=` dir ~660 MB); a full `build-all`
@@ -135,8 +138,8 @@ against RAM as well as disk.
 | `make`, `bc`, `flex`, `bison`, `python3`, `cpio`, `gzip`, `xz`, `git` | kernel and image builds |
 | `adb`, `fastboot` | deploy/diagnose |
 | `dtc` | optional DTB inspection |
-| `libz` (ARM static) | libwally/BBQr/deflate; vendored at `kern/third_party/zlib`, built by `scripts/build-zlib.sh` |
-| **mbedTLS 3.x** (ARM static) | kern `crypto_utils`, PIN, KEF, SeedKeeper SC |
+| `libz` (ARM static) | libwally/BBQr/deflate; pinned tarball, built by `scripts/build-deps.sh` |
+| **mbedTLS 3.x** (ARM + host static) | kern `crypto_utils`, PIN, KEF, SeedKeeper SC; host tests/simulator |
 | **LVGL 9.5** | vendored tree, no `FetchContent` on an offline build |
 | `libwally-core` | `kern/components/libwally-core/upstream` submodule |
 
@@ -165,11 +168,17 @@ kern uses mbedTLS directly on the ESP32-P4: `main/core/crypto_utils.c`,
 `pin.c`, `kef.c` and the simulator's `efuse_hmac_sim.c` call mbedTLS for
 AES, HMAC, PBKDF2 and PSA.  On ESP-IDF those libraries are supplied by the
 IDF build; on Linux there is no IDF, so a static ARM mbedTLS is a real
-dependency, not an optional one.  `scripts/build-mbedtls.sh` builds a
-pinned source tree at `kern/third_party/mbedtls` (submodule, v3.6.7) into
-`/tmp/kern-nexus/artifacts/deps/mbedtls-armhf` (static).  `scripts/build-zlib.sh` does the
-same for `kern/third_party/zlib` (v1.3.1) into `/tmp/kern-nexus/artifacts/deps/zlib-armhf`.  `MBEDTLS_SRC` can override the
-source path; the script does not download.  Required modules: `mbedtls`, `mbedcrypto`, `mbedx509`, PSA
+dependency, not an optional one.  `scripts/build-deps.sh` builds the
+pinned dependencies from cached tarballs in `artifacts/downloads/`
+(SHA-256 checked): mbedTLS v3.6.7 into two static installs from the
+same source -- ARM firmware libraries at
+`/tmp/kern-nexus/artifacts/deps/mbedtls-armhf` and native host
+libraries at `/tmp/kern-nexus/artifacts/deps/mbedtls-host` -- plus zlib
+v1.3.1 static ARM at `/tmp/kern-nexus/artifacts/deps/zlib-armhf`.
+Use `--only arm|host` for one variant (`arm` = mbedTLS+zlib,
+`host` = mbedTLS).  `build-image.sh` calls `--only arm` and
+`build-simulator.sh` calls `--only host`, so each is independently
+buildable.  Required modules: `mbedtls`, `mbedcrypto`, `mbedx509`, PSA
 crypto headers.
 
 If the goal is to avoid mbedTLS entirely, the alternative is to port
@@ -216,34 +225,32 @@ earlycon boot cmdline.  Both dev and release variants carry the
 early-boot wipe on 6.16/7.3 (dev is still only ever `fastboot boot`ed;
 note the dev kernel arms the `/sys/kernel/wipe/arm` marker at kern
 start, so a normal reboot/poweroff without an explicit `wipe=test`
-will make the next wipe-capable boot wipe and power off).  7.3
-publishes the canonical `artifacts/kern-nexus-bare-{dev,release}.img`;
-6.16 and 3.4 publish
-`artifacts/kern-nexus-bare-{6.16,3.4}-{dev,release}.img` so they never
-clobber the 7.3 release image.  6.16/7.3 `--release` is the
+will make the next wipe-capable boot wipe and power off).  Every
+kernel branch (7.3, 6.16, 3.4) publishes
+`artifacts/kern-nexus-bare-<kind>-{dev,release}.img` plus a sidecar
+`.img.manifest` with sha256, fingerprint and pack args.  6.16/7.3 `--release` is the
 recovery-installed wipe image (no shell/busybox shell, gate enabled);
 its full recovery-flashed wipe cycle has been verified on-device.  See
 `components/nexus5/README.md` (kernel configs) and `kernel.md`.
 
 ```sh
 # 7.3 (default): dev + release bare images
-bash scripts/build-image-bare.sh --dev
-bash scripts/build-image-bare.sh --release
+bash scripts/build-image.sh --dev
+bash scripts/build-image.sh --release
 
 # 6.16 / 3.4 bare dev/release images
-bash scripts/build-image-bare.sh --dev --kernel 6.16
-bash scripts/build-image-bare.sh --release --kernel 6.16
-bash scripts/build-image-bare.sh --dev --kernel 3.4
-bash scripts/build-image-bare.sh --release --kernel 3.4
+bash scripts/build-image.sh --dev --kernel 6.16
+bash scripts/build-image.sh --release --kernel 6.16
+bash scripts/build-image.sh --dev --kernel 3.4
+bash scripts/build-image.sh --release --kernel 3.4
 ```
 
-Non-default kernels suffix their build outputs (`ko-bare-6.16/`,
-`nexus5-bare-6.16/`, `kern-nexus-bare-6.16`,
-`boot-kern-bare-6.16-{dev,release}.img`, likewise `-3.4`) under
-`$KERN_NEXUS_BUILD`; 7.3 keeps the unsuffixed `ko-bare/`,
-`nexus5-bare/`, `kern-nexus-bare`, `boot-kern-bare-{dev,release}.img`.
-`scripts/build-all.sh --kernel <kind>` (default 7.3) builds both
-images for that kernel plus deps, host tests and simulator.
+Every kernel suffixes its build outputs under `$KERN_NEXUS_BUILD`
+with `-<kind>`: `ko-bare-<kind>/`, `nexus5-bare-<kind>/`,
+`kern-nexus-bare-<kind>`, `boot-kern-bare-<kind>-{dev,release}.img`
+and `.img.manifest`.  `scripts/build-all.sh --kernel <kind>` (default
+7.3) builds both images for that kernel plus deps, host tests and
+simulator.
 
 ```sh
 bash scripts/build-kernel.sh            # 3.4, wipe-enabled (release default)
@@ -319,27 +326,24 @@ The CMake target compiles:
 
 It links `mbedtls`, `mbedcrypto`, `mbedx509`, `z`, `pthread`, `m`.
 
-`scripts/build-camd.sh` builds the camera daemon as `camd` for both
-kernel families: `camd.c` is the daemon and 6.16/7.3 builds compile
-the V4L2 transport `camd_v4l2.c` into the same binary (no separate
-binary/name; select with `KERN_CAM_V4L2=1`/`CAMD_V4L2=1`).
 Both bare variants link camd in-process, so no external `camd` binary
-is shipped.  `build-all.sh` runs mbedTLS, zlib, (3.4 only: kern + camd),
-the host tests, the bare dev+release images and the simulator in
+or standalone camd build is needed.  `build-all.sh` runs build-deps,
+the cUR host suite (`build-tests.sh`), the remaining host suites
+(`run-tests.sh`), the simulator, and the bare dev+release images in
 order, which is the way to prove the tree still builds from scratch.
 
 ### Bare variant (shipping form)
 
-`scripts/build-image-bare.sh` builds kern as PID 1 (`/init`) in a
+`scripts/build-image.sh` builds kern as PID 1 (`/init`) in a
 minimal initramfs on the experiment kernel — no TWRP, no userspace;
 PID 1 mounts proc/sysfs/devtmpfs itself (see `design.md` §10).  This is
 the delivered signer form (the TWRP recovery variant is retired; see
-`dev-parity.md`).
+`archive/dev-parity.md`).
 
 ```sh
-bash scripts/build-image-bare.sh --dev        # shell+busybox, 7.3 kernel (default)
-bash scripts/build-image-bare.sh --release    # no shell, 7.3 wipe kernel
-# -> artifacts/kern-nexus-bare-{dev,release}.img (published; 7.3)
+bash scripts/build-image.sh --dev        # shell+busybox, 7.3 kernel (default)
+bash scripts/build-image.sh --release    # no shell, 7.3 wipe kernel
+# -> artifacts/kern-nexus-bare-7.3-{dev,release}.img (+ .img.manifest)
 ```
 
 Dev is for `fastboot boot` testing only (never flash it anywhere);
@@ -355,17 +359,21 @@ default (skips the Vol+ gate;
 `KERN_BARE_GATE_MS=<n>`, `KERN_CAM_VERBOSE=1`, `SKIP_KERNEL=1` /
 `SKIP_KERN=1`.  Full knob details live in the script header.
 
-Host tests (no device): `bash scripts/test/test.sh` (sighash vectors, the
-SeedKeeper library and applet-emulator flows, cUR, QR/k_quirc and kern's
-core/QR suites).  Everything is built under `$KERN_NEXUS_BUILD`: cUR's
-suite from a copy (`scripts/test/build-cur-tests.sh`), and kern's QR test
-builds cUR's archive there through `UR_BUILD`, which `scripts/test/test.sh`
-exports.  The `bip138` and core PSBT suites need host mbedTLS
-(`libmbedtls-dev`: `psa/crypto.h`, `-lmbedcrypto`) and are skipped with a
-clear message when it is absent.
+Host tests (no device): `bash scripts/build-tests.sh` builds and runs
+cUR's own suite from a disposable copy, and `bash scripts/run-tests.sh`
+runs the remaining suites (sighash vectors, the SeedKeeper library and
+applet-emulator flows, QR/k_quirc and kern's core/QR suites).  Both are
+called in order by `build-all.sh`.  Everything is built under
+`$KERN_NEXUS_BUILD`/`$KERN_NEXUS_TESTS`: cUR's suite from a copy
+(`scripts/build-tests.sh`), and kern's QR test builds cUR's archive
+there through `UR_BUILD`, which `scripts/run-tests.sh` exports.  The
+`bip138` and core PSBT suites need host mbedTLS; `scripts/build-deps.sh`
+provides the pinned native copy in `$KERN_NEXUS_DEPS/mbedtls-host` (a
+system `libmbedtls-dev` is the fallback if the pinned host install is
+absent; suites are skipped with a clear message when neither is found).
 
 ```sh
-bash scripts/test/build-cur-tests.sh                      # cUR alone (copy in /tmp)
+bash scripts/build-tests.sh                               # cUR alone (copy in /tmp)
 UR_BUILD=/tmp/x bash -c 'cd kern && make -C main/qr/test run'   # explicit
 ```
 
@@ -436,10 +444,11 @@ sudo apt install libpcsclite-dev pcscd libccid       # only for the PC/SC NFC bu
 LVGL comes from in-tree sources only: `-DLVGL_DIR`, then
 `managed_components/lvgl__lvgl` if present, then the pinned vendored
 submodule `kern/third_party/lvgl` (v9.5.0, shared with the Nexus
-build).  The simulator never fetches it.  mbedTLS likewise comes
-from the local install in `$KERN_NEXUS_DEPS` (or a system
-`libmbedtls-dev`); only the dependency tarball scripts populate
-`artifacts/downloads/` on a cold cache.  Build and publish to
+build).  The simulator never fetches it.  `build-simulator.sh` calls
+`scripts/build-deps.sh --only host` and points CMake at the pinned
+native mbedTLS install in `$KERN_NEXUS_DEPS/mbedtls-host`; only the
+dependency tarball script populates `artifacts/downloads/` on a cold
+cache.  Build and publish to
 `artifacts/kern_simulator`
 with the wrapper script (also run by `build-all.sh`):
 
@@ -492,12 +501,31 @@ turn. The ESP-IDF firmware build never defines the PC/SC backend.
 
 ## 4. Ramdisk and boot image
 
-Bare images are packed by `scripts/build-image-bare.sh` (see below):
+Bare images are packed by `scripts/build-image.sh` (see below):
 kern (with in-process camd) as `/init` in a minimal initramfs generated
-with the kernel's own `gen_init_cpio`, then packed by
-`scripts/make-boot-image.sh` using the tracked TWRP template header
-(load addresses, page size, cmdline) — those header values are copied
-from the template, never invented.
+with the kernel's own `gen_init_cpio`, then packed directly by
+`scripts/bootimg.py` using the measured hammerhead header defaults
+embedded there.  No external template image is needed.
+
+Measured hammerhead boot-image header fields (recorded once in
+`docs/hardware.md` §1 and embedded in `scripts/bootimg.py`):
+
+| field | value |
+|---|---|
+| `kernel_addr` | `0x00008000` |
+| `ramdisk_addr` | `0x02900000` |
+| `second_addr` / `second_size` | `0x00f00000` / 0 |
+| `tags_addr` | `0x02700000` |
+| `page_size` | `2048` |
+| `header_version` / `os_version` | `0` / `0x20040134` |
+| `name` | `""` |
+| 3.4 default cmdline | `console=ttyHSL0,115200,n8 androidboot.hardware=hammerhead user_debug=31 maxcpus=2 msm_watchdog_v2.enable=1 androidboot.bootdevice=msm_sdcc.1 androidboot.selinux=permissive loop.max_part=7 buildvariant=eng` |
+| maximum image size | `23,068,672` bytes (`0x1600000`) |
+
+6.16/7.3 override the base cmdline with
+`console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7`;
+extra bare knobs are appended.  `bootimg.py` computes the boot-image id
+as SHA-1(kernel + ramdisk) padded to 32 bytes.
 
 **Publishing.**  Build outputs stay in `$KERN_NEXUS_BUILD`; the bare
 builders publish to `artifacts/` (previous file overwritten, not
@@ -505,22 +533,21 @@ archived; re-publishing an identical image is a no-op):
 
 | published name | source build output |
 |---|---|
-| `artifacts/kern-nexus-bare-{dev,release}.img` | `boot-kern-bare-{dev,release}.img` (7.3, default) |
-| `artifacts/kern-nexus-bare-{6.16,3.4}-{dev,release}.img` | `boot-kern-bare-{6.16,3.4}-{dev,release}.img` |
+| `artifacts/kern-nexus-bare-<kind>-{dev,release}.img` (+ `.img.manifest`) | `boot-kern-bare-<kind>-{dev,release}.img` (+ `.img.manifest`) |
 
 `--no-publish` skips the copy on the individual builders.
-`artifacts/` is gitignored (except its README and the TWRP template),
-so these are local preserved copies, not tracked releases.  Scheme
-details: `artifacts/README.md`.  (The former TWRP recovery dev image
-is retired; see `dev-parity.md`.)
+`artifacts/` is gitignored (except its README), so these are local
+preserved copies, not tracked releases.  Scheme details:
+`artifacts/README.md`.  (The former TWRP recovery dev image is retired;
+see `archive/dev-parity.md`.)
 
-**Bare images** (`scripts/build-image-bare.sh`, no TWRP — see
+**Bare images** (`scripts/build-image.sh`, no TWRP — see
 `design.md` §10):
 
 ```sh
-bash scripts/build-image-bare.sh --dev        # shell+busybox, 7.3 kernel (default)
-bash scripts/build-image-bare.sh --release    # no shell, no busybox, 7.3 wipe kernel
-# -> artifacts/kern-nexus-bare-{dev,release}.img (published; 7.3)
+bash scripts/build-image.sh --dev        # shell+busybox, 7.3 kernel (default)
+bash scripts/build-image.sh --release    # no shell, no busybox, 7.3 wipe kernel
+# -> artifacts/kern-nexus-bare-7.3-{dev,release}.img (+ .img.manifest)
 ```
 
 Dev is for `fastboot boot` testing; release is the one to flash to
@@ -549,11 +576,6 @@ host-computed hashes, note that partitions are located via the
 on-device GPT by name (design §11); the device fingerprint covers
 stable inputs only (raw cache/misc excluded).
 
-The template is
-`artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.  The header (load
-addresses, page size, cmdline) is copied from it; do not invent those
-numbers.  The maximum image size is 23,068,672 bytes.
-
 The delivered image is **gzip** because it is written to a partition; XZ
 is not used (the hammerhead bootloader cannot unpack it).
 
@@ -561,27 +583,27 @@ is not used (the hammerhead bootloader cannot unpack it).
 
 | mode | image | what starts | shell | use |
 |---|---|---|---|---|
-| **bare dev** | `kern-nexus-bare-dev.img` | kern (as PID 1 supervisor child) | native CLI + busybox on UART/ACM | on-device testing (`fastboot boot` only) |
-| **bare release** | `kern-nexus-bare-release.img` | kern | none (sealed) | delivered signer (flash to `recovery`) |
+| **bare dev** | `kern-nexus-bare-<kind>-dev.img` | kern (as PID 1 supervisor child) | native CLI + busybox on UART/ACM | on-device testing (`fastboot boot` only) |
+| **bare release** | `kern-nexus-bare-<kind>-release.img` | kern | none (sealed) | delivered signer (flash to `recovery`) |
 
 Dev builds autostart (skip the Vol+ gate) and expose the native shell
 on UART (`ttyHSL0`→host `/dev/ttyUSB*`) and USB ACM (`ttyGS0`→host
 `/dev/ttyACM*`); release builds have no shell and accept no serial
-input.  See [dev-parity.md](dev-parity.md) for reaching ADB parity.
+input.  See [dev-parity.md](archive/dev-parity.md) for reaching ADB parity.
 
 ## 6. Flash and boot
 
 Development: boot without writing a partition:
 
 ```sh
-fastboot boot artifacts/kern-nexus-bare-dev.img   # never flash the dev image
+fastboot boot artifacts/kern-nexus-bare-7.3-dev.img   # never flash the dev image
 ```
 
 Delivered signer firmware: write **recovery only** (bare release):
 
 ```sh
 adb reboot bootloader   # or Vol-Down+Power on a powered-off device
-fastboot flash recovery artifacts/kern-nexus-bare-release.img
+fastboot flash recovery artifacts/kern-nexus-bare-7.3-release.img
 ```
 
 Then choose **Recovery mode** in the bootloader.  **Never flash `boot`.**
@@ -592,8 +614,8 @@ A plain power-on starts the boot partition (Android), not this image.
 Rebuild the bare dev image and RAM-boot it (no partition writes):
 
 ```sh
-bash scripts/build-image-bare.sh --dev --no-publish
-fastboot boot "$KERN_NEXUS_BUILD/boot-kern-bare-dev.img"
+bash scripts/build-image.sh --dev --no-publish
+fastboot boot "$KERN_NEXUS_BUILD/boot-kern-bare-7.3-dev.img"
 python3 scripts/dev/push-kern.py --build   # or hot-push over UART/ACM without rebooting
 ```
 

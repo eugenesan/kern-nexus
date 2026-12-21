@@ -10,7 +10,8 @@ from a datasheet when a measurement exists.
   hard-float.  2 GB RAM, 32 GB eMMC.
 * Bootloader: `HHZ20h`, unlocked (`secure-boot: yes`, `unlocked: yes`).
 * Display: 1080×1920 MIPI command panel, ORISE.
-* Recovery template: `artifacts/twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`.
+* Boot image header: measured hammerhead `ANDROID!` v0 fields recorded
+  in the table below and embedded in `scripts/bootimg.py`.
 
 Partitions measured with `fastboot getvar all`:
 
@@ -26,6 +27,25 @@ Partitions measured with `fastboot getvar all`:
 The delivered kernel-nexus image goes to **recovery only**.  `boot` is
 never written by this project.  `system`, `cache` and `userdata` belong to
 the phone's Android installation and are not part of the image.
+
+Measured hammerhead boot-image header (`ANDROID!` v0, little-endian):
+
+| field | value |
+|---|---|
+| `kernel_addr` | `0x00008000` |
+| `ramdisk_addr` | `0x02900000` |
+| `second_addr` | `0x00f00000` (second_size 0) |
+| `tags_addr` | `0x02700000` |
+| `page_size` | `2048` |
+| `header_version` | `0` |
+| `os_version` | `0x20040134` |
+| `name` | empty |
+| 3.4 base cmdline | `console=ttyHSL0,115200,n8 androidboot.hardware=hammerhead user_debug=31 maxcpus=2 msm_watchdog_v2.enable=1 androidboot.bootdevice=msm_sdcc.1 androidboot.selinux=permissive loop.max_part=7 buildvariant=eng` |
+| max image size | `0x1600000` (23,068,672) bytes |
+
+6.16/7.3 use `console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7`
+with the bare knobs appended.  These are the defaults in
+`scripts/bootimg.py`; no template image is read at build time.
 
 ## 2. Display (`/dev/graphics/fb0`)
 
@@ -379,9 +399,10 @@ never reads `radio`, so this cannot brick fastboot) and keep seed secrets
 only on SeedKeeper cards.  See the distilled assessment in
 `archive/research/hardening-kern-nexus5.md` and design §10.
 
-`scripts/test/check-airgap.py` remains available as a manual audit of a
-kernel `.config` + ramdisk, but it is no longer a build gate; config
-correctness now rests on reviewing the tracked minimal defconfigs.
+The forbidden wireless/modem symbol patterns are kept in
+`components/nexus5/kernel-configs/all.banlist`; `scripts/build-kernel.sh`
+checks every resolved `.config` against it after `olddefconfig` and
+fails the build if any banned symbol is enabled.
 
 ## 9. Boot chain, bootloader and TrustZone (preboot investigation)
 

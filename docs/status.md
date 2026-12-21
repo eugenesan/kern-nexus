@@ -20,10 +20,10 @@ design, this document is what is true today.
 | | |
 |---|---|
 | outer tree | `master` — 12 topic commits since last push, rebased/squashed 2026-12-17 (see §8) |
-| kern subtree | `kern/master` — 28 topic commits on `odudex/master` `f2028ee`, rebased/squashed 2026-12-17 (see §8) |
+| kern subtree | `kern/master` — 18 topic commits on `odudex/master` `97cd121` (0.0.24, libwally 1.7.0), rewritten 2026-12-21 (see `kern.md`) |
 | linux (shared sibling) | `../linux`: **7.3** `qcom-msm8974-7.3.y-wipe` (default), 6.16 `qcom-msm8974-6.16.y-wipe`, 3.4 `airgap-cam-wipe` — no `linux/` submodule |
-| dev image | `artifacts/kern-nexus-bare-dev.img` (7.3 bare dev, shell; fresh build outputs land in `/tmp/kern-nexus/` first) |
-| release image | `artifacts/kern-nexus-bare-release.img` (published sealed build, flashed to `recovery`) |
+| dev image | `artifacts/kern-nexus-bare-7.3-dev.img` (7.3 bare dev, shell; fresh build outputs land in `/tmp/kern-nexus/` first) |
+| release image | `artifacts/kern-nexus-bare-7.3-release.img` (published sealed build, flashed to `recovery`) |
 | device | `0643efdcf0eca63a`, TWRP recovery, `fastboot boot` for dev images |
 | build output | `/tmp/kern-nexus` (`KERN_NEXUS_BUILD`); nothing is written into the checkout |
 
@@ -89,7 +89,7 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 | area | state |
 |---|---|
-| boot/image | TWRP ramdisk + kern, standard/dev modes, `start-kern`, seal hides adb; `check-airgap` and `security-check` pass |
+| boot/image | bare dev/release images build via `scripts/build-image.sh`; kernel configs enforced by `kernel-configs/all.banlist` |
 | kern UI | display (fbdev + MSM commit), touch, keys, PIN/settings in `/data/kern`; physical power button: single-press screensaver toggle (400 ms delayed engage), double-press locks from any screen (design §11) |
 | camera | Y8 960×1280 frames; AE, AF, tap-to-focus, −/+ exposure, exposure/focus sliders; entropy preview with its own −/Focus/+ controls and 1:1 crop |
 | front camera | MT9M114B path exists in camd (`front` argv, kernel programs the sensor) but is **untested/unsafe** — see §2 |
@@ -98,11 +98,11 @@ is battery-sensitive, so don't leave a camera page open unattended.
 | QR | `k_quirc` on the Y plane, multi-part (UR/BBQr), auto-refocus after 15 silent frames, fresh-frame gate |
 | NFC | BCM2079x NCI/ISO-DEP/APDU; SeedKeeper applet v0.1 with secure channel |
 | SeedKeeper | load, new seed from card, backup to card, list, per-secret properties, delete, card info, free space, identify card (standalone words + NEW flag, SC-only, recommended from PIN screens); cards trusted, PIN-first single presentation per operation; card asked for when the write is ready |
-| Analyze Device | About page: whole-device fingerprint (stored state only) + GPT-located hashes (raw aboot/GPT, logical boot + `Recovery (logical, not .img)` (both logical rows labelled not .img)), kern files hash, lock flag, Boot reason parsed from `/proc/cmdline` (preferred `androidboot.bootreason=`), BCB request snapshotted before clear (`bootloader`/`boot-recovery`/wipe tokens) and Boot hint heuristic (fastboot/recovery/boot/unknown) — white names, green words, short ids/full SHA-256. Build prints matching file/logical SHA-256 and 4 words via `scripts/image-fingerprint.py`; no manifest/cache/misc rows. Runtime display is diagnostic only; trusted check is RAM-booted (`fastboot boot`) run (design §11) |
+| Analyze Device | About page: whole-device fingerprint (stored state only) + GPT-located hashes (raw aboot/GPT, logical boot + `Recovery (logical, not .img)` (both logical rows labelled not .img)), kern files hash, lock flag, Boot reason parsed from `/proc/cmdline` (preferred `androidboot.bootreason=`), BCB request snapshotted before clear (`bootloader`/`boot-recovery`/wipe tokens), Boot hint heuristic (fastboot/recovery/boot/unknown) and the `uname -a` line — white names, green words, short ids/full SHA-256. Build prints matching file/logical SHA-256 and 4 words via `scripts/image-fingerprint.py`; no manifest/cache/misc rows. Runtime display is diagnostic only; trusted check is RAM-booted (`fastboot boot`) run (design §11) |
 | Power-off fingerprint | every explicit power-off confirm dialog shows 4 fingerprint words (~44 bits, green, filled in async; Yes always powers off immediately) (design §11) |
 | ACM dev console | bare dev shell also on USB `/dev/ttyACM0` via the android gadget (`kern_bare.acm=0` opts out); poll-multiplexed with UART (design §10/build.md) |
 | unified sighash | digest in `kern/main/core`, PSBT signing (ECDSA + taproot key/script path), `UNIFIED\|ALL` gate + label, 166 vectors |
-| host tests | `scripts/test/test.sh` (sighash, SeedKeeper incl. applet-emulator flows, cUR out-of-tree, QR/k_quirc and kern suites) |
+| host tests | `scripts/build-tests.sh` (cUR out-of-tree) and `scripts/run-tests.sh` (sighash, SeedKeeper incl. applet-emulator flows, QR/k_quirc and kern suites) |
 
 ## 2. Known limitations and rough edges
 
@@ -246,15 +246,15 @@ is battery-sensitive, so don't leave a camera page open unattended.
 
 ```sh
 # host tests (no device)
-bash scripts/test/test.sh                      # includes cUR's suite
-bash scripts/test/build-cur-tests.sh           # cUR alone, built from a copy in /tmp
-# (bip138/core need host mbedTLS; they are skipped without libmbedtls-dev)
+bash scripts/build-tests.sh                    # cUR suite, built from a copy in /tmp
+bash scripts/run-tests.sh                      # remaining host suites
+# (bip138/core need host mbedTLS; build-deps builds the pinned host copy)
 
 # full build (kernel, mbedTLS, zlib, kern, camd, images)
 bash scripts/build-all.sh
 
 # dev boot without writing a partition (bare dev: kern autostarts)
-fastboot boot artifacts/kern-nexus-bare-dev.img
+fastboot boot artifacts/kern-nexus-bare-7.3-dev.img
 # shell over UART (/dev/ttyUSB0) or ACM (/dev/ttyACM0); see scripts/dev/
 
 # redeploy kern/camd while testing (no reboot needed)
@@ -281,11 +281,12 @@ Publish/ship only wipe-enabled images (the kernel build prints and
 verifies which mode it produced).
 
 **Publishing.**  The bare image builder publishes directly:
-`scripts/build-image-bare.sh --dev|--release` copies the fresh image
-to `artifacts/kern-nexus-bare-<variant>.img`, overwriting the previous
-file (no archiving).  `build-all.sh` publishes both bare variants.
-`--no-publish` skips the copy.  (The TWRP recovery variant is retired;
-see `dev-parity.md`.)
+`scripts/build-image.sh --dev|--release` copies the fresh image to
+`artifacts/kern-nexus-bare-<kind>-<variant>.img` plus its sidecar
+`.img.manifest` (image sha256, fingerprint, pack args), overwriting
+the previous files (no archiving).  `build-all.sh` publishes both bare
+variants.  `--no-publish` skips the copy.  (The TWRP recovery variant
+is retired; see `archive/dev-parity.md`.)
 
 Camera control socket (`/tmp/kern/camd-ctl.sock`, mode 0600) commands:
 `E` exposure+gain (4 bytes), `G` digital luma gain (1), `V` VMAX (2),
@@ -340,16 +341,16 @@ performance work.
   the camera is still being integrated.
 * The 166-vector unified-sighash host test lives in kern's core suite
   (`kern/main/core/test/test_unified_sighash.c`,
-  `test_unified_sighash_vectors.c`, built by `scripts/test/test.sh`); its
+  `test_unified_sighash_vectors.c`, built by `scripts/run-tests.sh`); its
   generator is `kern/tools/gen_unified_sighash_vectors.py`.  (The
   former outer `components/unified-sighash/` was dropped once the
   generator moved into kern.)
-* boot-image packing lives in `scripts/make-boot-image.sh` +
-  `scripts/bootimg.py` (the former `components/init-stub/` recovery
-  glue was removed with the recovery variant).
+* boot-image packing lives in `scripts/bootimg.py` (measured hammerhead
+  defaults embedded; the former `components/init-stub/` recovery glue
+  and TWRP template dependency were removed with the recovery variant).
 * cUR is an upstream submodule and is left unmodified.  Its host test
-  suite is built from a copy under `$KERN_NEXUS_BUILD/cur` by
-  `scripts/test/build-cur-tests.sh`, so `src/obj` and `src/libur.a` are never
+  suite is built from a copy under `$KERN_NEXUS_TESTS/cur` by
+  `scripts/build-tests.sh`, so `src/obj` and `src/libur.a` are never
   written into the checkout.  The firmware build compiles cUR's sources
   through CMake and does not use that Makefile.
 
@@ -542,9 +543,9 @@ Unified-kernel integration (2026-12-17): the `mainline-k1` branches
 locally — there is one `master` again.  Kernels are named `3.4` /
 `6.16` / `7.3` (or by branch) via `--kernel`, all built from the
 shared `../linux` tree (`KERNEL_TREE`; switch its branch to match,
-builders validate tip + cleanliness).  7.3 publishes the canonical
-`kern-nexus-bare-{dev,release}.img`; 6.16/3.4 publish
-`kern-nexus-bare-{6.16,3.4}-*.img`.  The old `mainline` selection,
+builders validate tip + cleanliness).  Every kernel publishes
+`kern-nexus-bare-<kind>-{dev,release}.img` plus `.img.manifest`
+(`kind` = 7.3, 6.16, 3.4).  The old `mainline` selection,
 `KERNEL_MAINLINE_TREE`, `build-kernel-mainline.sh` and the
 `hammerhead-mainline*` config names are gone.  Kernel configs are now
 single minimal `savedefconfig` files per variant in

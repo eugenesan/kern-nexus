@@ -204,7 +204,8 @@ to all of them.
   generator at `kern/tools/gen_unified_sighash_vectors.py`).
 * `kern/main/core/test/test_psbt_classify.c` signs a P2WPKH and a BIP86
   PSBT with `0x21` and verifies each signature under the expected unified
-  digest.  Run the whole set with `bash scripts/test/test.sh`.
+  digest.  Run the whole set with `bash scripts/run-tests.sh` (and cUR's
+  suite with `bash scripts/build-tests.sh`).
 
 ### 1.6 XBT / BLAKE2b block rules
 

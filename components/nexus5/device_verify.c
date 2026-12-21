@@ -55,6 +55,7 @@ static int dv_sha256_finish(dv_sha256_ctx *ctx, uint8_t out[32]) {
 #include <sys/ioctl.h>
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include <wally_bip39.h>
@@ -597,6 +598,20 @@ static void derive_boot_hint(device_verify_result_t *r) {
     snprintf(r->boot_hint, sizeof(r->boot_hint), "unknown");
 }
 
+/* "uname -a" output (the Linux/busybox format: five utsname fields plus
+ * GNU/Linux).  Shown on Analyze Device for diagnostics; not part of the
+ * stored-state fingerprint. */
+static void read_uname(device_verify_result_t *r) {
+  struct utsname u;
+  if (uname(&u) == 0) {
+    snprintf(r->uname_a, sizeof(r->uname_a), "%s %s %s %s %s%s",
+             u.sysname, u.nodename, u.release, u.version, u.machine,
+             strcmp(u.sysname, "Linux") == 0 ? " GNU/Linux" : "");
+  } else {
+    snprintf(r->uname_a, sizeof(r->uname_a), "unavailable");
+  }
+}
+
 /* Whole-device fingerprint over the stored state only (see header).
  * A RAM-booted checker (host-supplied image) produces the same value
  * as the flashed install measures. */
@@ -687,6 +702,7 @@ static int measure_inner(device_verify_result_t *r) {
   read_boot_reason(r);
   read_bcb_request(r);
   derive_boot_hint(r);
+  read_uname(r);
   compute_global(r);
   r->ok = ok;
   return 0;
