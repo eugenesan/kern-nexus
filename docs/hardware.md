@@ -102,8 +102,7 @@ the swipe threshold (35 px) if kern needs to mirror them.
 | backlight | `/sys/class/backlight/lm3630/brightness` (max in `max_brightness`) |
 | battery capacity | `/sys/class/power_supply/battery/capacity` |
 | battery voltage/current | `/sys/class/power_supply/battery/voltage_now`, `current_now` |
-| USB charger | `/sys/class/power_supply/usb/online` (or `present`) |
-| AC charger | `/sys/class/power_supply/ac/online` |
+| USB/charger present | any non-battery `/sys/class/power_supply/*/online|present`, or any supply reporting Charging/Full (`bsp_pmic_is_vbus_present` enumerates; battery-class `online` alone does not count) |
 | camera flash | `/sys/class/leds/led:flash_torch/brightness` |
 | power off | `reboot(LINUX_REBOOT_CMD_POWER_OFF)` |
 

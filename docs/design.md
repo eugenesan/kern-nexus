@@ -549,7 +549,16 @@ buttons never move.  Tapping **Yes** powers off immediately at
 any point — measurement never blocks emergency shutdown; **No**
 cancels.  The user notes the words; the next trusted comparison
 is the RAM-booted Analyze run above.  The automatic
-session-expiry power-off is unchanged.
+session-expiry power-off is unchanged.  While the dialog is up
+the session timeout is re-armed to the screensaver timeout (when
+the screensaver is enabled) so an abandoned dialog locks instead
+of leaving the wallet unlocked indefinitely; cancelling, Lock
+and Yes all restore the previous timeout.  When USB/charger
+power is attached the dialog shows a red warning instead: the
+wipe power-off reboots warm into recovery, and with a cable
+attached the bootloader can take the charger-boot path instead
+(warm reboot, RAM preserved), so the user should disconnect and
+power off again.
 
 **Physical power button.**  A single press toggles the plain
 screensaver (blank/wake; engage is delayed 400 ms so a deliberate

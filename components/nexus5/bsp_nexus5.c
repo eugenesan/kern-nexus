@@ -8,6 +8,7 @@
  * Touch/keys: LVGL evdev on /dev/input/event1 and event2.
  * Power: sysfs battery/charger, lm3630 backlight, reboot(2) for poweroff.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -198,17 +199,26 @@ static void panel_commit(void) {
      * still coming up on 7.3: first commit can race panel readiness,
      * and early failures can even surface as ENOTTY/EINVAL before the
      * panel/host is ready).  Restore blank/LED once (Krux fbcommit
-     * sequence), then retry for up to ~10 s: the login screen is
-     * static, so without this the bootloader splash would stay
-     * forever (no further renders).  Only latch MSMFB gone if the
-     * final error is still ENOTTY/EOPNOTSUPP after all retries. */
+     * sequence), then retry: up to ~10 s for transient errors (the
+     * login screen is static, so without this the bootloader splash
+     * would stay forever), but only ~1 s for ENOTTY/EOPNOTSUPP/
+     * ENOSYS, which on the mainline fbdev emulation are permanent
+     * "unsupported" answers — retrying those for 10 s on the first
+     * commit delayed the first frame by that long on every
+     * 6.16/7.3 boot.  Only latch MSMFB gone if the final error is
+     * still ENOTTY/EOPNOTSUPP after all retries. */
     static int recovering;
+    int first_errno = errno;
+    int max_retries = (first_errno == ENOTTY || first_errno == EOPNOTSUPP ||
+                       first_errno == ENOSYS)
+                          ? 10
+                          : 100;
     if (!recovering) {
       recovering = 1;
       write_int_file("/sys/class/graphics/fb0/blank", 0);
       write_int_file("/sys/class/leds/lcd-backlight/brightness", 255);
     }
-    for (int i = 0; i < 100 && crc < 0; i++) {
+    for (int i = 0; i < max_retries && crc < 0; i++) {
       usleep(100 * 1000);
       crc = ioctl(s_fb_fd, MSMFB_DISPLAY_COMMIT, &dc);
     }
@@ -595,6 +605,47 @@ esp_err_t bsp_pmic_get_battery_mv(uint16_t *mv) {
   return ESP_OK;
 }
 
+/* True when a power_supply "status" file reports Charging/Full, in
+ * either the standard string form or the numeric enum some mainline
+ * fuel gauges expose (1 = charging, 4 = full). */
+static bool ps_status_is_charging(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f)
+    return false;
+  char buf[32] = {0};
+  int got = (fscanf(f, "%31s", buf) == 1);
+  fclose(f);
+  if (!got)
+    return false;
+  if (strcmp(buf, "Charging") == 0 || strcmp(buf, "Full") == 0)
+    return true;
+  char *end = NULL;
+  long v = strtol(buf, &end, 10);
+  return end != buf && (*end == '\0') && (v == 1 || v == 4);
+}
+
+/* Does this supply report external power?  Battery-class supplies are
+ * excluded from the online/present check: their "online" means the
+ * battery is present / BATFET state, not that USB or AC power exists
+ * (the bq24190-battery online property is exactly that trap).  Their
+ * status still counts (a fuel gauge reporting Charging/Full proves
+ * external power). */
+static bool supply_reports_external_power(const char *name) {
+  char path[128];
+  bool is_battery =
+      strcmp(name, "battery") == 0 || strcmp(name, "bq24190-battery") == 0;
+  if (!is_battery) {
+    snprintf(path, sizeof(path), "/sys/class/power_supply/%s/online", name);
+    if (read_int_file(path, 0) != 0)
+      return true;
+    snprintf(path, sizeof(path), "/sys/class/power_supply/%s/present", name);
+    if (read_int_file(path, 0) != 0)
+      return true;
+  }
+  snprintf(path, sizeof(path), "/sys/class/power_supply/%s/status", name);
+  return ps_status_is_charging(path);
+}
+
 esp_err_t bsp_pmic_get_charge_status(bsp_pmic_chg_t *status) {
   if (!status)
     return ESP_ERR_INVALID_ARG;
@@ -613,7 +664,11 @@ esp_err_t bsp_pmic_get_charge_status(bsp_pmic_chg_t *status) {
     *status = BSP_PMIC_CHG_FULL;
   else if (strcmp(buf, "Discharging") == 0)
     *status = BSP_PMIC_CHG_DISCHARGING;
-  else {
+  else if (strcmp(buf, "1") == 0 || strcmp(buf, "4") == 0) {
+    /* Mainline fuel gauges can return the numeric status enum
+     * (1 = charging, 4 = full) instead of the string. */
+    *status = strcmp(buf, "1") == 0 ? BSP_PMIC_CHG_CHARGING : BSP_PMIC_CHG_FULL;
+  } else {
     /* Mainline max17040 battery/status returns a raw integer
      * instead of a string (observed on 6.16). Fall back to the
      * charger supply's status, then to capacity heuristics. */
@@ -638,10 +693,32 @@ esp_err_t bsp_pmic_get_charge_status(bsp_pmic_chg_t *status) {
 }
 
 bool bsp_pmic_is_vbus_present(void) {
-  if (read_int_file("/sys/class/power_supply/usb/online", 0) != 0)
-    return true;
-  /* Mainline names the USB charger supply bq24190-charger. */
-  return read_int_file("/sys/class/power_supply/bq24190-charger/online", 0) != 0;
+  /* Enumerate every supply: the USB psy name differs between kernels
+   * ("usb" on 3.4, "bq24190-charger" on mainline, possibly others),
+   * and a charger supply can report online=0 while its status says
+   * Charging/Full (or vice versa).  Any non-battery supply reporting
+   * online/present, or any supply (battery included) reporting
+   * Charging/Full, means external power is attached. */
+  DIR *d = opendir("/sys/class/power_supply");
+  if (d) {
+    struct dirent *de;
+    bool found = false;
+    while ((de = readdir(d)) != NULL) {
+      if (de->d_name[0] == '.')
+        continue;
+      if (supply_reports_external_power(de->d_name)) {
+        found = true;
+        break;
+      }
+    }
+    closedir(d);
+    if (found)
+      return true;
+  }
+  /* Historic names as a belt-and-braces fallback. */
+  return supply_reports_external_power("usb") ||
+         supply_reports_external_power("bq24190-charger") ||
+         supply_reports_external_power("ac");
 }
 
 bool bsp_pmic_is_available(void) { return true; }

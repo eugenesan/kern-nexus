@@ -2120,38 +2120,98 @@ static int vol_key_down(int fd) {
   return (state[KEY_VOLUMEUP / 8] >> (KEY_VOLUMEUP % 8)) & 1;
 }
 
+static int64_t bare_monotonic_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Find the gpio-keys evdev node by name, retrying while inputs are
+ * still probing.  The historic hardcoded event2 is only a fallback:
+ * mainline enumeration order depends on deferred-probe order, so
+ * event2 is not reliably gpio-keys there (the bug behind release
+ * boots that ignored a held Vol+ for the whole gate window). */
+static int open_gpio_keys(void) {
+  for (int i = 0; i < 16; i++) {
+    char namepath[96];
+    snprintf(namepath, sizeof(namepath),
+             "/sys/class/input/event%d/device/name", i);
+    FILE *f = fopen(namepath, "r");
+    if (!f)
+      continue;
+    char name[64] = {0};
+    int hit = (fscanf(f, "%63s", name) == 1 && strstr(name, "gpio-keys"));
+    fclose(f);
+    if (!hit)
+      continue;
+    char path[64];
+    snprintf(path, sizeof(path), "/dev/input/event%d", i);
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd >= 0) {
+      bare_log("gate: gpio-keys at %s", path);
+      return fd;
+    }
+  }
+  return open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
 /* Vol+ start gate (init-stub semantics): hold Vol+ during the window to
  * start kern; otherwise reboot to the boot partition (Android when this
- * image is installed in recovery).  Runs after the shell/fw children are
- * forked, so serial is live during the window.  Fail-open on any error
- * (no key device, restart syscall failure) so the phone never wedges. */
+ * image is installed in recovery).  Runs early in PID 1 setup (right
+ * after the cmdline is read), before the fb0 wait and the persist
+ * mount, so a key held from power-on is caught by the by-name lookup
+ * and the periodic EVIOCGKEY re-check even if its press event predates
+ * the fd open.  Fail-open on any error (no key device found within the
+ * window, restart syscall failure) so the phone never wedges. */
 static void bare_vol_gate(void) {
   if (bare_cmdline_has("kern_bare.autostart")) {
     bare_log("gate skipped (kern_bare.autostart); starting kern");
     return;
   }
   int window_ms = bare_cmdline_int("kern_bare.gate_ms", 8000);
-  int fd = open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-  if (fd < 0) {
-    bare_log("gate: no key device (%s); starting kern anyway", strerror(errno));
-    return;
-  }
   bare_log("gate: hold Vol+ within %d ms to start kern (else reboot to Android)", window_ms);
-  int started = vol_key_down(fd);
-  int elapsed = 0;
-  while (!started && elapsed < window_ms) {
-    struct pollfd pfd = {.fd = fd, .events = POLLIN};
-    if (poll(&pfd, 1, 200) > 0 && (pfd.revents & POLLIN)) {
-      struct input_event ev;
-      if (read(fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev) && ev.type == EV_KEY &&
-          ev.code == KEY_VOLUMEUP && ev.value != 0)
-        started = 1;
+  int fd = -1;
+  int saw_device = 0;
+  int started = 0;
+  int64_t deadline = bare_monotonic_ms() + window_ms;
+  while (!started && bare_monotonic_ms() < deadline) {
+    if (fd < 0) {
+      fd = open_gpio_keys();
+      if (fd >= 0)
+        saw_device = 1;
+      else {
+        usleep(100 * 1000);
+        continue;
+      }
     }
-    elapsed += 200;
+    /* Held-key state catches presses that happened before this fd
+     * was opened; re-checked every iteration, not just once. */
+    if (vol_key_down(fd)) {
+      started = 1;
+      break;
+    }
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    if (poll(&pfd, 1, 100) > 0 && (pfd.revents & (POLLIN | POLLERR | POLLHUP))) {
+      struct input_event ev;
+      ssize_t n;
+      while ((n = read(fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
+        if (ev.type == EV_KEY && ev.code == KEY_VOLUMEUP && ev.value != 0)
+          started = 1;
+      }
+      if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        close(fd);
+        fd = -1;
+      }
+    }
   }
-  close(fd);
+  if (fd >= 0)
+    close(fd);
   if (started) {
     bare_log("gate: Vol+ detected; starting kern");
+    return;
+  }
+  if (!saw_device) {
+    bare_log("gate: no gpio-keys device within %d ms; starting kern anyway", window_ms);
     return;
   }
   bare_log("gate: no Vol+ within %d ms; rebooting to Android (boot partition)", window_ms);
@@ -2201,6 +2261,15 @@ int bare_init_setup(void) {
    * the persist partition before the gate and before /data mounts, so
    * no boot path can skip it. */
   bare_handle_bcb_wipe();
+
+  /* Vol+ gate early: serial is not up yet, but input is (devtmpfs just
+   * mounted; the gate retries the by-name lookup while keys probe).
+   * Running it here, before the fb0 wait (up to 30 s when display
+   * registration lags) and the persist mount, means a Vol+ held from
+   * power-on is detected within the window instead of being missed
+   * during setup work. */
+  bare_read_cmdline();
+  bare_vol_gate();
 #ifdef KERN_BARE_SHELL
   /* debugfs: clock/regulator state for the serial shell (e.g. proving
    * the modem Q6 clocks stay gated in bare boots).  Dev/shell builds
@@ -2242,7 +2311,6 @@ int bare_init_setup(void) {
   bare_fb_clear();
 
   mkdir("/data", 0755);
-  bare_read_cmdline();
   bare_mount_persist();
   /* camd (in-process child) publishes frames through /tmp/kern/frame and
    * keeps state files and its log ring in /tmp/kern (ramdisk: no ongoing
@@ -2275,9 +2343,6 @@ int bare_init_setup(void) {
 #else
   bare_log("serial shell disabled (release build)");
 #endif
-
-  /* Vol+ gate last: serial + firmware servants are already running. */
-  bare_vol_gate();
 
   bare_log("PID 1 setup done; starting kern");
   return 0;
